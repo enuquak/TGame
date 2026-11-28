@@ -19,7 +19,7 @@ internal static class LogChecks
         var id = Guid.NewGuid().ToString("N");
         var run = Directory.CreateDirectory(Path.Combine(checkout, "build", "log-check", id)).FullName;
         var logs = Directory.CreateDirectory(Path.Combine(run, name)).FullName;
-        var exe = Path.Combine(run, name + "Server.exe");
+        var exe = Path.Combine(run, name + ".exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "sort.exe"), exe);
         using var child = Process.Start(new ProcessStartInfo(exe)
         {
@@ -55,7 +55,7 @@ internal static class LogChecks
             SaveIdentity(ticks);
             File.WriteAllLines(prefix + ".log", [
                 Row(ServerLogEvents.ProcessFailed, time: ticks - 1), Row(ServerLogEvents.ProcessFailed, pid: 1),
-                Row(ServerLogEvents.ProcessFailed, role: nameof(ProcessType.Router)),
+                Row(ServerLogEvents.ProcessFailed, role: nameof(ProcessType.RouterSvr)),
                 Row(ServerLogEvents.ProcessFailed, instance: "LogCheck2"), Row(ServerLogEvents.Listen)
             ]);
             File.WriteAllText(Path.Combine(logs, $"{child.Id}-{ticks - 1}-2026110712.log"), Row(ServerLogEvents.ProcessFailed) + "\n");

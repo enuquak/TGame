@@ -57,18 +57,18 @@ internal sealed class ProfileStore : IDisposable
             ConnectRetry = RedisConnectRetryCount
         };
 
-        log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.Profile), detail: "Profile 存储配置加载完成");
+        log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.ProfileSvr), detail: "Profile 存储配置加载完成");
 
         var mongo = StorageConnections.Mongo(settings);
         try
         {
-            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.Profile), detail: "MongoDB 客户端创建完成");
+            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.ProfileSvr), detail: "MongoDB 客户端创建完成");
 
             await MongoStorage.CheckConnectionAsync(mongo.GetDatabase(mongoSettings.DatabaseName), stop);
-            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.Profile), detail: "MongoDB 连接检查完成");
+            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.ProfileSvr), detail: "MongoDB 连接检查完成");
 
             var redis = await ConnectionMultiplexer.ConnectAsync(options);
-            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.Profile), detail: "Redis 客户端初始化完成");
+            log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.ProfileSvr), detail: "Redis 客户端初始化完成");
             return new ProfileStore(mongo, redis, settings, ids, log);
         }
         catch
@@ -113,7 +113,7 @@ internal sealed class ProfileStore : IDisposable
 
                     reply.Summary = value;
                     reply.Result = Result.Found;
-                    log.Debug(ProfileLogEvents.CacheHit, nameof(ProcessType.Profile), id: request.RequestId, entity: id);
+                    log.Debug(ProfileLogEvents.CacheHit, nameof(ProcessType.ProfileSvr), id: request.RequestId, entity: id);
                     return reply;
                 }
 
@@ -124,7 +124,7 @@ internal sealed class ProfileStore : IDisposable
             }
             catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
             {
-                log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.Profile),
+                log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.ProfileSvr),
                     id: request.RequestId, entity: id, detail: ex.GetType().Name);
             }
 
@@ -150,13 +150,13 @@ internal sealed class ProfileStore : IDisposable
                 }
                 catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
                 {
-                    log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.Profile),
+                    log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.ProfileSvr),
                         id: request.RequestId, entity: id, detail: ex.GetType().Name);
                 }
             }
 
             log.Debug(doc is null ? ProfileLogEvents.Missing : ProfileLogEvents.MongoRead,
-                nameof(ProcessType.Profile), id: request.RequestId, entity: id);
+                nameof(ProcessType.ProfileSvr), id: request.RequestId, entity: id);
             return reply;
         }
 
@@ -182,12 +182,12 @@ internal sealed class ProfileStore : IDisposable
         }
         catch (Exception ex) when (ex is RedisException or RedisTimeoutException)
         {
-            log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.Profile),
+            log.Error(ProfileLogEvents.CacheUnavailable, nameof(ProcessType.ProfileSvr),
                 id: request.RequestId, entity: id, detail: ex.GetType().Name);
         }
 
         log.Info(reply.Result == Result.Stored ? ProfileLogEvents.Stored : ProfileLogEvents.Removed,
-            nameof(ProcessType.Profile), id: request.RequestId, entity: id);
+            nameof(ProcessType.ProfileSvr), id: request.RequestId, entity: id);
         return reply;
     }
 

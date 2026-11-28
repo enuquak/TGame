@@ -9,7 +9,7 @@ internal static class DynamicIdentityChecks
     public static async Task RunAsync()
     {
         var root = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "tgame-identity-" + Guid.NewGuid().ToString("N"))).FullName;
-        var executable = Path.Combine(root, "Router1Server.exe");
+        var executable = Path.Combine(root, "RouterSvr1.exe");
         File.Copy(Path.Combine(Environment.SystemDirectory, "sort.exe"), executable);
         using var child = Process.Start(new ProcessStartInfo(executable)
         {
@@ -21,7 +21,7 @@ internal static class DynamicIdentityChecks
         try
         {
             long ticks = child.StartTime.ToUniversalTime().Ticks;
-            File.WriteAllText(Path.Combine(root, "Router1.json"), JsonSerializer.Serialize(new { Pid = child.Id, StartedUtcTicks = ticks }));
+            File.WriteAllText(Path.Combine(root, "RouterSvr1.json"), JsonSerializer.Serialize(new { Pid = child.Id, StartedUtcTicks = ticks }));
             var key = ServerRunFiles.ProcessKey(child.Id, ticks);
             var started = child.StartTime;
             var fileName = started.Date.AddHours(started.Hour).ToString("yyyyMMddHHmm", CultureInfo.InvariantCulture) + ".log";
@@ -30,8 +30,8 @@ internal static class DynamicIdentityChecks
             var startupFailure = JsonSerializer.Serialize(new
             {
                 pid = child.Id,
-                role = nameof(ProcessType.Router),
-                instance = nameof(ProcessType.Router),
+                role = nameof(ProcessType.RouterSvr),
+                instance = nameof(ProcessType.RouterSvr),
                 time = DateTimeOffset.UtcNow,
                 ev = ServerLogEvents.ProcessFailed,
                 detail = "ZooKeeper connection failed before claiming an identity"
@@ -39,7 +39,7 @@ internal static class DynamicIdentityChecks
             File.WriteAllText(startupFile, startupFailure + "\n");
             for (int attempt = 0; attempt < 2; attempt++)
             {
-                using var failed = new ServerInstance(nameof(ProcessType.Router));
+                using var failed = new ServerInstance(nameof(ProcessType.RouterSvr));
                 failed.Open(root, root, root);
                 if (failed.Status != ServerStatus.Failed || !failed.Lines.Contains(startupFailure))
                 {
@@ -49,13 +49,13 @@ internal static class DynamicIdentityChecks
 
             File.Delete(startupFile);
 
-            var assignedName = ServerProcess.FormatName(nameof(ProcessType.Router), 7);
+            var assignedName = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 7);
             File.WriteAllText(Path.Combine(root, ServerRunFiles.IdentityPrefix + key), assignedName);
 
             var logs = Directory.CreateDirectory(Path.Combine(root, assignedName)).FullName;
-            var ready = JsonSerializer.Serialize(new { pid = child.Id, role = nameof(ProcessType.Router), instance = assignedName, ev = ServerLogEvents.ProcessReady });
+            var ready = JsonSerializer.Serialize(new { pid = child.Id, role = nameof(ProcessType.RouterSvr), instance = assignedName, ev = ServerLogEvents.ProcessReady });
             File.WriteAllText(Path.Combine(logs, fileName), ready + "\n");
-            using var instance = new ServerInstance(nameof(ProcessType.Router));
+            using var instance = new ServerInstance(nameof(ProcessType.RouterSvr));
             instance.Open(root, root, root);
             if (instance.Name != assignedName || !instance.Alive || instance.Status != ServerStatus.Ready)
             {

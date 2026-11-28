@@ -280,7 +280,7 @@ public sealed class ServerConfiguration
         var validated = new Dictionary<ProcessType, IReadOnlyList<ProcessType>>();
         foreach (var (type, peers) in configured)
         {
-            if (peers.Any(peer => !Enum.IsDefined(peer) || peer == type || peer == ProcessType.Gate) ||
+            if (peers.Any(peer => !Enum.IsDefined(peer) || peer == type || peer == ProcessType.GateSvr) ||
                 peers.Distinct().Count() != peers.Length)
             {
                 throw new InvalidDataException($"Invalid or repeated connection target for {type}.");

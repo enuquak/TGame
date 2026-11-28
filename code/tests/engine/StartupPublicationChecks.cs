@@ -20,16 +20,16 @@ internal sealed class StartupPublicationChecks(TestServices services)
         await using var proxy = new ZooKeeperProxy(options, services.Log);
         await proxy.InitializeAsync(stop);
         var owner = new ZooKeeper(options.Endpoint, options.SessionTimeoutMilliseconds, new WatcherStub());
-        var scene = new ServerProcess(ProcessType.Scene, 1);
-        var absent = new ServerProcess(ProcessType.Scene, 2);
-        var persistent = new ServerProcess(ProcessType.Scene, 3);
+        var scene = new ServerProcess(ProcessType.SceneSvr, 1);
+        var absent = new ServerProcess(ProcessType.SceneSvr, 2);
+        var persistent = new ServerProcess(ProcessType.SceneSvr, 3);
         try
         {
-            var process = await proxy.ClaimProcessAsync(ProcessType.Router, stop);
+            var process = await proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop);
             Check(await proxy.IsProcessClaimedAsync(process.Name, stop),
                 "A reserved ephemeral identity must be valid before its address is published.");
             Check(!await proxy.IsProcessClaimedAsync(absent.Name, stop), "An absent identity was accepted.");
-            Check(!await proxy.IsProcessClaimedAsync(nameof(ProcessType.Scene), stop), "A type without an instance number was accepted.");
+            Check(!await proxy.IsProcessClaimedAsync(nameof(ProcessType.SceneSvr), stop), "A type without an instance number was accepted.");
             await owner.createAsync(PathFor(persistent), [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
             Check(!await proxy.IsProcessClaimedAsync(persistent.Name, stop), "A persistent node was accepted as a live process identity.");
 
@@ -45,7 +45,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
             Check(await discovery.MoveNextAsync() && discovery.Current.Count == 0,
                 "An initializing process was discoverable before publishing its address.");
 
-            Check(node.Ready, "Router was not ready after its initialization completed.");
+            Check(node.Ready, "RouterSvr was not ready after its initialization completed.");
             await proxy.RegisterProcessAsync(process, app.Urls.Single(), stop);
             do
             {

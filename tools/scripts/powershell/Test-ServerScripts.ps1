@@ -60,7 +60,7 @@ foreach ($type in [Enum]::GetValues([TGame.ProcessType]))
     $connections[$type.ToString()] = @($configuration.GetDialTargets($type) | ForEach-Object { $_.ToString() })
     $counts[$type.ToString()] = 0
 }
-$counts[[TGame.ProcessType]::Router.ToString()] = 2
+$counts[[TGame.ProcessType]::RouterSvr.ToString()] = 2
 $configDir = Join-Path $checkout 'code/server/config'
 $null = New-Item -ItemType Directory -Path $configDir
 function Save-TestCounts
@@ -162,7 +162,7 @@ function Invoke-Entry([string]$Name, [string[]]$Options = @(), [int]$ExpectedExi
 
 function Get-TestProcesses
 {
-    $pattern = [TGame.ProcessType]::Router.ToString() + '*'
+    $pattern = [TGame.ProcessType]::RouterSvr.ToString() + '*'
     @(Get-Process -Name $pattern -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -and $_.Path.StartsWith($checkout + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)
     })
@@ -188,7 +188,7 @@ try
     }
     $started = Get-Content -LiteralPath "$runDir/$($first[0].Id).started.json" -Raw | ConvertFrom-Json
     Assert-True ($started.Environment.Trim() -eq 'fixture-environment') '未选择本地环境配置。'
-    Assert-True ($started.Minimums.Router -eq 2) '运行时连接门槛应与启动数量相同。'
+    Assert-True ($started.Minimums.RouterSvr -eq 2) '运行时连接门槛应与启动数量相同。'
     Assert-True ($started.ConfigurationPath -eq [IO.Path]::GetFullPath("$configDir/server.yaml")) '进程应直接读取选中的源配置。'
     Assert-True (!(Test-Path -LiteralPath "$runDir/server.yaml")) '运行目录不应保存配置快照。'
     Assert-True (!(Test-Path -LiteralPath "$checkout/build/server-runs/$current/config")) '可执行副本不应复制配置。'
@@ -205,12 +205,12 @@ try
     Assert-True ($restored.Count -eq 2 -and $restored.Id -contains $first[1].Id) '补起不应重启存活进程。'
     Assert-True ((Split-Path ((Get-Content -LiteralPath $currentFile -Raw).Trim()) -Leaf) -eq $current) '补起必须复用当前运行目录。'
 
-    Invoke-Entry ('Start' + [TGame.ProcessType]::Router.ToString()) @('-NoBuild')
+    Invoke-Entry ('Start' + [TGame.ProcessType]::RouterSvr.ToString()) @('-NoBuild')
     Assert-True (@(Get-TestProcesses).Count -eq 3) '单类型脚本应额外启动一个实例。'
 
     if ($StartupOnly)
     {
-        Invoke-Entry ('Start' + [TGame.ProcessType]::Router.ToString()) @('-Slot', '-1') 1
+        Invoke-Entry ('Start' + [TGame.ProcessType]::RouterSvr.ToString()) @('-Slot', '-1') 1
         Invoke-Entry 'StopAll'
         Assert-True (@(Get-TestProcesses).Count -eq 0) '正常停止后仍有进程。'
         Write-Output 'PASS：BAT 启动/补起、源配置路径、运行目录、正常停止及参数错误退出码。'
@@ -233,7 +233,7 @@ try
     $missingSnapshot = '19990101-000000-0000000'
     $null = New-Item -ItemType Directory -Path "$runs/$missingSnapshot"
     Set-Content -LiteralPath $currentFile -Value "logs/custom runs/$missingSnapshot"
-    $counts[[TGame.ProcessType]::Router.ToString()] = 2
+    $counts[[TGame.ProcessType]::RouterSvr.ToString()] = 2
     Save-TestCounts
     Invoke-Entry 'StartAll' @('-NoBuild')
     $current = Split-Path ((Get-Content -LiteralPath $currentFile -Raw).Trim()) -Leaf
@@ -243,13 +243,13 @@ try
     Assert-True (@(Get-TestProcesses).Count -eq 2) '正常停止超时不能偷偷强退。'
 
     # 同名 apphost 放到另一个目录，强退必须保留它。
-    $foreignExe = "$output/$([TGame.ServerProcess]::FormatName([TGame.ProcessType]::Router.ToString(), 1)).exe"
+    $foreignExe = "$output/$([TGame.ServerProcess]::FormatName([TGame.ProcessType]::RouterSvr.ToString(), 1)).exe"
     Copy-Item -LiteralPath "$output/TGame.Server.exe" -Destination $foreignExe
     $info = [Diagnostics.ProcessStartInfo]::new($foreignExe)
     $info.UseShellExecute = $false
     $info.CreateNoWindow = $true
     $info.WorkingDirectory = $checkout
-    $info.ArgumentList.Add([TGame.ProcessType]::Router.ToString())
+    $info.ArgumentList.Add([TGame.ProcessType]::RouterSvr.ToString())
     $info.Environment[[TGame.EngineEnvironment]::Config] = "$configDir/server.yaml"
     $info.Environment[[TGame.EngineEnvironment]::RunDirectory] = $runDir
     $foreign = [Diagnostics.Process]::Start($info)

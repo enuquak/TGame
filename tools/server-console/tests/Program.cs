@@ -87,34 +87,34 @@ try
         }
     }
 
-    var selected = session.Instances.Last(i => i.Role == nameof(ProcessType.Base));
+    var selected = session.Instances.Last(i => i.Role == nameof(ProcessType.BaseSvr));
     session.Dispose();
     session = new ConsoleSession(checkout);
     session.Output += Console.WriteLine;
-    selected = session.Instances.Last(i => i.Role == nameof(ProcessType.Base));
+    selected = session.Instances.Last(i => i.Role == nameof(ProcessType.BaseSvr));
     await session.StopAsync([selected]);
-    await UntilAsync("Base stopped and Gate preserves startup readiness", () =>
+    await UntilAsync("BaseSvr stopped and GateSvr preserves startup readiness", () =>
         selected.Status == ServerStatus.Stopped &&
-        session.Instances.Single(i => i.Name == ServerProcess.FormatName(nameof(ProcessType.Gate), 1)).Status == ServerStatus.Ready);
+        session.Instances.Single(i => i.Name == ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1)).Status == ServerStatus.Ready);
     await session.StartAsync();
-    await UntilAsync("Base rejoined", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
+    await UntilAsync("BaseSvr rejoined", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
 
     if (selected.Pid == pids[selected.SlotName] || session.Instances.Any(i => i.Name != selected.Name && i.Pid != pids[i.SlotName]))
     {
-        throw new InvalidOperationException("Restoring Base disturbed another instance.");
+        throw new InvalidOperationException("Restoring BaseSvr disturbed another instance.");
     }
 
-    var router = session.Instances.Last(i => i.Role == nameof(ProcessType.Router));
+    var router = session.Instances.Last(i => i.Role == nameof(ProcessType.RouterSvr));
     var routerPid = router.Pid;
     await session.StopAsync([router]);
-    await UntilAsync("Router stopped and every Base preserves startup readiness", () =>
+    await UntilAsync("RouterSvr stopped and every BaseSvr preserves startup readiness", () =>
         router.Status == ServerStatus.Stopped &&
-        session.Instances.Where(i => i.Role == nameof(ProcessType.Base)).All(i => i.Status == ServerStatus.Ready));
+        session.Instances.Where(i => i.Role == nameof(ProcessType.BaseSvr)).All(i => i.Status == ServerStatus.Ready));
     await session.StartAsync();
-    await UntilAsync("Router rejoined", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
+    await UntilAsync("RouterSvr rejoined", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
     if (router.Pid == routerPid)
     {
-        throw new InvalidOperationException("Restarting the Router instance retained its old PID.");
+        throw new InvalidOperationException("Restarting the RouterSvr instance retained its old PID.");
     }
 
     // 编译失败不得破坏正在运行的进程组及其 PID 关联。
@@ -145,7 +145,7 @@ try
     var loaded = new ServerConfiguration(configuration);
     var counts = Enum.GetValues<ProcessType>().ToDictionary(type => type.ToString(), loaded.Group.GetStartupMinimum);
     int expectedInstances = session.Instances.Count + 1;
-    counts[nameof(ProcessType.Login)]++;
+    counts[nameof(ProcessType.LoginSvr)]++;
     GroupConfigChecks.UpdateCounts(configuration, counts);
     bool instancesChanged = false;
     session.InstancesChanged += () => instancesChanged = true;
@@ -214,7 +214,7 @@ async Task UntilAsync(string stage, Func<bool> condition)
 async Task CheckDynamicRegistrationAsync()
 {
     const int StartupTimeoutSeconds = 10;
-    var router = session.Instances.First(instance => instance.Role == nameof(ProcessType.Router));
+    var router = session.Instances.First(instance => instance.Role == nameof(ProcessType.RouterSvr));
     using var original = Process.GetProcessById(router.Pid!.Value);
     var sessions = Path.Combine(checkout, "logs", "tools", "server-console");
     var directory = Path.Combine(sessions, File.ReadAllText(Path.Combine(sessions, "current")).Trim());
@@ -224,7 +224,7 @@ async Task CheckDynamicRegistrationAsync()
         UseShellExecute = false,
         CreateNoWindow = true
     };
-    info.ArgumentList.Add(nameof(ProcessType.Router));
+    info.ArgumentList.Add(nameof(ProcessType.RouterSvr));
     info.Environment[EngineEnvironment.LogRoot] = Path.Combine(checkout, "dynamic-registration", "logs");
     info.Environment[EngineEnvironment.Config] = configuration;
     info.Environment[EngineEnvironment.RunDirectory] = directory;
@@ -238,23 +238,23 @@ async Task CheckDynamicRegistrationAsync()
         {
             if (extra.HasExited)
             {
-                throw new InvalidOperationException("Additional Router failed before claiming an identity.");
+                throw new InvalidOperationException("Additional RouterSvr failed before claiming an identity.");
             }
 
             await Task.Delay(20, timeout.Token);
         }
 
         var assigned = ServerProcess.Parse(File.ReadAllText(identityPath));
-        if (assigned.Type != ProcessType.Router || session.Instances.Any(instance => instance.Name == assigned.Name))
+        if (assigned.Type != ProcessType.RouterSvr || session.Instances.Any(instance => instance.Name == assigned.Name))
         {
-            throw new InvalidOperationException("Additional Router did not claim a free identity.");
+            throw new InvalidOperationException("Additional RouterSvr did not claim a free identity.");
         }
 
         File.WriteAllText(Path.Combine(directory, ServerRunFiles.StopProcessPrefix + key), "");
         await extra.WaitForExitAsync(timeout.Token);
         if (extra.ExitCode != 0 || original.HasExited)
         {
-            throw new InvalidOperationException("Additional Router disrupted an existing instance or could not stop cleanly.");
+            throw new InvalidOperationException("Additional RouterSvr disrupted an existing instance or could not stop cleanly.");
         }
     }
     finally
@@ -266,5 +266,5 @@ async Task CheckDynamicRegistrationAsync()
         }
     }
 
-    Console.WriteLine("PASS dynamic Router startup claims a free number without a process-count file.");
+    Console.WriteLine("PASS dynamic RouterSvr startup claims a free number without a process-count file.");
 }

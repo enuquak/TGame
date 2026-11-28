@@ -40,8 +40,8 @@ internal static class GroupConfigChecks
             }
         }
 
-        counts[nameof(ProcessType.Login)] = 2;
-        counts[nameof(ProcessType.Base)] = 3;
+        counts[nameof(ProcessType.LoginSvr)] = 2;
+        counts[nameof(ProcessType.BaseSvr)] = 3;
         var selectedDirectory = Directory.CreateDirectory(Path.Combine(root, "selected")).FullName;
         var selected = Path.Combine(selectedDirectory, ServerConfiguration.FileName);
         WriteConfiguration(selected, counts);
@@ -49,8 +49,8 @@ internal static class GroupConfigChecks
         using var session = new ConsoleSession(root);
         if (session.Instances.Count != 11 ||
             session.Instances.Select(item => item.Name).Distinct().Count() != 11 ||
-            session.Instances.Count(item => item.Role == nameof(ProcessType.Login)) != 2 ||
-            session.Instances.Count(item => item.Role == nameof(ProcessType.Base)) != 3)
+            session.Instances.Count(item => item.Role == nameof(ProcessType.LoginSvr)) != 2 ||
+            session.Instances.Count(item => item.Role == nameof(ProcessType.BaseSvr)) != 3)
         {
             throw new Exception("The console did not expand the selected YAML instance counts.");
         }
@@ -69,7 +69,7 @@ internal static class GroupConfigChecks
         File.WriteAllText(Path.Combine(build, "TGame.Server.exe"), "apphost");
         File.WriteAllText(Path.Combine(build, "config", ServerConfiguration.FileName), "stale: build output");
         var snapshot = Path.Combine(root, "build", "server-console", "runs", sessionName);
-        var apphosts = group.Processes.Select(process => Path.Combine(snapshot, process.Name + "Server.exe")).ToArray();
+        var apphosts = group.Processes.Select(process => Path.Combine(snapshot, process.Name + ".exe")).ToArray();
         ConsoleSession.PrepareSnapshot(build, snapshot, apphosts);
         if (Directory.Exists(Path.Combine(snapshot, "config")) || File.Exists(Path.Combine(run, ServerConfiguration.FileName)))
         {
@@ -111,11 +111,11 @@ internal static class GroupConfigChecks
         (string Yaml, string Reason)[] invalid =
         [
             ("processes: [bad", "Invalid YAML configuration"),
-            (validCounts.Replace("Router: 1", "Router: -1"), "Invalid or missing process count for Router"),
-            (validCounts.Replace("Router: 1", "Router: 1.5"), "Invalid configuration"),
-            (validCounts.Replace("Router: 1", "Unknown: 1"), "Unknown process type Unknown"),
-            (validCounts.Replace("Router: 1", "Router: 1\n  Router: 2"), "Invalid YAML configuration"),
-            (validCounts.Replace("  Router: 1\n", ""), "count of every process type"),
+            (validCounts.Replace("RouterSvr: 1", "RouterSvr: -1"), "Invalid or missing process count for RouterSvr"),
+            (validCounts.Replace("RouterSvr: 1", "RouterSvr: 1.5"), "Invalid configuration"),
+            (validCounts.Replace("RouterSvr: 1", "Unknown: 1"), "Unknown process type Unknown"),
+            (validCounts.Replace("RouterSvr: 1", "RouterSvr: 1\n  RouterSvr: 2"), "Invalid YAML configuration"),
+            (validCounts.Replace("  RouterSvr: 1\n", ""), "count of every process type"),
             ("processes:\n" + string.Join("\n", counts.Select(pair => $"  {pair.Key}: 0")), "at least one process")
         ];
         foreach (var (yaml, reason) in invalid)
@@ -150,19 +150,19 @@ internal static class GroupConfigChecks
         WriteConfiguration(path, counts);
         File.Move(Path.Combine(directory, "process.yaml"), Path.Combine(directory, "topology.yaml"));
         File.WriteAllText(path, File.ReadAllText(path).Replace("[ops, process]", "[ops, topology]"));
-        counts[nameof(ProcessType.Login)] = 2;
+        counts[nameof(ProcessType.LoginSvr)] = 2;
         UpdateCounts(path, counts);
-        if (new ServerConfiguration(path).Group.GetStartupMinimum(ProcessType.Login) != 2)
+        if (new ServerConfiguration(path).Group.GetStartupMinimum(ProcessType.LoginSvr) != 2)
         {
             throw new Exception("Count updates must follow the selected include file.");
         }
 
         File.WriteAllText(path, File.ReadAllText(path).Replace("include: [ops, topology]", "") + "\n" +
             File.ReadAllText(Path.Combine(directory, "ops.yaml")) + "\n" + File.ReadAllText(Path.Combine(directory, "topology.yaml")));
-        counts[nameof(ProcessType.Login)] = 3;
+        counts[nameof(ProcessType.LoginSvr)] = 3;
         UpdateCounts(path, counts);
         var updated = new ServerConfiguration(path);
-        if (updated.Group.GetStartupMinimum(ProcessType.Login) != 3 || updated.Mongo!.DatabaseName != "snapshot-check")
+        if (updated.Group.GetStartupMinimum(ProcessType.LoginSvr) != 3 || updated.Mongo!.DatabaseName != "snapshot-check")
         {
             throw new Exception("Count updates must support a single-file configuration and preserve other settings.");
         }
@@ -226,7 +226,7 @@ internal static class GroupConfigChecks
               connectTimeoutMilliseconds: 10000
             """);
         var connections = Enum.GetValues<ProcessType>().Select(type =>
-            $"  {type}: [{(type == ProcessType.Base ? nameof(ProcessType.Router) : "")}]");
+            $"  {type}: [{(type == ProcessType.BaseSvr ? nameof(ProcessType.RouterSvr) : "")}]");
         File.WriteAllText(Path.Combine(directory, "process.yaml"),
             "processes:\n" + string.Join("\n", counts.Select(pair => $"  {pair.Key}: {pair.Value}")) +
             "\nconnections:\n" + string.Join("\n", connections) + "\n");

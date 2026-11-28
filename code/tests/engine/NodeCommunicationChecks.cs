@@ -17,17 +17,17 @@ internal sealed class NodeCommunicationChecks(TestServices services)
 
     private async Task CheckIncomingValidationAsync(CancellationToken stop)
     {
-        var node = services.CreateNode(new ServerProcess(ProcessType.Login, 1), TestNodes.LoadConfiguration());
+        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration());
         var stream = new FrameStream();
         var id = services.Ids.GenId();
-        var gate = ServerProcess.FormatName(nameof(ProcessType.Gate), 1);
-        var router = ServerProcess.FormatName(nameof(ProcessType.Router), 1);
+        var gate = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1);
+        var router = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
 
         // 测试 ZooKeeper 未初始化，静态参数必须在查询占号和读取 Hello 前拒绝。
         await ExpectStatusAsync(StatusCode.InvalidArgument,
             () => node.AcceptConnectAsync(gate, "invalid-id", stream, stream, stop));
         await ExpectStatusAsync(StatusCode.InvalidArgument,
-            () => node.AcceptConnectAsync(nameof(ProcessType.Gate), id, stream, stream, stop));
+            () => node.AcceptConnectAsync(nameof(ProcessType.GateSvr), id, stream, stream, stop));
         await ExpectStatusAsync(StatusCode.InvalidArgument,
             () => node.AcceptConnectAsync(router, id, stream, stream, stop));
         Check(!stream.Output.Reader.TryPeek(out _), "An invalid incoming connection received a Hello.");
@@ -36,8 +36,8 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     private async Task CheckPeerCallsAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.Login, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.Router), 1);
+        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
+        var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
         var stream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
@@ -65,7 +65,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
             });
             await ExpectStatusAsync(StatusCode.Unimplemented, () => failed);
 
-            var missing = ServerProcess.FormatName(nameof(ProcessType.Profile), 1);
+            var missing = ServerProcess.FormatName(nameof(ProcessType.ProfileSvr), 1);
             await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(missing, new Empty(), stop));
             Check(!stream.Output.Reader.TryPeek(out _), "A missing direct peer was routed through another process.");
 
@@ -114,8 +114,8 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     private async Task CheckIncomingRequestsAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.Router, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.Scene), 1);
+        var node = services.CreateNode(new ServerProcess(ProcessType.RouterSvr, 1), configuration);
+        var peer = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
         var stream = new FrameStream();
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         var running = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop, replyToHello: true);
@@ -153,10 +153,10 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     private async Task CheckRejectedHandshakeAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.Login, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.Router), 1);
+        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
+        var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
         var stream = new FrameStream();
-        stream.Input.Writer.TryWrite(TestNodes.Hello(ServerProcess.FormatName(nameof(ProcessType.Router), 2)));
+        stream.Input.Writer.TryWrite(TestNodes.Hello(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2)));
         try
         {
             await node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);

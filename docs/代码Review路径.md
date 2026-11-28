@@ -9,7 +9,7 @@
 ## 1. 工程边界和进程配置
 
 - [x] [TGame.slnx](../TGame.slnx)、[宿主工程](../code/server/app/TGame.Server.csproj)、[引擎工程](../code/server/engine/TGame.Server.Engine.csproj)、[业务共享工程](../code/shared/TGame.Shared.csproj)：用户已确认工程边界。宿主分别引用 Engine 和 Shared；Engine 只引用第三方包，两套协议各自在所属项目生成。
-- [x] [ProcessType.cs](../code/server/engine/configuration/ProcessType.cs)、[ServerGroup.cs](../code/server/engine/configuration/ServerGroup.cs)：角色、实例名称与数量的区别已有历史确认，本轮又确认读完 ServerGroup；实例统一使用 `Router1`、`Base1` 等带编号名称。
+- [x] [ProcessType.cs](../code/server/engine/configuration/ProcessType.cs)、[ServerGroup.cs](../code/server/engine/configuration/ServerGroup.cs)：角色、实例名称与数量的区别已有历史确认，本轮又确认读完 ServerGroup；实例统一使用 `RouterSvr1`、`BaseSvr1` 等带编号名称。
 - [x] [EngineEnvironment.cs](../code/server/engine/configuration/EngineEnvironment.cs)、[ServerRunFiles.cs](../code/server/engine/configuration/ServerRunFiles.cs) 随辅助类型阶段基本读完，运行目录与运行文件按需回查；[ServerEnvironment.cs](../code/shared/csharp/ServerEnvironment.cs) 的职责边界已有历史确认。
 - [x] [server.yaml](../code/server/config/server.yaml)、[process.yaml](../code/server/config/process.yaml)：用户确认读完入口及数量/连接配置。运维项按需对照 [ops.yaml](../code/server/config/ops.yaml)。
 - [x] [ServerConfiguration.cs](../code/server/engine/configuration/ServerConfiguration.cs) 一次加载总入口与 include、展开文件内别名、严格绑定并校验核心配置、拓扑和数量。它持有配置值与类型连接图，私有 DTO 只用于绑定；App 仅注册这一配置实例及其持有的数量和选项对象，运行期间读取已加载值，不使用静态全局配置。
@@ -18,7 +18,7 @@
 
 当前配置类型只读入内存，没有文件写回接口。启动和补起直接使用源配置路径，运行目录通过 `EngineEnvironment.RunDirectory` 传递，不保存配置快照。读过旧实现的部分只需对照变化复核，不重置已读记录。
 
-读完应能回答：所有角色为何运行同一个程序？保留的存储代码编译到哪个程序集？Engine 为什么能独立于业务 Shared 编译？DBMgr/Profile 的角色名称为何不代表启动时初始化数据库？
+读完应能回答：所有角色为何运行同一个程序？保留的存储代码编译到哪个程序集？Engine 为什么能独立于业务 Shared 编译？DBMgrSvr/Profile 的角色名称为何不代表启动时初始化数据库？
 
 ## 2. 进程身份与 ID
 
@@ -33,10 +33,10 @@
 ## 3. 沿启动流程读一遍
 
 - [x] [Program.cs](../code/server/app/Program.cs)：用户于 2026-11-20 确认读完当前实现，包括宿主组装、并发任务、停止文件与会话监控、异常监督、取消和释放。
-- [x] 当前 `Program.cs` 启动主线：日志创建 → 配置加载 → 构建根容器 → ZooKeeper 会话及空地址临时占号 → ID 初始化 → 解析节点和启动监听 → 首次连接数量达标 → 发布服务地址 → `PROCESS_READY`。`WriteProcessIdentity` 单独通过临时文件发布本机身份记录；不扫描业务类型，也不初始化 DBMgr/Profile 存储。配置解析和服务注册内部实现已另行确认读完。
+- [x] 当前 `Program.cs` 启动主线：日志创建 → 配置加载 → 构建根容器 → ZooKeeper 会话及空地址临时占号 → ID 初始化 → 解析节点和启动监听 → 首次连接数量达标 → 发布服务地址 → `PROCESS_READY`。`WriteProcessIdentity` 单独通过临时文件发布本机身份记录；不扫描业务类型，也不初始化 DBMgrSvr/Profile 存储。配置解析和服务注册内部实现已另行确认读完。
 - [x] [ServerNode.cs](../code/server/engine/ServerNode.cs)：构造函数接收进程身份、连接配置、`ServerGroup`、ZK、ID 和日志；名称和角色从身份对象派生，所需连接类型直接查询配置。核对 `FirstLinks`、`Ready`：首次按主动目标类型统计已握手的不同实例，达到各自门槛；门槛为 `0` 的类型不阻塞，无主动依赖可直接就绪，不等待入站。
 
-`FirstLinks` 只完成一次，`Ready` 从其完成状态派生。例如 `Router: 2` 首次需两个 Router，达标后即使全部断开也保持就绪，继续接受入站并持续发现、重连；不重新要求首次数量。未连接 RPC 返回 `Unavailable`，断线待处理请求失败。门槛为 `0` 的类型不阻塞首次启动。入站连接不替代主动依赖，达到首次门槛后的额外实例不阻塞启动。
+`FirstLinks` 只完成一次，`Ready` 从其完成状态派生。例如 `RouterSvr: 2` 首次需两个 RouterSvr，达标后即使全部断开也保持就绪，继续接受入站并持续发现、重连；不重新要求首次数量。未连接 RPC 返回 `Unavailable`，断线待处理请求失败。门槛为 `0` 的类型不阻塞首次启动。入站连接不替代主动依赖，达到首次门槛后的额外实例不阻塞启动。
 
 宿主监督停止请求与 ZooKeeper 会话。会话失效意味着进程实例身份和 worker 租约均不可继续使用，必须退出；普通对端断线由引擎持续重连，不等于本进程立即退出。退出时先取消并等待后台工作、停止监听，再异步释放容器；ID 先于 ZK 释放。日志由 App 提前创建并注册为已有共享实例，最后显式释放，以便记录容器构建、初始化或清理阶段的失败。
 
@@ -52,7 +52,7 @@
 - [x] [TransportProtocol.cs](../code/server/engine/TransportProtocol.cs)：辅助类型阶段基本读完，元数据键的统一声明按需回查。
 - [x] [ServerNode.cs](../code/server/engine/ServerNode.cs)：沿连接维护、拨号、握手和读循环看成功与失败分支；`RunLinkAsync` 管理握手与连接登记/注销，`RunTransportAsync` 管理收发与取消协调；断线时清理连接、结束等待项，首次完成的就绪状态保持不变；重新连接后恢复对应通信。
 
-读完应能回答：为什么依赖关系不能成环？Router 为何可以先发布地址？Base 为何分别按 Router 与 DBMgr 的数量等待而不等 Gate？`Router: 2` 达标后为何全部断开仍保持就绪，但相关 RPC 仍可能失败？首次达标后为何仍会连接新增 Router？
+读完应能回答：为什么依赖关系不能成环？RouterSvr 为何可以先发布地址？BaseSvr 为何分别按 RouterSvr 与 DBMgrSvr 的数量等待而不等 GateSvr？`RouterSvr: 2` 达标后为何全部断开仍保持就绪，但相关 RPC 仍可能失败？首次达标后为何仍会连接新增 RouterSvr？
 
 ## 5. 基础 RPC：信封、请求关联与错误
 
@@ -72,7 +72,7 @@ sequenceDiagram
     L-->>A: 结束等待并返回错误
 ```
 
-这是直接连接上的请求与响应；当前 Router 不选择业务实例、不按实体 ID 路由，也不转发到第三个进程。读完应能画出“发起调用 → 保存等待项 → 写出请求 → 接收响应 → 完成原来的 Task”，并区分业务未实现、无连接、超时、取消和断线。
+这是直接连接上的请求与响应；当前 RouterSvr 不选择业务实例、不按实体 ID 路由，也不转发到第三个进程。读完应能画出“发起调用 → 保存等待项 → 写出请求 → 接收响应 → 完成原来的 Task”，并区分业务未实现、无连接、超时、取消和断线。
 
 ## 6. 日志、控制台与独立存储工具
 

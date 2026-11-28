@@ -157,11 +157,11 @@ static async Task InitializeApplicationAsync(WebApplication app, ServerProcess p
     var serverOptions = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
     serverOptions.Listen(IPAddress.Loopback, 0, listen =>
     {
-        listen.Protocols = process.Type == ProcessType.Gate ? HttpProtocols.Http1 : HttpProtocols.Http2;
+        listen.Protocols = process.Type == ProcessType.GateSvr ? HttpProtocols.Http1 : HttpProtocols.Http2;
     });
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 监听配置完成");
-    if (process.Type != ProcessType.Gate)
+    if (process.Type != ProcessType.GateSvr)
     {
         app.MapGrpcService<LinkService>();
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "gRPC 服务映射完成");
