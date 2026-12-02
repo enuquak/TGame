@@ -19,11 +19,13 @@ public sealed class ServerConfiguration
     public const string RunDirectoryKey = "runDirectory";
     public const string SectionName = "connections";
     private const int MaximumNodeDepth = 64;
+    private const int DefaultLogicThreadQueueCapacity = 1024;
     private readonly IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> targets;
 
     public string Environment { get; }
     public string RunDirectory { get; }
     public ServerLogLevel LoggingMinimumLevel { get; }
+    public int LogicThreadQueueCapacity { get; }
     public MongoStorageSettings? Mongo { get; }
     public RedisStorageSettings? Redis { get; }
     public ZooKeeperOptions ZooKeeperOptions { get; }
@@ -42,6 +44,7 @@ public sealed class ServerConfiguration
         Environment = document.Environment;
         RunDirectory = document.RunDirectory;
         LoggingMinimumLevel = document.LoggingMinimumLevel;
+        LogicThreadQueueCapacity = document.LogicThreadQueueCapacity;
         Mongo = document.Mongo;
         Redis = document.Redis;
         ZooKeeperOptions = document.ZooKeeperOptions;
@@ -52,6 +55,11 @@ public sealed class ServerConfiguration
         }
 
         ValidateRunDirectory(RunDirectory);
+        if (LogicThreadQueueCapacity <= 0)
+        {
+            throw new InvalidDataException("logicThreadQueueCapacity must be positive.");
+        }
+
         if (ZooKeeperOptions is null)
         {
             throw new InvalidDataException("Missing zooKeeperOptions configuration.");
@@ -366,6 +374,7 @@ public sealed class ServerConfiguration
         public string RunDirectory { get; init; } = "";
 
         public ServerLogLevel LoggingMinimumLevel { get; init; } = ServerLogLevel.Info;
+        public int LogicThreadQueueCapacity { get; init; } = DefaultLogicThreadQueueCapacity;
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);

@@ -32,6 +32,11 @@ internal static class YamlConfigurationChecks
             var core = new SerializerBuilder().Build().Serialize(baseline);
             void WriteEntry(string extra) => File.WriteAllText(entry, core + "\n" + extra + "\n");
 
+            WriteEntry("logicThreadQueueCapacity: 2");
+            _ = new ServerConfiguration(entry);
+            WriteEntry("logicThreadQueueCapacity: 0");
+            ExpectInvalid(() => new ServerConfiguration(entry), "logicThreadQueueCapacity");
+
             WriteEntry("include: [first, second]");
             var configuration = new ServerConfiguration(entry);
             Check(configuration.Mongo!.DatabaseName == "alpha", "First document alias changed.");

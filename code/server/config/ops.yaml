@@ -3,6 +3,9 @@
 # 本地 MongoDB、Redis 通过既有 SSH 隧道访问，ZooKeeper 使用本机地址。
 # 这里只保存密码环境变量名；基础框架启动不初始化 MongoDB、Redis 存储。
 
+# 每个进程可等待执行的逻辑工作数，正在执行的一项不占队列容量。
+logicThreadQueueCapacity: 1024
+
 mongo:
   endpoint: "127.0.0.1:37017"
   databaseName: &mongoDatabase tgame_test
