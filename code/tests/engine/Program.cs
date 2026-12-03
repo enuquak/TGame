@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-scalars"])
+    {
+        await ScalarPropertyChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS generated scalar accessors, defaults, clearing and logic-thread ownership.");
+        return 0;
+    }
+
     if (args is ["--property-schema"])
     {
         PropertySchemaChecks.Run();

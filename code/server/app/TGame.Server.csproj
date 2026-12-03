@@ -10,8 +10,21 @@
     <Compile Include="../logic/**/*.cs" />
     <ProjectReference Include="../engine/TGame.Server.Engine.csproj" />
     <ProjectReference Include="../../shared/TGame.Shared.csproj" />
+    <ProjectReference Include="../../../tools/entity-properties/TGame.EntityProperties.csproj"
+                      ReferenceOutputAssembly="false" Private="false" OutputItemType="EntityPropertiesTool" />
     <PackageReference Include="MongoDB.Driver" Version="3.13.0" />
     <PackageReference Include="StackExchange.Redis" Version="3.4.31" />
     <Content Include="../config/*.yaml" Link="config/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="GenerateEntityProperties" DependsOnTargets="ResolveProjectReferences"
+          Inputs="@(EntityPropertiesTool);@(EntityPropertiesTool->'%(RootDir)%(Directory)TGame.Shared.dll');$(MSBuildProjectFullPath)"
+          Outputs="$(IntermediateOutputPath)EntityProperties.g.cs">
+    <Exec Command="dotnet &quot;@(EntityPropertiesTool)&quot; &quot;$(IntermediateOutputPath)EntityProperties.g.cs&quot;" />
+  </Target>
+  <Target Name="IncludeEntityProperties" BeforeTargets="CoreCompile" DependsOnTargets="GenerateEntityProperties">
+    <ItemGroup>
+      <Compile Include="$(IntermediateOutputPath)EntityProperties.g.cs" />
+      <FileWrites Include="$(IntermediateOutputPath)EntityProperties.g.cs" />
+    </ItemGroup>
+  </Target>
 </Project>
