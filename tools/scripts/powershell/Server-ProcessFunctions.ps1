@@ -223,6 +223,44 @@ function Start-ServerProcess([hashtable]$Context, [TGame.ProcessType]$Type, [int
     }
 }
 
+function Stop-ServerProcessBatch([hashtable]$Context, [array]$Batch, [bool]$Force, [int]$TimeoutSeconds)
+{
+    foreach ($item in $Batch)
+    {
+        $child = $item.Process
+        if ($child.HasExited)
+        {
+            continue
+        }
+
+        if ($Force)
+        {
+            $child.Kill()
+        }
+        else
+        {
+            $key = [TGame.ServerRunFiles]::ProcessKey($child.Id, $child.StartTime.ToUniversalTime().Ticks)
+            $signal = Join-Path $Context.RunDirectory ([TGame.ServerRunFiles]::StopProcessPrefix + $key)
+            [IO.File]::WriteAllText($signal, '')
+        }
+    }
+
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while (@($Batch | Where-Object { !$_.Process.HasExited }).Count -gt 0)
+    {
+        if ([DateTime]::UtcNow -ge $deadline)
+        {
+            $names = @($Batch | Where-Object { !$_.Process.HasExited } | ForEach-Object { $_.Slot.Name })
+            if ($names.Count -eq 0)
+            {
+                break
+            }
+            throw "等待 $($names -join '、') 退出超过 $TimeoutSeconds 秒。请检查仍在运行的进程后重试，或执行 KillAll.bat。"
+        }
+        Start-Sleep -Milliseconds 100
+    }
+}
+
 function Stop-ServerProcesses([hashtable]$Context, [bool]$Force, [int]$TimeoutSeconds)
 {
     if (!$Context.Snapshot)
@@ -234,34 +272,17 @@ function Stop-ServerProcesses([hashtable]$Context, [bool]$Force, [int]$TimeoutSe
     $live = @(Get-ServerRunProcesses $Context.Snapshot)
     try
     {
-        foreach ($item in $live)
+        if ($Force)
         {
-            $child = $item.Process
-            if ($child.HasExited)
-            {
-                continue
-            }
-
-            if ($Force)
-            {
-                $child.Kill()
-            }
-            else
-            {
-                $key = [TGame.ServerRunFiles]::ProcessKey($child.Id, $child.StartTime.ToUniversalTime().Ticks)
-                $signal = Join-Path $Context.RunDirectory ([TGame.ServerRunFiles]::StopProcessPrefix + $key)
-                [IO.File]::WriteAllText($signal, '')
-            }
+            Stop-ServerProcessBatch $Context $live $true $TimeoutSeconds
         }
-
-        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-        while (@($live | Where-Object { !$_.Process.HasExited }).Count -gt 0)
+        else
         {
-            if ([DateTime]::UtcNow -ge $deadline)
-            {
-                throw "等待退出超过 $TimeoutSeconds 秒。仍存活的进程未被强退，可执行 KillAll.bat。"
-            }
-            Start-Sleep -Milliseconds 100
+            $bases = @($live | Where-Object { $_.Slot.Type -eq [TGame.ProcessType]::BaseSvr })
+            Stop-ServerProcessBatch $Context $bases $false $TimeoutSeconds
+
+            $remaining = @($live | Where-Object { $_.Slot.Type -ne [TGame.ProcessType]::BaseSvr })
+            Stop-ServerProcessBatch $Context $remaining $false $TimeoutSeconds
         }
         Write-Output "已结束 $($live.Count) 个脚本管理的进程。"
     }

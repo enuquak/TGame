@@ -93,7 +93,17 @@ internal sealed class ConsoleSession : IDisposable
     });
 
     public Task StopAsync(IReadOnlyList<ServerInstance> selected) => Command(() =>
-        Task.WhenAll(Instances.Intersect(selected).Select(i => i.StopAsync(Report))));
+        StopInstancesAsync(Instances.Intersect(selected).ToArray()));
+
+    private async Task StopInstancesAsync(IReadOnlyList<ServerInstance> selected)
+    {
+        // Base 最终存盘仍需路由和数据库服务。
+        var bases = selected.Where(i => i.Role == nameof(ProcessType.BaseSvr));
+        await Task.WhenAll(bases.Select(i => i.StopAsync(Report)));
+
+        var remaining = selected.Where(i => i.Role != nameof(ProcessType.BaseSvr));
+        await Task.WhenAll(remaining.Select(i => i.StopAsync(Report)));
+    }
 
     public Task BuildAsync(bool restart) => Command(async () =>
     {
@@ -159,7 +169,7 @@ internal sealed class ConsoleSession : IDisposable
         File.WriteAllText(Path.Combine(runDir, SessionMarker), "");
         File.WriteAllText(Path.Combine(runDir, ServerRunFiles.DynamicDiscoveryMarker), "");
         var starts = nextInstances.Select(i => StartInfo(i, name)).ToArray();
-        await Task.WhenAll(Instances.Select(i => i.StopAsync(Report)));
+        await StopInstancesAsync(Instances);
         if (changed)
         {
             foreach (var instance in Instances)

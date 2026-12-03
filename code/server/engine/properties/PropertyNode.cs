@@ -8,6 +8,7 @@ public abstract partial class PropertyNode
     private readonly Dictionary<int, object> values = [];
     private readonly Dictionary<int, long> persistentChanges = [];
     private long changeVersion;
+    private bool frozen;
     private int parentField;
     private PropertyNode? parent;
 
@@ -54,7 +55,22 @@ public abstract partial class PropertyNode
     }
 
     internal void VerifyCollectionAccess() => Logic.VerifyAccess();
-    internal void VerifyMutation() => Logic.VerifyAccess();
+    internal bool IsFrozen => Root.frozen;
+
+    internal void Freeze()
+    {
+        Logic.VerifyAccess();
+        Root.frozen = true;
+    }
+
+    internal void VerifyMutation()
+    {
+        Logic.VerifyAccess();
+        if (IsFrozen)
+        {
+            throw new InvalidOperationException("Entity properties have been frozen for the final save.");
+        }
+    }
 
     protected TrackedList<T> GetList<T>(int number) where T : notnull =>
         GetCollection(number, static (owner, field) => new TrackedList<T>(owner, field));

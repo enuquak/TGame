@@ -10,6 +10,8 @@ public sealed partial class EntityManager
         internal int Count;
         internal TaskCompletionSource? Drained;
         internal Task? Destruction;
+        internal IPersistentEntity? ClosingPersistent;
+        internal bool RetryFinalSave;
     }
 
     private sealed class HandlerScope(HandlerState state, HandlerScope? parent)
@@ -21,6 +23,12 @@ public sealed partial class EntityManager
 
     private readonly AsyncLocal<HandlerScope?> currentHandler = new();
     private readonly Dictionary<string, HandlerState> handlers = new(StringComparer.Ordinal);
+
+    internal string[] GetClosingPersistentIds()
+    {
+        logic.VerifyAccess();
+        return handlers.Where(pair => pair.Value.ClosingPersistent is not null).Select(pair => pair.Key).ToArray();
+    }
 
     private HandlerState GetHandlerState(string id)
     {
@@ -99,13 +107,17 @@ public sealed partial class EntityManager
             if (active.Remove(entityId, out var entity))
             {
                 state = GetHandlerState(entityId);
-                destruction = FinishDestructionAsync(entity, state);
-                state.Destruction = destruction;
+                state.ClosingPersistent = entity as IPersistentEntity;
+                destruction = StartAttempt(state, () => FinishDestructionAsync(entity, state));
             }
             else if (handlers.TryGetValue(entityId, out var pending) && pending.Destruction is not null)
             {
                 state = pending;
                 destruction = pending.Destruction;
+                if (destruction.IsCompleted && state.RetryFinalSave)
+                {
+                    destruction = StartAttempt(state, () => RetryFinalSaveAsync(entityId, state));
+                }
             }
             else
             {
@@ -132,6 +144,23 @@ public sealed partial class EntityManager
         }
     }
 
+    private static Task StartAttempt(HandlerState state, Func<Task> start)
+    {
+        // 先公布本次任务，销毁回调同步重入时也能找到它。
+        var attempt = new TaskCompletionSource<Task>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var destruction = attempt.Task.Unwrap();
+        state.Destruction = destruction;
+        attempt.SetResult(start());
+        return destruction;
+    }
+
+    private async Task RetryFinalSaveAsync(string id, HandlerState state)
+    {
+        await state.ClosingPersistent!.Archive.SaveFinalAsync();
+        handlers.Remove(id);
+        state.Stop.Dispose();
+    }
+
     private async Task FinishDestructionAsync(EntityBase entity, HandlerState state)
     {
         if (state.Count > 0)
@@ -140,22 +169,27 @@ public sealed partial class EntityManager
         }
 
         var cancellation = state.Stop.CancelAsync();
-        var withdrawal = WithdrawAsync();
+        var withdrawal = WithdrawRegistrationAsync(entity.Id);
+        var finalSaveFailed = false;
         var callback = DrainAndDestroyAsync();
         try
         {
             await Task.WhenAll(cancellation, withdrawal, callback);
-            handlers.Remove(entity.Id);
         }
-        finally
+        catch
         {
-            state.Stop.Dispose();
+            // 只有存盘单独失败时才可重试。收尾错误由后续调用继续观察。
+            state.RetryFinalSave = finalSaveFailed && cancellation.IsCompletedSuccessfully && withdrawal.IsCompletedSuccessfully;
+            if (state.ClosingPersistent is null)
+            {
+                state.Stop.Dispose();
+            }
+
+            throw;
         }
 
-        async Task WithdrawAsync()
-        {
-            await WithdrawRegistrationAsync(entity.Id);
-        }
+        handlers.Remove(entity.Id);
+        state.Stop.Dispose();
 
         async Task DrainAndDestroyAsync()
         {
@@ -175,6 +209,19 @@ public sealed partial class EntityManager
             {
                 scope.Running = false;
                 currentHandler.Value = scope.Parent;
+            }
+
+            if (state.ClosingPersistent is { } persistent)
+            {
+                try
+                {
+                    await persistent.Archive.SaveFinalAsync();
+                }
+                catch
+                {
+                    finalSaveFailed = true;
+                    throw;
+                }
             }
         }
     }

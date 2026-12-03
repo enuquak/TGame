@@ -299,6 +299,11 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
         {
             if (!child.HasExited)
             {
+                if (Role == nameof(ProcessType.BaseSvr))
+                {
+                    throw new TimeoutException($"{Name} 超过 {StopTimeoutSeconds} 秒仍在运行，后续停机已暂停。请待其退出后重试。");
+                }
+
                 report($"{Name} 超过 {StopTimeoutSeconds} 秒未退出，终止进程 {child.Id}。");
                 try
                 {

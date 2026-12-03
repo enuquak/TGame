@@ -94,6 +94,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     using var closeLogicThread = stop.Register(() => { _ = logicThread.StopAsync(); });
     var workers = new List<Task>();
     Task singlePoint = Task.CompletedTask;
+    Task finalSaves = Task.CompletedTask;
     try
     {
         workers.Add(SuperviseAsync(WatchStopAsync(runDir, process.Name, identityKey, lifetime), lifetime));
@@ -105,6 +106,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(connections.Token), lifetime));
         var entities = app.Services.GetRequiredService<EntityManager>();
         workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(connections.Token), lifetime));
+        if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is { } archive)
+        {
+            finalSaves = entities.DrainPersistentOnStopAsync(archive, process, log, stop);
+        }
+
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");
 
         await node.FirstLinks.WaitAsync(stop);
@@ -133,10 +139,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     finally
     {
         lifetime.Cancel();
-        // 给已接纳的销毁回调和 Router 撤销请求保留连接，退出窗口仍有上限。
-        connections.CancelAfter(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
         try
         {
+            // 持久实体拿到 DB 确认后才关闭连接；故障期间保留冻结数据并重试。
+            await finalSaves;
+            connections.CancelAfter(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
             await singlePoint;
         }
         finally

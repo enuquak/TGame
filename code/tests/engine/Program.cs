@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--final-save"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await FinalSaveChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS frozen final saves, acknowledgement loss and destruction retry.");
+        return 0;
+    }
+
     if (args is ["--archive-load"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

@@ -224,6 +224,7 @@ pwsh -NoProfile -File .\tools\scripts\powershell\Connect-Server.ps1 -RemoteComma
 - 全量保存全部 Persistent 属性，差量只保存变化的持久数据；两种模式都递归过滤 NonPersistent 子字段。首次建立存档需要全量，清空、删除、置零必须能明确表达。
 - 根据固定的持久实体 ID 做 hash 选择一个 DBMgrSvr。同一实体在该 DBMgrSvr 上排队，前一次数据库操作完成后才开始下一次；不同实体可以并行。不能以广播方式保存，也不能只按顺序发起多个并发数据库操作。
 - 存盘使用逻辑线程上生成的独立快照。写入成功后只能确认本次快照对应的脏版本，等待期间的新修改仍保留；失败不能清除未保存状态。超时重试还需要识别已经执行但回复丢失的保存，不能仅凭本地队列推断数据库结果。
+- 正常停机时 BaseSvr 等待最终存盘确认，再释放连接。若 DBMgrSvr 暂时不可用，BaseSvr 保留冻结的实体，按 `entityStorage.finalRetryMilliseconds` 重试。整组正常停机先等待 BaseSvr 退出，再停止 DBMgrSvr 和 RouterSvr。
 
 ### 小提案清单
 

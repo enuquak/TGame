@@ -11,6 +11,7 @@ entityStorage:
   members: [DBMgrSvr1]
   queueCapacity: 256
   collectionName: entity_archives
+  finalRetryMilliseconds: 1000
 
 # 每个 Base 在一个周期中分批保存，单批的在途写入也有独立上限。
 entitySave:

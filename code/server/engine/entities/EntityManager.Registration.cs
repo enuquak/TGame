@@ -36,13 +36,16 @@ public sealed partial class EntityManager
     {
         return logic.InvokeAsync(async () =>
         {
+            using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop, creationLifetime);
+            var token = lifetime.Token;
+            token.ThrowIfCancellationRequested();
             var registrationId = ids.GenId();
             var entity = begin();
             var registration = new Registration(entity.Id, registrationId);
             try
             {
-                await prepare(entity, stop);
-                await RegisterAndActivateAsync(entity, registration, stop);
+                await prepare(entity, token);
+                await RegisterAndActivateAsync(entity, registration, token);
                 return entity;
             }
             catch

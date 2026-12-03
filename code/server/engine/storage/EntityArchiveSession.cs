@@ -63,18 +63,27 @@ public sealed class EntityArchiveSession
         }
     }
 
-    public async Task SaveAsync(CancellationToken stop = default)
+    public Task SaveAsync(CancellationToken stop = default) => ScheduleSaveAsync(false, stop);
+
+    internal Task SaveFinalAsync()
+    {
+        logic.VerifyAccess();
+        Properties.Freeze();
+        return ScheduleSaveAsync(true, CancellationToken.None);
+    }
+
+    private async Task ScheduleSaveAsync(bool final, CancellationToken stop)
     {
         Interlocked.Increment(ref saveCount);
         try
         {
             if (logic.IsCurrent)
             {
-                await SaveOnLogicAsync(stop);
+                await SaveOnLogicAsync(final, stop);
                 return;
             }
 
-            await logic.InvokeAsync(() => SaveOnLogicAsync(stop), stop).ConfigureAwait(false);
+            await logic.InvokeAsync(() => SaveOnLogicAsync(final, stop), stop).ConfigureAwait(false);
         }
         finally
         {
@@ -82,10 +91,15 @@ public sealed class EntityArchiveSession
         }
     }
 
-    private async Task SaveOnLogicAsync(CancellationToken stop)
+    private async Task SaveOnLogicAsync(bool final, CancellationToken stop)
     {
         logic.VerifyAccess();
         stop.ThrowIfCancellationRequested();
+        if (Properties.IsFrozen && !final)
+        {
+            throw new InvalidOperationException("The entity is completing its final save.");
+        }
+
         saveStarted = true;
         var entry = saves.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         if (entry == saves.First)

@@ -1,11 +1,11 @@
-using Grpc.Core;
+using System;
+using System.IO;
+using System.Linq;
 
 namespace TGame.Server.Engine;
 
-public sealed class EntityStorageOptions
+public sealed partial class EntityStorageOptions
 {
-    private const ulong FnvOffsetBasis = 14695981039346656037UL;
-    private const ulong FnvPrime = 1099511628211UL;
     private string[] members = [];
 
     public string[] Members
@@ -16,12 +16,18 @@ public sealed class EntityStorageOptions
 
     public int QueueCapacity { get; init; }
     public string CollectionName { get; init; } = "entity_archives";
+    public int FinalRetryMilliseconds { get; init; } = 1000;
 
     public void Validate()
     {
         if (members.Length == 0 || QueueCapacity <= 0)
         {
             throw new InvalidDataException("Entity storage requires members and a positive queueCapacity.");
+        }
+
+        if (FinalRetryMilliseconds <= 0)
+        {
+            throw new InvalidDataException("The final save retry interval must be positive.");
         }
 
         if (string.IsNullOrWhiteSpace(CollectionName) ||
@@ -42,22 +48,5 @@ public sealed class EntityStorageOptions
 
             previous = name;
         }
-    }
-
-    public string Select(string id)
-    {
-        if (!IdText.IsValid(id))
-        {
-            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid persistent entity ID."));
-        }
-
-        // 对规范十进制文本的 ASCII 字节做 FNV-1a，成员按 Ordinal 固定排序。
-        ulong hash = FnvOffsetBasis;
-        foreach (char digit in id)
-        {
-            hash = unchecked((hash ^ (byte)digit) * FnvPrime);
-        }
-
-        return members[hash % (ulong)members.Length];
     }
 }

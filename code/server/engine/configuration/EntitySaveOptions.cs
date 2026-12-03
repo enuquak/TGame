@@ -1,3 +1,5 @@
+using System.IO;
+
 namespace TGame.Server.Engine;
 
 public sealed class EntitySaveOptions
