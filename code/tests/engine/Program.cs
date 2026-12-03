@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--entity-save"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await EntitySaveChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS entity SaveAsync ordering, acknowledgement and retry identity.");
+        return 0;
+    }
+
     if (args is ["--mongo-delta"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
