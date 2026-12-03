@@ -1,0 +1,14 @@
+syntax = "proto3";
+package tgame.entity;
+option csharp_namespace = "TGame.Transport";
+
+// 归属取自已握手的进程连接。registration_id 区分同一持久实体的不同生命周期。
+message EntityRegistration {
+  string entity_id = 1;
+  string registration_id = 2;
+}
+
+message EntityWithdrawal {
+  string entity_id = 1;
+  string registration_id = 2;
+}
