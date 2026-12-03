@@ -83,9 +83,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
 
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping);
     var stop = lifetime.Token;
+    using var connections = new CancellationTokenSource();
     // 收到停机信号就关闭投递；根容器异步释放时等待同一次排空。
     using var closeLogicThread = stop.Register(() => { _ = logicThread.StopAsync(); });
     var workers = new List<Task>();
+    Task singlePoint = Task.CompletedTask;
     try
     {
         workers.Add(SuperviseAsync(WatchStopAsync(runDir, process.Name, identityKey, lifetime), lifetime));
@@ -94,9 +96,9 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         workers.Add(SuperviseAsync(WatchZooKeeperSessionAsync(zooKeeper, stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
 
-        workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(stop), lifetime));
+        workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(connections.Token), lifetime));
         var entities = app.Services.GetRequiredService<EntityManager>();
-        workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(stop), lifetime));
+        workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(connections.Token), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");
 
         await node.FirstLinks.WaitAsync(stop);
@@ -109,7 +111,9 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         }
 
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
-        await Task.WhenAll(workers);
+        var points = app.Services.GetRequiredService<ProcessSinglePoints>();
+        singlePoint = SuperviseAsync(points.RunAsync(stop), lifetime);
+        await Task.Delay(Timeout.InfiniteTimeSpan, stop);
     }
     catch (OperationCanceledException) when (stop.IsCancellationRequested)
     {
@@ -117,13 +121,23 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     finally
     {
         lifetime.Cancel();
+        // 给已接纳的销毁回调和 Router 撤销请求保留连接，退出窗口仍有上限。
+        connections.CancelAfter(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
         try
         {
-            await Task.WhenAll(workers);
+            await singlePoint;
         }
         finally
         {
-            await app.StopAsync(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
+            connections.Cancel();
+            try
+            {
+                await Task.WhenAll(workers);
+            }
+            finally
+            {
+                await app.StopAsync(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
+            }
         }
     }
 }

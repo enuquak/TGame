@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--process-singlepoint"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await ProcessSinglePointChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS process single point publication and shutdown.");
+        return 0;
+    }
+
     if (args is ["--entity-destruction"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

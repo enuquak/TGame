@@ -1,5 +1,7 @@
 namespace TGame.Server.Engine;
 
+internal sealed class NoEntityRouterException() : InvalidOperationException("Entity creation requires at least one RouterSvr.");
+
 public sealed partial class EntityManager
 {
     // 以下集合只在逻辑线程读写。确认按进程代际保存，重用实例名不会继承旧确认。
@@ -48,7 +50,7 @@ public sealed partial class EntityManager
             var snapshot = routers.Snapshot;
             if (snapshot.Members.Count == 0)
             {
-                throw new InvalidOperationException("Entity creation requires at least one RouterSvr.");
+                throw new NoEntityRouterException();
             }
 
             foreach (var member in snapshot.Members)

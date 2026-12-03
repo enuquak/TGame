@@ -84,7 +84,7 @@ runDirectory: logs/server-runs
 
 ## 服务器运行与验证
 
-当前服务器提供 ZooKeeper 占号和发现、进程连接、基础 RPC、日志和 ID。进程启动不创建实体、不登记或路由实体，也不初始化 DBMgrSvr/ProfileSvr 业务。独立存储工具和共享业务协议继续保留。
+当前服务器提供 ZooKeeper 占号和发现、进程连接、基础 RPC、日志和 ID。BaseSvr 和 DBMgrSvr 在地址发布并记录 `PROCESS_READY` 后各创建一个进程级 SinglePoint。实体经当前全部 RouterSvr 确认登记后才可调用，进程就绪独立于实体就绪。ProfileSvr 业务按需接入。独立存储工具和共享业务协议继续保留。
 
 以下是短时本地检查入口，不启动服务器组，也不连接外部 ZooKeeper 或数据库。按改动选择所需检查：
 

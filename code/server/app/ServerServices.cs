@@ -1,5 +1,6 @@
 using TGame.Server.Engine;
 using TGame.Server.Logic;
+using TGame;
 
 namespace TGame.Server;
 
@@ -31,5 +32,17 @@ internal static class ServerServices
         services.AddSingleton<EntityDispatcher>();
         services.AddSingleton<EntityRouting>();
         services.AddSingleton<IEntityCalls>(provider => provider.GetRequiredService<EntityRouting>());
+        services.AddSingleton(provider =>
+        {
+            var process = provider.GetRequiredService<ServerProcess>();
+            Func<string, ProcessSinglePointBase>? factory = process.Type switch
+            {
+                ProcessType.BaseSvr => id => new BaseSvrSinglePoint(id),
+                ProcessType.DBMgrSvr => id => new DBMgrSvrSinglePoint(id),
+                _ => null
+            };
+            return new ProcessSinglePoints(provider.GetRequiredService<LogicThread>(),
+                provider.GetRequiredService<EntityManager>(), provider.GetRequiredService<IEntityRouters>(), factory);
+        });
     }
 }

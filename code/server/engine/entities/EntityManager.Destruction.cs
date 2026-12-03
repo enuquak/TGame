@@ -78,7 +78,21 @@ public sealed partial class EntityManager
         // 逻辑队列不传递调用方上下文，入队前保留处理栈。
         var caller = currentHandler.Value;
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var work = logic.InvokeAsync(async () =>
+        if (stop.IsCancellationRequested)
+        {
+            return Task.FromCanceled(stop);
+        }
+
+        // 已接纳的生命周期工作可在逻辑线程关门后继续收尾。
+        var work = logic.IsCurrent ? CloseAsync() : logic.InvokeAsync(CloseAsync, stop);
+        if (caller is null)
+        {
+            return work;
+        }
+
+        return Task.WhenAny(closed.Task, work).Unwrap();
+
+        async Task CloseAsync()
         {
             Task destruction;
             HandlerState state;
@@ -115,14 +129,7 @@ public sealed partial class EntityManager
             {
                 // 自身处理只等关闭入口，外部调用仍可取得原始销毁异常。
             }
-        }, stop);
-
-        if (caller is null)
-        {
-            return work;
         }
-
-        return Task.WhenAny(closed.Task, work).Unwrap();
     }
 
     private async Task FinishDestructionAsync(EntityBase entity, HandlerState state)
