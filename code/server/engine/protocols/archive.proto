@@ -1,0 +1,31 @@
+syntax = "proto3";
+package tgame.archive;
+option csharp_namespace = "TGame.Transport";
+
+message ArchiveRead {
+  string entity_id = 1;
+  string entity_type = 2;
+}
+
+message ArchiveWrite {
+  string entity_id = 1;
+  string entity_type = 2;
+  string request_id = 3;
+  int64 expected_version = 4;
+  int32 schema_version = 5;
+  bool full = 6;
+  map<int32, bytes> fields = 7;
+  repeated int32 removed = 8;
+}
+
+message ArchiveRecord {
+  string entity_id = 1;
+  string entity_type = 2;
+  int64 version = 3;
+  int32 schema_version = 4;
+  map<int32, bytes> fields = 5;
+}
+
+message ArchiveAck {
+  int64 version = 1;
+}

@@ -10,7 +10,7 @@ public sealed record PeerIdentity(string Name, long Generation);
 
 public sealed class PeerRpcMethods
 {
-    private sealed record Method(Func<PeerIdentity, Any, CancellationToken, Task<Any>> Handle, bool Ordered);
+    private sealed record Method(Func<PeerIdentity, Any, CancellationToken, Task<Any>> Handle, bool Ordered, bool QueueOnReceive);
     private readonly ConcurrentDictionary<string, Method> handlers = new();
     private readonly ConcurrentDictionary<string, Func<PeerIdentity, Any, CancellationToken, Task>> noticeHandlers = new();
     internal static readonly AsyncLocal<long> CurrentDeadline = new();
@@ -18,12 +18,16 @@ public sealed class PeerRpcMethods
     internal bool RequiresOrder(Any payload) =>
         handlers.TryGetValue(Any.GetTypeName(payload.TypeUrl), out var method) && method.Ordered;
 
-    public void Bind<TRequest, TReply>(Func<PeerIdentity, TRequest, CancellationToken, Task<TReply>> handle, bool ordered = false)
+    internal bool QueuesOnReceive(Any payload) =>
+        handlers.TryGetValue(Any.GetTypeName(payload.TypeUrl), out var method) && method.QueueOnReceive;
+
+    public void Bind<TRequest, TReply>(Func<PeerIdentity, TRequest, CancellationToken, Task<TReply>> handle,
+        bool ordered = false, bool queueOnReceive = false)
         where TRequest : IMessage<TRequest>, new()
         where TReply : IMessage<TReply>
     {
         var name = new TRequest().Descriptor.FullName;
-        if (!handlers.TryAdd(name, new Method(Dispatch, ordered)))
+        if (!handlers.TryAdd(name, new Method(Dispatch, ordered, queueOnReceive)))
         {
             throw new InvalidOperationException($"Duplicate process RPC handler for {name}.");
         }

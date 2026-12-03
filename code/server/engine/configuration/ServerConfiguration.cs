@@ -26,6 +26,7 @@ public sealed class ServerConfiguration
     public string RunDirectory { get; }
     public ServerLogLevel LoggingMinimumLevel { get; }
     public int LogicThreadQueueCapacity { get; }
+    public EntityStorageOptions? EntityStorage { get; }
     public MongoStorageSettings? Mongo { get; }
     public RedisStorageSettings? Redis { get; }
     public ZooKeeperOptions ZooKeeperOptions { get; }
@@ -45,6 +46,8 @@ public sealed class ServerConfiguration
         RunDirectory = document.RunDirectory;
         LoggingMinimumLevel = document.LoggingMinimumLevel;
         LogicThreadQueueCapacity = document.LogicThreadQueueCapacity;
+        EntityStorage = document.EntityStorage;
+        EntityStorage?.Validate();
         Mongo = document.Mongo;
         Redis = document.Redis;
         ZooKeeperOptions = document.ZooKeeperOptions;
@@ -375,6 +378,7 @@ public sealed class ServerConfiguration
 
         public ServerLogLevel LoggingMinimumLevel { get; init; } = ServerLogLevel.Info;
         public int LogicThreadQueueCapacity { get; init; } = DefaultLogicThreadQueueCapacity;
+        public EntityStorageOptions? EntityStorage { get; init; }
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);

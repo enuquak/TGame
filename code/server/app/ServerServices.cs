@@ -46,5 +46,11 @@ internal static class ServerServices
                 provider.GetRequiredService<EntityManager>(), provider.GetRequiredService<IEntityRouters>(), factory);
         });
         services.AddSingleton<ProcessBroadcast>();
+        if (configuration.EntityStorage is { } storage)
+        {
+            services.AddSingleton(storage);
+            services.AddSingleton<EntityStorageQueue>();
+            services.AddSingleton<EntityArchiveClient>();
+        }
     }
 }

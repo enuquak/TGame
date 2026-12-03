@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--archive-queue"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await ArchiveQueueChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS fixed DBMgr placement, bounded ordering and direct archive RPC.");
+        return 0;
+    }
+
     if (args is ["--property-delta"])
     {
         await PropertyDeltaChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));

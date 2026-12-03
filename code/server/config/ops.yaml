@@ -6,6 +6,11 @@
 # 每个进程可等待执行的逻辑工作数，正在执行的一项不占队列容量。
 logicThreadQueueCapacity: 1024
 
+# 存储分片成员独立于启动数量；容量包含该实例正在执行和等待的请求。
+entityStorage:
+  members: [DBMgrSvr1]
+  queueCapacity: 256
+
 mongo:
   endpoint: "127.0.0.1:37017"
   databaseName: &mongoDatabase tgame_test

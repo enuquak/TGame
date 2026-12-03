@@ -375,7 +375,10 @@ public partial class ServerNode
             incoming.Add(request.RequestId, call);
             var requiresOrder = Methods.RequiresOrder(request.Payload);
             var predecessor = requiresOrder ? ordered : Task.CompletedTask;
-            call.Handling = Task.Run(() => HandleAsync(request, predecessor, call));
+            // 按实体分队列的服务先按读帧顺序占位，数据库工作由队列异步执行。
+            call.Handling = Methods.QueuesOnReceive(request.Payload)
+                ? HandleAsync(request, predecessor, call)
+                : Task.Run(() => HandleAsync(request, predecessor, call));
             if (requiresOrder)
             {
                 ordered = call.Handling;
