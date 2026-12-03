@@ -11,7 +11,10 @@ public static class ServerLogEvents
     public const string LinkUp = "LINK_UP";
     public const string LinksReady = "LINKS_READY";
     public const string UnmatchedReply = "UNMATCHED_REPLY";
+    public const string PeerNoticeDropped = "PEER_NOTICE_DROPPED";
+    public const string PeerNoticeFailed = "PEER_NOTICE_FAILED";
     public const string EntityNoticeFailed = "ENTITY_NOTICE_FAILED";
+    public const string BroadcastDeliveryFailed = "BROADCAST_DELIVERY_FAILED";
 }
 
 public static class ServerLogFields

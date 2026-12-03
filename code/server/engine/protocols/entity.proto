@@ -34,3 +34,12 @@ message DeliverEntity {
 message EntityResponse {
   google.protobuf.Any result = 1;
 }
+
+message BroadcastToProcessType {
+  string process_type = 1;
+  google.protobuf.Any notice = 2;
+}
+
+message DeliverProcessNotice {
+  google.protobuf.Any notice = 1;
+}

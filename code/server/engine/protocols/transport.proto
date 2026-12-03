@@ -10,6 +10,7 @@ message Frame {
     RpcRequest request = 2;
     RpcReply reply = 3;
     string cancel = 4; // 同一方向上已发送请求的 request_id。
+    google.protobuf.Any notice = 5; // 单向通知，写出后不等待回包。
   }
 }
 

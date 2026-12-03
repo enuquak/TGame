@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--process-broadcast"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await ProcessBroadcastChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS process type broadcast and one-way delivery.");
+        return 0;
+    }
+
     if (args is ["--process-singlepoint"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

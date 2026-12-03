@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using TGame.Transport;
@@ -10,6 +11,7 @@ namespace TGame.Server.Engine;
 public partial class ServerNode
 {
     private const int ReconnectDelayMilliseconds = 500;
+    private const int NoticeQueueCapacity = 64;
     private sealed class IncomingCall(CancellationTokenSource cancellation)
     {
         public CancellationTokenSource Cancellation { get; } = cancellation;
@@ -67,6 +69,19 @@ public partial class ServerNode
         }
 
         return link.CallAsync<TReply>(request, ids.GenId(), stop);
+    }
+
+    public Task SendNoticeAsync(PeerIdentity peer, IMessage notice, CancellationToken stop)
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        ArgumentNullException.ThrowIfNull(notice);
+        stop.ThrowIfCancellationRequested();
+        if (!links.TryGetValue(peer.Name, out var link) || link.Generation != peer.Generation)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to the current instance of {peer.Name}."));
+        }
+
+        return link.SendNoticeAsync(notice, stop);
     }
 
     private Frame CreateHello() => new() { Hello = Name };
@@ -200,6 +215,13 @@ public partial class ServerNode
             SingleReader = true,
             SingleWriter = true
         });
+        var notices = Channel.CreateBounded<Any>(new BoundedChannelOptions(NoticeQueueCapacity)
+        {
+            SingleReader = true,
+            SingleWriter = true,
+            FullMode = BoundedChannelFullMode.Wait
+        });
+        var dispatchNotices = DispatchNoticesAsync();
         var writeFailure = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rejects = ReplyToRejectedAsync();
         var read = ReadAsync();
@@ -217,6 +239,7 @@ public partial class ServerNode
             CloseLink(link);
             await transport.CancelAsync();
             rejected.Writer.TryComplete();
+            notices.Writer.TryComplete();
             try
             {
                 await read;
@@ -226,6 +249,7 @@ public partial class ServerNode
             }
             finally
             {
+                await dispatchNotices;
                 await rejects;
                 foreach (var call in incoming.Values)
                 {
@@ -259,12 +283,46 @@ public partial class ServerNode
                             call.Cancelling = call.Cancellation.CancelAsync();
                         }
                         break;
+                    case Frame.BodyOneofCase.Notice:
+                        if (!notices.Writer.TryWrite(frame.Notice))
+                        {
+                            log.Error(ServerLogEvents.PeerNoticeDropped, Role, peer.Name,
+                                detail: $"Notice queue full: {frame.Notice.TypeUrl}");
+                        }
+                        break;
                     case Frame.BodyOneofCase.Request:
                         StartRequest(frame.Request);
                         break;
                     default:
                         throw new InvalidDataException("Invalid stream frame.");
                 }
+            }
+        }
+
+        async Task DispatchNoticesAsync()
+        {
+            try
+            {
+                await foreach (var notice in notices.Reader.ReadAllAsync(transport.Token))
+                {
+                    transport.Token.ThrowIfCancellationRequested();
+                    try
+                    {
+                        await Methods.DispatchNoticeAsync(peer, notice, transport.Token);
+                    }
+                    catch (OperationCanceledException) when (transport.IsCancellationRequested)
+                    {
+                        return;
+                    }
+                    catch (Exception error)
+                    {
+                        log.Error(ServerLogEvents.PeerNoticeFailed, Role, peer.Name,
+                            detail: $"{notice.TypeUrl}: {error.Message}");
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (transport.IsCancellationRequested)
+            {
             }
         }
 

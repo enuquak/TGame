@@ -12,6 +12,7 @@ public sealed class PeerRpcMethods
 {
     private sealed record Method(Func<PeerIdentity, Any, CancellationToken, Task<Any>> Handle, bool Ordered);
     private readonly ConcurrentDictionary<string, Method> handlers = new();
+    private readonly ConcurrentDictionary<string, Func<PeerIdentity, Any, CancellationToken, Task>> noticeHandlers = new();
     internal static readonly AsyncLocal<long> CurrentDeadline = new();
 
     internal bool RequiresOrder(Any payload) =>
@@ -32,6 +33,28 @@ public sealed class PeerRpcMethods
             var reply = await handle(peer, payload.Unpack<TRequest>(), stop);
             return Any.Pack(reply);
         }
+    }
+
+    public void BindNotice<T>(Func<PeerIdentity, T, CancellationToken, Task> handler)
+        where T : IMessage<T>, new()
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        var name = new T().Descriptor.FullName;
+        if (!noticeHandlers.TryAdd(name, (peer, payload, stop) => handler(peer, payload.Unpack<T>(), stop)))
+        {
+            throw new InvalidOperationException($"Duplicate peer notice handler for {name}.");
+        }
+    }
+
+    internal Task DispatchNoticeAsync(PeerIdentity peer, Any notice, CancellationToken stop)
+    {
+        var name = Any.GetTypeName(notice.TypeUrl);
+        if (!noticeHandlers.TryGetValue(name, out var handler))
+        {
+            throw new InvalidDataException($"Unknown peer notice type '{name}'.");
+        }
+
+        return handler(peer, notice, stop);
     }
 
     internal async Task<RpcReply> DispatchAsync(PeerIdentity peer, RpcRequest request, CancellationToken stop)

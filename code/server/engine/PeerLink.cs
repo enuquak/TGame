@@ -13,6 +13,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
     private bool closed;
     // 调用方释放 ID 后，不支持取消的写入仍占用在途容量，直到写入和取消帧收尾。
     private int activeCalls;
+    private int activeNotices;
     private readonly CancellationTokenSource lifetime = new();
     private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
     internal Task Drained => drained.Task;
@@ -33,6 +34,44 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         finally
         {
             writer.Release();
+        }
+    }
+
+    internal async Task SendNoticeAsync(IMessage notice, CancellationToken stop)
+    {
+        var frame = new Frame { Notice = Any.Pack(notice) };
+        lock (pendingChanges)
+        {
+            if (closed)
+            {
+                throw new RpcException(new Status(StatusCode.Unavailable, $"Link {role}-{peer} closed."));
+            }
+
+            activeNotices++;
+        }
+
+        try
+        {
+            using var queued = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.Token);
+            await writer.WaitAsync(queued.Token).ConfigureAwait(false);
+            try
+            {
+                queued.Token.ThrowIfCancellationRequested();
+                // 写入开始后只随连接关闭而取消，避免调用方取消一次通知时中断共享流。
+                await output.WriteAsync(frame, lifetime.Token).WaitAsync(lifetime.Token).ConfigureAwait(false);
+            }
+            finally
+            {
+                writer.Release();
+            }
+        }
+        finally
+        {
+            lock (pendingChanges)
+            {
+                activeNotices--;
+                CompleteIfDrained();
+            }
         }
     }
 
@@ -169,10 +208,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
             lock (pendingChanges)
             {
                 activeCalls--;
-                if (closed && activeCalls == 0)
-                {
-                    drained.TrySetResult();
-                }
+                CompleteIfDrained();
             }
         }
     }
@@ -233,15 +269,21 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         request.TrySetResult(reply);
     }
 
+    // 调用方持有 pendingChanges。
+    private void CompleteIfDrained()
+    {
+        if (closed && activeCalls == 0 && activeNotices == 0)
+        {
+            drained.TrySetResult();
+        }
+    }
+
     public void Close()
     {
         lock (pendingChanges)
         {
             closed = true;
-            if (activeCalls == 0)
-            {
-                drained.TrySetResult();
-            }
+            CompleteIfDrained();
         }
 
         lifetime.Cancel();

@@ -37,12 +37,13 @@ internal static class ServerServices
             var process = provider.GetRequiredService<ServerProcess>();
             Func<string, ProcessSinglePointBase>? factory = process.Type switch
             {
-                ProcessType.BaseSvr => id => new BaseSvrSinglePoint(id),
-                ProcessType.DBMgrSvr => id => new DBMgrSvrSinglePoint(id),
+                ProcessType.BaseSvr => id => new BaseSvrSinglePoint(id, log),
+                ProcessType.DBMgrSvr => id => new DBMgrSvrSinglePoint(id, log),
                 _ => null
             };
             return new ProcessSinglePoints(provider.GetRequiredService<LogicThread>(),
                 provider.GetRequiredService<EntityManager>(), provider.GetRequiredService<IEntityRouters>(), factory);
         });
+        services.AddSingleton<ProcessBroadcast>();
     }
 }
