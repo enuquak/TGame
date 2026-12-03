@@ -4,7 +4,7 @@ public abstract class PropertyCollection
 {
     private bool present;
     private bool attached = true;
-    private readonly PropertyNode owner;
+    private PropertyNode owner;
     private readonly int number;
 
     internal PropertyCollection(PropertyNode owner, int number)
@@ -67,4 +67,22 @@ public abstract class PropertyCollection
     }
 
     protected abstract void ReleaseItems();
+
+    internal abstract IEnumerable<KeyValuePair<object?, object>> ExportElements();
+    internal abstract void AddRestored(object? key, object value);
+    internal abstract void MakeEmpty();
+
+    internal void MoveTo(PropertyNode target)
+    {
+        foreach (var entry in ExportElements())
+        {
+            if (entry.Value is PropertyNode child)
+            {
+                PropertyNode.DetachChild(child);
+                target.AttachChild(number, child);
+            }
+        }
+
+        owner = target;
+    }
 }

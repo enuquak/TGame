@@ -74,6 +74,7 @@ while (pending.TryDequeue(out var message))
         }
     }
 
+    AppendSnapshotFactories(source, message);
     source.AppendLine("}");
 }
 
@@ -90,6 +91,48 @@ static bool IsRoot(MessageDescriptor message)
 static string TypeName(Type type) => "global::" + type.FullName!.Replace('+', '.');
 
 static string StateName(MessageDescriptor message) => message.ClrType.Name + "State";
+
+static void AppendSnapshotFactories(StringBuilder source, MessageDescriptor message)
+{
+    source.AppendLine($"    protected override PropertyNode NewSnapshotNode() => new {StateName(message)}(Logic, Schema);");
+    var fields = message.Fields.InFieldNumberOrder();
+    var children = new List<(int Number, MessageDescriptor Type)>();
+    foreach (var field in fields)
+    {
+        var value = field.IsMap ? field.MessageType.FindFieldByName("value") : field;
+        if (value.FieldType == FieldType.Message)
+        {
+            children.Add((field.FieldNumber, value.MessageType));
+        }
+    }
+
+    if (children.Count > 0)
+    {
+        source.AppendLine("    protected override PropertyNode NewSnapshotChild(int number) => number switch");
+        source.AppendLine("    {");
+        foreach (var child in children)
+        {
+            source.AppendLine($"        {child.Number} => new {StateName(child.Type)}(Logic, Schema),");
+        }
+
+        source.AppendLine("        _ => base.NewSnapshotChild(number)");
+        source.AppendLine("    };");
+    }
+
+    var collections = fields.Where(field => field.IsRepeated).ToArray();
+    if (collections.Length > 0)
+    {
+        source.AppendLine("    protected override PropertyCollection SnapshotCollection(int number) => number switch");
+        source.AppendLine("    {");
+        foreach (var field in collections)
+        {
+            source.AppendLine($"        {field.FieldNumber} => {field.PropertyName},");
+        }
+
+        source.AppendLine("        _ => base.SnapshotCollection(number)");
+        source.AppendLine("    };");
+    }
+}
 
 static void AppendScalar(StringBuilder source, FieldDescriptor field)
 {

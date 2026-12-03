@@ -121,6 +121,12 @@ public sealed class TrackedMap<TKey, TValue> : PropertyCollection, IReadOnlyDict
         items.Clear();
     }
 
+    internal override IEnumerable<KeyValuePair<object?, object>> ExportElements() =>
+        items.Select(entry => new KeyValuePair<object?, object>(entry.Key, entry.Value));
+
+    internal override void AddRestored(object? key, object value) => Add((TKey)key!, (TValue)value);
+    internal override void MakeEmpty() => Clear();
+
     public bool ContainsKey(TKey key)
     {
         VerifyAccess();

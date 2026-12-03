@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-snapshot"])
+    {
+        await PropertySnapshotChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS independent filtered property snapshots and transactional restore.");
+        return 0;
+    }
+
     if (args is ["--property-map"])
     {
         await PropertyMapChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));

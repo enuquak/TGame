@@ -212,4 +212,45 @@ public abstract partial class PropertyNode
         child.parent = null;
         child.parentField = 0;
     }
+
+    protected virtual PropertyNode NewSnapshotNode() => throw new NotSupportedException(Descriptor.FullName);
+    protected virtual PropertyNode NewSnapshotChild(int number) => throw new InvalidDataException($"Unexpected node field {number}.");
+    protected virtual PropertyCollection SnapshotCollection(int number) => throw new InvalidDataException($"Unexpected collection field {number}.");
+
+    // staging 已完成整棵树的协议校验，替换期间不会执行业务回调。
+    internal void InstallSnapshot(PropertyNode staged)
+    {
+        VerifyMutation();
+        values.EnsureCapacity(staged.values.Count);
+        foreach (var value in values.Values)
+        {
+            if (value is PropertyNode child)
+            {
+                DetachChild(child);
+            }
+            else if (value is PropertyCollection collection)
+            {
+                collection.Release();
+            }
+        }
+
+        values.Clear();
+        foreach (var (number, value) in staged.values)
+        {
+            if (value is PropertyNode child)
+            {
+                DetachChild(child);
+                AttachChild(number, child);
+            }
+            else if (value is PropertyCollection collection)
+            {
+                collection.MoveTo(this);
+            }
+
+            values.Add(number, value);
+        }
+
+        staged.values.Clear();
+        persistentChanges.Clear();
+    }
 }

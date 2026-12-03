@@ -123,6 +123,12 @@ public sealed class TrackedList<T> : PropertyCollection, IList<T>, IReadOnlyList
         items.Clear();
     }
 
+    internal override IEnumerable<KeyValuePair<object?, object>> ExportElements() =>
+        items.Select(item => new KeyValuePair<object?, object>(null, item));
+
+    internal override void AddRestored(object? key, object value) => Add((T)value);
+    internal override void MakeEmpty() => Clear();
+
     public int IndexOf(T item)
     {
         VerifyAccess();
