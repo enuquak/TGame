@@ -149,7 +149,7 @@ public partial class ServerNode
     internal async Task RunLinkAsync(string peer, string id, IAsyncStreamReader<Frame> input,
         IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long generation = 0)
     {
-        var link = new PeerLink(Role, peer, id, output, log);
+        var link = new PeerLink(Role, peer, id, output, log, generation);
         if (!await input.MoveNext(stop) || input.Current.Hello != peer)
         {
             throw new IOException($"Link to {peer} closed before handshake.");
@@ -173,6 +173,7 @@ public partial class ServerNode
             lock (linkChanges)
             {
                 links[peer] = link;
+                RefreshRouterConnections();
                 log.Info(ServerLogEvents.LinkUp, Role, peer, link: id);
                 TryCompleteFirstLinks();
             }
@@ -181,14 +182,26 @@ public partial class ServerNode
         }
         finally
         {
+            CloseLink(link);
             lock (linkChanges)
             {
                 sessions.Remove(peer);
-                links.TryRemove(peer, out _);
             }
-
-            link.Close();
         }
+    }
+
+    private void CloseLink(PeerLink link)
+    {
+        lock (linkChanges)
+        {
+            if (links.TryRemove(new KeyValuePair<string, PeerLink>(link.Peer, link)))
+            {
+                RefreshRouterConnections();
+            }
+        }
+
+        // 登记请求观察到断线错误前，成员快照必须先反映本连接已下线。
+        link.Close();
     }
 
     private async Task RunTransportAsync(PeerIdentity peer, PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
@@ -202,7 +215,7 @@ public partial class ServerNode
 
         transport.Cancel();
         queue.Writer.TryComplete();
-        link.Close();
+        CloseLink(link);
         try
         {
             await Task.WhenAll(read, serve);

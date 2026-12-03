@@ -1,6 +1,6 @@
 namespace TGame.Server.Engine;
 
-public sealed partial class EntityManager(LogicThread logic, IdGenerator ids)
+public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IEntityRouters routers)
 {
     private readonly Dictionary<string, EntityBase> creating = new(StringComparer.Ordinal);
     private readonly Dictionary<string, EntityBase> active = new(StringComparer.Ordinal);

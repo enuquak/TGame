@@ -5,7 +5,7 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWriter<Frame> output, GameLog log)
+public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWriter<Frame> output, GameLog log, long generation = 0)
 {
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
 
@@ -15,6 +15,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
     private readonly SemaphoreSlim writer = new(1);
 
     public string Peer => peer;
+    public long Generation => generation;
 
     public async Task WriteAsync(Frame frame, CancellationToken stop)
     {

@@ -17,6 +17,7 @@ internal static class ServerServices
         services.AddSingleton<IdGenerator>();
         services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
         services.AddSingleton<ServerNode>();
+        services.AddSingleton<IEntityRouters>(provider => provider.GetRequiredService<ServerNode>());
         services.AddSingleton<RouterOwnership>();
         services.AddSingleton<LogicThread>();
         services.AddSingleton<EntityManager>();

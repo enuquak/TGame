@@ -94,6 +94,8 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
 
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(stop), lifetime));
+        var entities = app.Services.GetRequiredService<EntityManager>();
+        workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");
 
         await node.FirstLinks.WaitAsync(stop);

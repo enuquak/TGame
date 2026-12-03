@@ -28,6 +28,7 @@ public partial class ServerNode
                     throw new IOException("Process discovery ended unexpectedly.");
                 }
 
+                UpdateRouterMembership(discovery.Current);
                 var targets = discovery.Current.Where(peer => configuration.Dials(process.Type, peer.Process.Type))
                     .ToDictionary(peer => peer.Process.Name, StringComparer.Ordinal);
                 foreach (var (name, worker) in workers.ToArray())
