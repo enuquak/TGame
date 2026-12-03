@@ -119,6 +119,12 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
         var points = app.Services.GetRequiredService<ProcessSinglePoints>();
         singlePoint = SuperviseAsync(points.RunAsync(stop), lifetime);
+        if (process.Type == ProcessType.BaseSvr && configuration.EntitySave is not null)
+        {
+            var schedule = app.Services.GetRequiredService<EntitySaveScheduler>();
+            workers.Add(SuperviseAsync(schedule.RunAsync(stop), lifetime));
+        }
+
         await Task.Delay(Timeout.InfiniteTimeSpan, stop);
     }
     catch (OperationCanceledException) when (stop.IsCancellationRequested)

@@ -27,6 +27,7 @@ public sealed class ServerConfiguration
     public ServerLogLevel LoggingMinimumLevel { get; }
     public int LogicThreadQueueCapacity { get; }
     public EntityStorageOptions? EntityStorage { get; }
+    public EntitySaveOptions? EntitySave { get; }
     public MongoStorageSettings? Mongo { get; }
     public RedisStorageSettings? Redis { get; }
     public ZooKeeperOptions ZooKeeperOptions { get; }
@@ -47,6 +48,12 @@ public sealed class ServerConfiguration
         LoggingMinimumLevel = document.LoggingMinimumLevel;
         LogicThreadQueueCapacity = document.LogicThreadQueueCapacity;
         EntityStorage = document.EntityStorage;
+        EntitySave = document.EntitySave;
+        EntitySave?.Validate();
+        if (EntitySave is not null && EntityStorage is null)
+        {
+            throw new InvalidDataException("Periodic entity saving requires entityStorage.");
+        }
         EntityStorage?.Validate();
         Mongo = document.Mongo;
         Redis = document.Redis;
@@ -379,6 +386,7 @@ public sealed class ServerConfiguration
         public ServerLogLevel LoggingMinimumLevel { get; init; } = ServerLogLevel.Info;
         public int LogicThreadQueueCapacity { get; init; } = DefaultLogicThreadQueueCapacity;
         public EntityStorageOptions? EntityStorage { get; init; }
+        public EntitySaveOptions? EntitySave { get; init; }
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);

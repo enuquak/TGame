@@ -12,6 +12,12 @@ entityStorage:
   queueCapacity: 256
   collectionName: entity_archives
 
+# 每个 Base 在一个周期中分批保存，单批的在途写入也有独立上限。
+entitySave:
+  intervalMilliseconds: 60000
+  batchSize: 32
+  maxConcurrency: 4
+
 mongo:
   endpoint: "127.0.0.1:37017"
   databaseName: &mongoDatabase tgame_test

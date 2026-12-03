@@ -53,6 +53,11 @@ internal static class ServerServices
             services.AddSingleton<EntityArchiveClient>();
             services.AddSingleton<IEntityArchiveStore>(provider => provider.GetRequiredService<EntityArchiveClient>());
             services.AddSingleton<EntityPersistence>();
+            if (configuration.EntitySave is { } schedule)
+            {
+                services.AddSingleton(schedule);
+                services.AddSingleton<EntitySaveScheduler>();
+            }
             services.AddSingleton<MongoEntityArchiveStore>();
             services.AddSingleton(provider => new EntityArchiveEndpoint(provider.GetRequiredService<ServerNode>(),
                 storage, provider.GetRequiredService<EntityStorageQueue>(), provider.GetRequiredService<MongoEntityArchiveStore>()));

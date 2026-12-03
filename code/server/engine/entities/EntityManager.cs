@@ -11,6 +11,12 @@ public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IE
         return active.GetValueOrDefault(id);
     }
 
+    internal string[] GetPersistentEntityIds()
+    {
+        logic.VerifyAccess();
+        return active.Values.Where(entity => entity is IPersistentEntity).Select(entity => entity.Id).ToArray();
+    }
+
     internal T BeginCreation<T>(Func<string, T> factory) where T : EntityBase
     {
         logic.VerifyAccess();

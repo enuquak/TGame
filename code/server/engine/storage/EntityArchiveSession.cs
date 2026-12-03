@@ -30,6 +30,7 @@ public sealed class EntityArchiveSession
     public long DatabaseVersion { get; private set; }
     public bool IsSaving => Volatile.Read(ref saveCount) != 0;
     public bool NeedsSave => pending != null || DatabaseVersion == 0 || Properties.HasPersistentChanges;
+    internal bool NeedsPeriodicSave => pending != null || Properties.HasPersistentChanges;
 
     public async Task SaveAsync(CancellationToken stop = default)
     {

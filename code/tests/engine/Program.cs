@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--periodic-save"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await PeriodicSaveChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS scheduled saves, batch and concurrency limits, and retry.");
+        return 0;
+    }
+
     if (args is ["--entity-save"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
