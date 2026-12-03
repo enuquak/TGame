@@ -8,20 +8,7 @@ internal static class LogicThreadChecks
 {
     public static async Task RunAsync(TimeSpan timeout)
     {
-        var path = Path.GetTempFileName();
-        ServerConfiguration configuration;
-        try
-        {
-            var document = ConfigurationFixture.CreateDocument();
-            document["logicThreadQueueCapacity"] = 2;
-            File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
-            configuration = new ServerConfiguration(path);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-
+        var configuration = CreateConfiguration();
         using var log = new GameLog();
         var services = new ServiceCollection();
         ServerServices.AddProcessServices(services, configuration, log);
@@ -123,6 +110,22 @@ internal static class LogicThreadChecks
         await Task.Run(() => CheckIdleWorkerAsync(configuration, timeout)).WaitAsync(timeout);
         await MpscRingChecks.RunAsync(timeout);
         Console.WriteLine("PASS E01 dedicated thread, FIFO, bounded admission, per-work failure, wakeup and shutdown drain.");
+    }
+
+    internal static ServerConfiguration CreateConfiguration()
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            var document = ConfigurationFixture.CreateDocument();
+            document["logicThreadQueueCapacity"] = 2;
+            File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
+            return new ServerConfiguration(path);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     private static async Task CheckIdleWorkerAsync(ServerConfiguration configuration, TimeSpan timeout)

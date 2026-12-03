@@ -69,7 +69,7 @@ internal sealed class MpscRing<T> where T : class
     {
         // 发布槽位和登记等待者用全栅栏配对，避免双方同时错过对方的写入。
         Interlocked.Exchange(ref slots[position.Sequence % slots.Length], item);
-        Volatile.Read(ref readerWakeup)?.TrySetResult();
+        WakeReader();
     }
 
     internal void Close()
@@ -83,39 +83,53 @@ internal sealed class MpscRing<T> where T : class
             }
         }
 
-        Volatile.Read(ref readerWakeup)?.TrySetResult();
+        WakeReader();
     }
 
-    // 仅由逻辑线程调用。关门后仍要等到最后一个已占位的工作发布。
-    internal T? Take()
+    internal void WakeReader() => Volatile.Read(ref readerWakeup)?.TrySetResult();
+
+    // 以下读取操作只有一个消费者。占位但尚未发布的队首既不可读，也不算排空。
+    internal bool IsDrained => IsClosedAt(readPosition);
+
+    internal T? TryTake()
     {
         var position = readPosition;
         var offset = (int)(position % slots.Length);
+        var item = Volatile.Read(ref slots[offset]);
+        if (item is not null)
+        {
+            slots[offset] = null;
+            var next = position + 1;
+            Volatile.Write(ref readPosition, next == sequenceLimit ? 0 : next);
+        }
+
+        return item;
+    }
+
+    internal void WaitForWork(Func<bool> shouldWake)
+    {
+        // 先登记，再复查队首、续体与停机条件，避免在两次检查之间错过唤醒。
+        var wakeup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Interlocked.Exchange(ref readerWakeup, wakeup);
+        if (Volatile.Read(ref slots[readPosition % slots.Length]) is null && !shouldWake())
+        {
+            wakeup.Task.GetAwaiter().GetResult();
+        }
+
+        Volatile.Write(ref readerWakeup, null);
+    }
+
+    internal T? Take()
+    {
         while (true)
         {
-            var item = Volatile.Read(ref slots[offset]);
-            if (item is not null)
+            var item = TryTake();
+            if (item is not null || IsDrained)
             {
-                slots[offset] = null;
-                var next = position + 1;
-                Volatile.Write(ref readPosition, next == sequenceLimit ? 0 : next);
                 return item;
             }
 
-            if (IsClosedAt(position))
-            {
-                return null;
-            }
-
-            // 先登记，再复查队首和关门位置。信号属于本次等待，迟到的唤醒也安全。
-            var wakeup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            Interlocked.Exchange(ref readerWakeup, wakeup);
-            if (Volatile.Read(ref slots[offset]) is null && !IsClosedAt(position))
-            {
-                wakeup.Task.GetAwaiter().GetResult();
-            }
-
-            Volatile.Write(ref readerWakeup, null);
+            WaitForWork(() => IsDrained);
         }
     }
 
