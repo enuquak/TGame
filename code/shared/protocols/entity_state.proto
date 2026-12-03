@@ -11,6 +11,8 @@ message BaseAttributes {
   AttributeDetails details = 3 [(persistent) = true, (visibility) = ALL_CLIENTS];
   AttributeDetails scratch = 4 [(persistent) = false, (visibility) = OWNER];
   optional string session_note = 5;
+  repeated string tags = 6 [(persistent) = true];
+  repeated AttributeDetails items = 7 [(persistent) = true, (visibility) = ALL_CLIENTS];
 }
 
 message AttributeDetails {

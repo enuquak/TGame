@@ -50,7 +50,22 @@ public abstract partial class PropertyNode
     protected bool HasField(int number)
     {
         Logic.VerifyAccess();
-        return values.ContainsKey(number);
+        return values.TryGetValue(number, out var value) && (value is not PropertyCollection collection || collection.IsPresent);
+    }
+
+    internal void VerifyCollectionAccess() => Logic.VerifyAccess();
+    internal void VerifyMutation() => Logic.VerifyAccess();
+
+    protected TrackedList<T> GetList<T>(int number) where T : notnull
+    {
+        Logic.VerifyAccess();
+        if (!values.TryGetValue(number, out var stored))
+        {
+            stored = new TrackedList<T>(this, number);
+            values.Add(number, stored);
+        }
+
+        return (TrackedList<T>)stored;
     }
 
     protected T GetScalar<T>(int number, T defaultValue)
@@ -61,7 +76,7 @@ public abstract partial class PropertyNode
 
     protected void SetScalar<T>(int number, T value) where T : notnull
     {
-        Logic.VerifyAccess();
+        VerifyMutation();
         ArgumentNullException.ThrowIfNull(value);
         if (values.TryGetValue(number, out var previous) && EqualityComparer<T>.Default.Equals((T)previous, value))
         {
@@ -74,9 +89,19 @@ public abstract partial class PropertyNode
 
     protected void ClearField(int number)
     {
-        Logic.VerifyAccess();
+        VerifyMutation();
         if (values.Remove(number, out var previous))
         {
+            if (previous is PropertyCollection collection)
+            {
+                bool present = collection.IsPresent;
+                collection.Release();
+                if (!present)
+                {
+                    return;
+                }
+            }
+
             if (previous is PropertyNode child)
             {
                 DetachChild(child);
@@ -86,7 +111,7 @@ public abstract partial class PropertyNode
         }
     }
 
-    private void Changed(int number)
+    internal void Changed(int number)
     {
         var root = this;
         var top = number;
@@ -119,7 +144,7 @@ public abstract partial class PropertyNode
 
     protected void SetNode<TNode>(int number, TNode? value) where TNode : PropertyNode
     {
-        Logic.VerifyAccess();
+        VerifyMutation();
         var previous = GetNode<TNode>(number);
         if (ReferenceEquals(previous, value))
         {
@@ -142,7 +167,7 @@ public abstract partial class PropertyNode
         Changed(number);
     }
 
-    private void AttachChild(int number, PropertyNode child)
+    internal void AttachChild(int number, PropertyNode child)
     {
         var field = Descriptor.FindFieldByNumber(number);
         if (field.IsMap)
@@ -175,7 +200,7 @@ public abstract partial class PropertyNode
         child.parent = this;
     }
 
-    private static void DetachChild(PropertyNode child)
+    internal static void DetachChild(PropertyNode child)
     {
         child.parent = null;
         child.parentField = 0;

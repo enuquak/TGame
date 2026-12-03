@@ -45,17 +45,26 @@ while (pending.TryDequeue(out var message))
         if (value.FieldType == FieldType.Message)
         {
             pending.Enqueue(value.MessageType);
-            if (!field.IsRepeated)
-            {
-                var type = StateName(value.MessageType);
-                var number = field.FieldNumber;
-                AppendProperty(source, field, type + "?", $"GetNode<{type}>({number})", $"SetNode<{type}>({number}, value)");
-            }
+        }
 
+        if (field.IsMap)
+        {
             continue;
         }
 
-        if (!field.IsRepeated)
+        if (field.IsRepeated)
+        {
+            var list = field.ContainingType.ClrType.GetProperty(field.PropertyName)!.PropertyType;
+            var item = field.FieldType == FieldType.Message ? StateName(field.MessageType) : TypeName(list.GenericTypeArguments[0]);
+            AppendCollection(source, field, $"TrackedList<{item}>", $"GetList<{item}>");
+        }
+        else if (field.FieldType == FieldType.Message)
+        {
+            var type = StateName(field.MessageType);
+            var number = field.FieldNumber;
+            AppendProperty(source, field, type + "?", $"GetNode<{type}>({number})", $"SetNode<{type}>({number}, value)");
+        }
+        else
         {
             AppendScalar(source, field);
         }
@@ -93,13 +102,25 @@ static void AppendScalar(StringBuilder source, FieldDescriptor field)
 static void AppendProperty(StringBuilder source, FieldDescriptor field, string type, string getter, string setter)
 {
     var name = field.PropertyName;
-    var number = field.FieldNumber;
     source.AppendLine($"    public {type} {name}");
     source.AppendLine("    {");
     source.AppendLine($"        get => {getter};");
     source.AppendLine($"        set => {setter};");
     source.AppendLine("    }");
     source.AppendLine();
+    AppendPresence(source, field);
+}
+
+static void AppendCollection(StringBuilder source, FieldDescriptor field, string type, string factory)
+{
+    source.AppendLine($"    public {type} {field.PropertyName} => {factory}({field.FieldNumber});");
+    AppendPresence(source, field);
+}
+
+static void AppendPresence(StringBuilder source, FieldDescriptor field)
+{
+    var name = field.PropertyName;
+    var number = field.FieldNumber;
     source.AppendLine($"    public bool Has{name} => HasField({number});");
     source.AppendLine($"    public void Clear{name}() => ClearField({number});");
     source.AppendLine();

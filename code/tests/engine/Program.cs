@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-list"])
+    {
+        await PropertyListChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS tracked lists, element changes and detachment.");
+        return 0;
+    }
+
     if (args is ["--property-nested"])
     {
         await NestedPropertyChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
