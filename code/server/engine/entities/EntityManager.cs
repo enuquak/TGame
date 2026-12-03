@@ -20,8 +20,23 @@ public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IE
     internal T BeginCreation<T>(Func<string, T> factory) where T : EntityBase
     {
         logic.VerifyAccess();
+        return BeginWithId(ids.GenId(), factory);
+    }
+
+    private T BeginWithId<T>(string id, Func<string, T> factory) where T : EntityBase
+    {
+        logic.VerifyAccess();
         ArgumentNullException.ThrowIfNull(factory);
-        var id = ids.GenId();
+        if (!IdText.IsValid(id))
+        {
+            throw new ArgumentException("A persistent entity ID must be a positive decimal ID.", nameof(id));
+        }
+
+        if (creating.ContainsKey(id) || active.ContainsKey(id) || handlers.ContainsKey(id))
+        {
+            throw new InvalidOperationException($"Entity {id} already has a live lifecycle in this process.");
+        }
+
         var entity = factory(id);
         if (entity is null || entity.Id != id)
         {

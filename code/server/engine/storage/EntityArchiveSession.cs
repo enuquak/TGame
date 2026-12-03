@@ -12,6 +12,7 @@ public sealed class EntityArchiveSession
     private readonly LinkedList<TaskCompletionSource> saves = [];
     private PendingWrite? pending;
     private int saveCount;
+    private bool saveStarted;
 
     internal EntityArchiveSession(LogicThread logic, IdGenerator ids, IEntityArchiveStore store,
         string id, string entityType, PropertyNode properties)
@@ -31,6 +32,36 @@ public sealed class EntityArchiveSession
     public bool IsSaving => Volatile.Read(ref saveCount) != 0;
     public bool NeedsSave => pending != null || DatabaseVersion == 0 || Properties.HasPersistentChanges;
     internal bool NeedsPeriodicSave => pending != null || Properties.HasPersistentChanges;
+
+    internal async Task LoadAsync(CancellationToken stop)
+    {
+        logic.VerifyAccess();
+        stop.ThrowIfCancellationRequested();
+        VerifyCanLoad();
+        var record = await store.ReadAsync(new ArchiveRead { EntityId = Id, EntityType = EntityType }, stop);
+        stop.ThrowIfCancellationRequested();
+        // 等待读取期间逻辑线程可能已执行保存或另一次恢复。
+        VerifyCanLoad();
+        if (record is null ||
+            record.EntityId != Id ||
+            record.EntityType != EntityType ||
+            record.SchemaVersion != SchemaVersion ||
+            record.Version <= 0)
+        {
+            throw new InvalidDataException($"Invalid archive record for {EntityType} {Id}.");
+        }
+
+        Properties.RestoreFull(new PropertySnapshot(record.Fields));
+        DatabaseVersion = record.Version;
+    }
+
+    private void VerifyCanLoad()
+    {
+        if (saveStarted || IsSaving || DatabaseVersion != 0)
+        {
+            throw new InvalidOperationException("Only a fresh archive session can load a record.");
+        }
+    }
 
     public async Task SaveAsync(CancellationToken stop = default)
     {
@@ -55,6 +86,7 @@ public sealed class EntityArchiveSession
     {
         logic.VerifyAccess();
         stop.ThrowIfCancellationRequested();
+        saveStarted = true;
         var entry = saves.AddLast(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
         if (entry == saves.First)
         {
