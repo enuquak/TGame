@@ -49,6 +49,10 @@ while (pending.TryDequeue(out var message))
 
         if (field.IsMap)
         {
+            var map = field.ContainingType.ClrType.GetProperty(field.PropertyName)!.PropertyType;
+            var key = TypeName(map.GenericTypeArguments[0]);
+            var item = value.FieldType == FieldType.Message ? StateName(value.MessageType) : TypeName(map.GenericTypeArguments[1]);
+            AppendCollection(source, field, $"TrackedMap<{key}, {item}>", $"GetMap<{key}, {item}>");
             continue;
         }
 

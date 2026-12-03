@@ -56,16 +56,23 @@ public abstract partial class PropertyNode
     internal void VerifyCollectionAccess() => Logic.VerifyAccess();
     internal void VerifyMutation() => Logic.VerifyAccess();
 
-    protected TrackedList<T> GetList<T>(int number) where T : notnull
+    protected TrackedList<T> GetList<T>(int number) where T : notnull =>
+        GetCollection(number, static (owner, field) => new TrackedList<T>(owner, field));
+
+    protected TrackedMap<TKey, TValue> GetMap<TKey, TValue>(int number) where TKey : notnull where TValue : notnull =>
+        GetCollection(number, static (owner, field) => new TrackedMap<TKey, TValue>(owner, field));
+
+    private TCollection GetCollection<TCollection>(int number, Func<PropertyNode, int, TCollection> create)
+        where TCollection : PropertyCollection
     {
         Logic.VerifyAccess();
         if (!values.TryGetValue(number, out var stored))
         {
-            stored = new TrackedList<T>(this, number);
+            stored = create(this, number);
             values.Add(number, stored);
         }
 
-        return (TrackedList<T>)stored;
+        return (TCollection)stored;
     }
 
     protected T GetScalar<T>(int number, T defaultValue)

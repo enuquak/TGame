@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-map"])
+    {
+        await PropertyMapChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS tracked maps, typed values and field presence.");
+        return 0;
+    }
+
     if (args is ["--property-list"])
     {
         await PropertyListChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
