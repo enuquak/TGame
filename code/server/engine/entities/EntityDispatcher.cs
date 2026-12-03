@@ -36,7 +36,7 @@ public sealed class EntityDispatcher(LogicThread logic, EntityManager entities, 
             PeerRpcMethods.CurrentDeadline.Value = deadline;
             try
             {
-                return await methods.CallAsync(entity, request, stop);
+                return await entities.RunHandlerAsync(entity, token => methods.CallAsync(entity, request, token), stop);
             }
             finally
             {
@@ -63,7 +63,11 @@ public sealed class EntityDispatcher(LogicThread logic, EntityManager entities, 
             try
             {
                 // 发送方只等待接收。异步业务仍计入逻辑线程的停机排空。
-                await handler(CancellationToken.None);
+                await entities.RunHandlerAsync(entity, handler, CancellationToken.None);
+            }
+            catch (OperationCanceledException)
+            {
+                // 实体销毁会取消已接收的通知。
             }
             catch (Exception error)
             {

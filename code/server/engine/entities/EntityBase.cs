@@ -15,4 +15,5 @@ public abstract class EntityBase
     public string Id { get; }
 
     protected internal virtual Task OnInitializeAsync(CancellationToken stop) => Task.CompletedTask;
+    protected internal virtual Task OnDestroyAsync(CancellationToken stop) => Task.CompletedTask;
 }

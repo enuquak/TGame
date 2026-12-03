@@ -43,6 +43,16 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--entity-destruction"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await EntityDestructionChecks.RunAsync(services, timeout.Token);
+        await WithdrawalChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS entity destruction, handler drain and router withdrawal.");
+        return 0;
+    }
+
     if (args is ["--entity-routing"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

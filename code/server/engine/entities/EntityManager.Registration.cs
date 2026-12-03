@@ -6,12 +6,16 @@ public sealed partial class EntityManager
     private sealed record Registration(string EntityId, string RegistrationId)
     {
         internal HashSet<PeerIdentity> Confirmed { get; } = [];
+        internal HashSet<PeerIdentity> Attempted { get; } = [];
+        internal CancellationTokenSource? BackfillStop { get; set; }
+        internal Task? Backfill { get; set; }
     }
 
     private sealed record Withdrawal(Registration Registration, PeerIdentity Peer);
 
-    private readonly List<Registration> activeRegistrations = [];
+    private readonly Dictionary<string, Registration> activeRegistrations = new(StringComparer.Ordinal);
     private readonly HashSet<Withdrawal> pendingWithdrawals = [];
+    private CancellationToken registrationLifetime;
     private TaskCompletionSource withdrawalsChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<T> CreateAsync<T>(Func<string, T> factory, CancellationToken stop = default) where T : EntityBase
@@ -21,24 +25,22 @@ public sealed partial class EntityManager
             var registrationId = ids.GenId();
             var entity = BeginCreation(factory);
             var registration = new Registration(entity.Id, registrationId);
-            var attempted = new HashSet<PeerIdentity>();
             try
             {
                 await entity.OnInitializeAsync(stop);
-                await RegisterAndActivateAsync(entity, registration, attempted, stop);
+                await RegisterAndActivateAsync(entity, registration, stop);
                 return entity;
             }
             catch
             {
                 Abort(entity);
-                await RollbackAsync(registration, attempted);
+                await RollbackAsync(registration, registration.Attempted);
                 throw;
             }
         }, stop);
     }
 
-    private async Task RegisterAndActivateAsync(EntityBase entity, Registration registration,
-        HashSet<PeerIdentity> attempted, CancellationToken stop)
+    private async Task RegisterAndActivateAsync(EntityBase entity, Registration registration, CancellationToken stop)
     {
         while (true)
         {
@@ -62,7 +64,7 @@ public sealed partial class EntityManager
                 }
 
                 // 远端可能已登记但确认丢失，发送前即计入补偿范围。
-                attempted.Add(member.Peer);
+                registration.Attempted.Add(member.Peer);
                 await RegisterCurrentMemberAsync(registration, member.Peer, snapshot, stop);
             }
 
@@ -72,7 +74,7 @@ public sealed partial class EntityManager
                 {
                     stop.ThrowIfCancellationRequested();
                     Activate(entity);
-                    activeRegistrations.Add(registration);
+                    activeRegistrations.Add(entity.Id, registration);
                 }))
                 {
                     return;
@@ -132,6 +134,58 @@ public sealed partial class EntityManager
         }
     }
 
+    private async Task WithdrawRegistrationAsync(string entityId)
+    {
+        if (!activeRegistrations.Remove(entityId, out var registration))
+        {
+            return;
+        }
+
+        if (registration.Backfill is { } backfill)
+        {
+            registration.BackfillStop!.Cancel();
+            try
+            {
+                await backfill;
+            }
+            catch (Exception)
+            {
+                // 该次登记即使没有收到确认，也在下面的撤销范围内。
+            }
+        }
+
+        var remaining = registration.Attempted;
+        while (remaining.Count > 0)
+        {
+            registrationLifetime.ThrowIfCancellationRequested();
+            var snapshot = routers.Snapshot;
+            var retry = false;
+            foreach (var peer in remaining.ToArray())
+            {
+                if (await TryWithdrawAsync(new Withdrawal(registration, peer), registrationLifetime))
+                {
+                    remaining.Remove(peer);
+                }
+                else if (snapshot.Members.Any(member => member.Peer == peer && member.Connected))
+                {
+                    retry = true;
+                }
+            }
+
+            if (remaining.Count > 0)
+            {
+                if (retry)
+                {
+                    await Task.WhenAny(snapshot.Changed, Task.Delay(TimeSpan.FromSeconds(1), registrationLifetime));
+                }
+                else
+                {
+                    await snapshot.Changed.WaitAsync(registrationLifetime);
+                }
+            }
+        }
+    }
+
     private async Task<bool> TryWithdrawAsync(Withdrawal withdrawal, CancellationToken stop)
     {
         var member = routers.Snapshot.Members.FirstOrDefault(member => member.Peer == withdrawal.Peer);
@@ -162,6 +216,7 @@ public sealed partial class EntityManager
     {
         return logic.InvokeAsync(async () =>
         {
+            registrationLifetime = stop;
             while (true)
             {
                 stop.ThrowIfCancellationRequested();
@@ -185,7 +240,7 @@ public sealed partial class EntityManager
                 }
 
                 var currentPeers = snapshot.Members.Select(member => member.Peer).ToHashSet();
-                foreach (var registration in activeRegistrations.ToArray())
+                foreach (var registration in activeRegistrations.Values.ToArray())
                 {
                     if (snapshot.Changed.IsCompleted)
                     {
@@ -193,9 +248,11 @@ public sealed partial class EntityManager
                     }
 
                     registration.Confirmed.IntersectWith(currentPeers);
+                    registration.Attempted.IntersectWith(currentPeers);
                     foreach (var member in snapshot.Members)
                     {
-                        if (snapshot.Changed.IsCompleted)
+                        if (snapshot.Changed.IsCompleted ||
+                            !ReferenceEquals(activeRegistrations.GetValueOrDefault(registration.EntityId), registration))
                         {
                             break;
                         }
@@ -205,13 +262,22 @@ public sealed partial class EntityManager
                             continue;
                         }
 
+                        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                        registration.Attempted.Add(member.Peer);
+                        registration.BackfillStop = cancellation;
                         try
                         {
-                            await RegisterCurrentMemberAsync(registration, member.Peer, snapshot, stop);
+                            registration.Backfill = RegisterCurrentMemberAsync(registration, member.Peer, snapshot, cancellation.Token);
+                            await registration.Backfill;
                         }
                         catch (Exception) when (!stop.IsCancellationRequested)
                         {
                             retry = true;
+                        }
+                        finally
+                        {
+                            registration.Backfill = null;
+                            registration.BackfillStop = null;
                         }
                     }
                 }
