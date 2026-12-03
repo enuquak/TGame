@@ -86,6 +86,8 @@ runDirectory: logs/server-runs
 
 当前服务器提供 ZooKeeper 占号和发现、进程连接、基础 RPC、日志和 ID。BaseSvr 和 DBMgrSvr 在地址发布并记录 `PROCESS_READY` 后各创建一个进程级 SinglePoint。实体经当前全部 RouterSvr 确认登记后才可调用，进程就绪独立于实体就绪。ProfileSvr 业务按需接入。独立存储工具和共享业务协议继续保留。
 
+实体存档由 BaseSvr 直连固定分片上的 DBMgrSvr。分片名单、排队容量和 Mongo 集合名取自 `ops.yaml` 的 `entityStorage`。DBMgrSvr 在首次存档请求时读取 `mongo.passwordVariables.dbmgr` 指定的环境变量，复用该进程的 Mongo 客户端。
+
 以下是短时本地检查入口，不启动服务器组，也不连接外部 ZooKeeper 或数据库。按改动选择所需检查：
 
 ```powershell

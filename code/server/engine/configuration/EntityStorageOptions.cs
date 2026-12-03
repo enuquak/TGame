@@ -15,12 +15,21 @@ public sealed class EntityStorageOptions
     }
 
     public int QueueCapacity { get; init; }
+    public string CollectionName { get; init; } = "entity_archives";
 
     public void Validate()
     {
         if (members.Length == 0 || QueueCapacity <= 0)
         {
             throw new InvalidDataException("Entity storage requires members and a positive queueCapacity.");
+        }
+
+        if (string.IsNullOrWhiteSpace(CollectionName) ||
+            CollectionName.StartsWith("system.", StringComparison.Ordinal) ||
+            CollectionName.Contains('$') ||
+            CollectionName.Contains('\0'))
+        {
+            throw new InvalidDataException("Invalid entity archive collection name.");
         }
 
         string? previous = null;

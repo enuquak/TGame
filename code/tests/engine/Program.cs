@@ -43,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--mongo-archive"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await MongoArchiveChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS Mongo archive commands, full records and failure results.");
+        return 0;
+    }
+
     if (args is ["--archive-queue"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

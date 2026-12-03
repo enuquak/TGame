@@ -51,6 +51,9 @@ internal static class ServerServices
             services.AddSingleton(storage);
             services.AddSingleton<EntityStorageQueue>();
             services.AddSingleton<EntityArchiveClient>();
+            services.AddSingleton<MongoEntityArchiveStore>();
+            services.AddSingleton(provider => new EntityArchiveEndpoint(provider.GetRequiredService<ServerNode>(),
+                storage, provider.GetRequiredService<EntityStorageQueue>(), provider.GetRequiredService<MongoEntityArchiveStore>()));
         }
     }
 }

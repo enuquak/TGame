@@ -1,7 +1,7 @@
 # 第三方组件运维配置：连接地址、认证参数、命名空间和超时。
 # 由 server.yaml 的 include 声明加载；进程规模与连接拓扑见 process.yaml。
 # 本地 MongoDB、Redis 通过既有 SSH 隧道访问，ZooKeeper 使用本机地址。
-# 这里只保存密码环境变量名；基础框架启动不初始化 MongoDB、Redis 存储。
+# 这里只保存密码环境变量名。DBMgrSvr 首次处理实体存档时才建立 Mongo 客户端。
 
 # 每个进程可等待执行的逻辑工作数，正在执行的一项不占队列容量。
 logicThreadQueueCapacity: 1024
@@ -10,6 +10,7 @@ logicThreadQueueCapacity: 1024
 entityStorage:
   members: [DBMgrSvr1]
   queueCapacity: 256
+  collectionName: entity_archives
 
 mongo:
   endpoint: "127.0.0.1:37017"

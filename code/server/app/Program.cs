@@ -70,6 +70,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     var node = app.Services.GetRequiredService<ServerNode>();
     app.Services.GetRequiredService<EntityRouting>().Bind();
     app.Services.GetRequiredService<ProcessBroadcast>().Bind();
+    if (process.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
+    {
+        app.Services.GetRequiredService<EntityArchiveEndpoint>().Bind();
+    }
+
     if (process.Type == ProcessType.RouterSvr)
     {
         app.Services.GetRequiredService<RouterOwnership>().Bind(node.Methods);
