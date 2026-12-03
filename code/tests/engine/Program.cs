@@ -43,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--mongo-delta"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await MongoDeltaChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS Mongo conditional deltas, durable receipts and unknown-result replay.");
+        return 0;
+    }
+
     if (args is ["--mongo-archive"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

@@ -44,13 +44,12 @@ internal static class MongoArchiveChecks
         {
             mongo.Commands.Clear();
             var ack = await store.WriteAsync(write, stop);
-            var command = mongo.Commands.Single(c => c.Contains("findAndModify"));
+            var command = mongo.Commands.Single(c => c.GetValue("findAndModify", "").AsString == collection);
             var query = command["query"].AsBsonDocument;
             var update = command["update"].AsBsonDocument;
             if (command["findAndModify"].AsString != collection ||
                 !command["new"].AsBoolean ||
                 command["upsert"].AsBoolean != (write.ExpectedVersion == 0) ||
-                query.ElementCount != 3 ||
                 query["_id"].AsString != id ||
                 query["entityType"].AsString != write.EntityType ||
                 query["version"].ToInt64() != write.ExpectedVersion ||
@@ -58,6 +57,7 @@ internal static class MongoArchiveChecks
                 update["entityType"].AsString != write.EntityType ||
                 update["schemaVersion"].ToInt32() != write.SchemaVersion ||
                 update["version"].ToInt64() != version ||
+                !update["lastReceipt"].IsBsonDocument ||
                 ack.Version != version)
             {
                 throw new Exception($"版本 {version} 的条件替换命令或写入确认不符。");
@@ -126,7 +126,7 @@ internal static class MongoArchiveChecks
         bool writeAttempted = false;
         using var failing = new MongoEntityArchiveStore(collection, (command, token) =>
         {
-            if (command.Contains("findAndModify"))
+            if (command.GetValue("findAndModify", "").AsString == collection)
             {
                 writeAttempted = true;
                 return Task.FromResult(new BsonDocument
@@ -150,7 +150,7 @@ internal static class MongoArchiveChecks
         await CheckRecordAsync(2);
     }
 
-    private static async Task ExpectErrorAsync(Func<Task> call, StatusCode expected)
+    internal static async Task ExpectErrorAsync(Func<Task> call, StatusCode expected)
     {
         try
         {
@@ -168,7 +168,7 @@ internal static class MongoArchiveChecks
 // 只在命令边界维护 BSON 文档，供使用真实存档适配器的内存检查复用。
 internal sealed class MemoryArchiveCommands
 {
-    private readonly Dictionary<string, BsonDocument> records = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Collection, string Id), BsonDocument> records = new();
     internal List<BsonDocument> Commands { get; } = [];
 
     internal Task<BsonDocument> ExecuteAsync(BsonDocument command, CancellationToken stop)
@@ -180,8 +180,9 @@ internal sealed class MemoryArchiveCommands
             if (command.Contains("find"))
             {
                 var batch = new BsonArray();
-                var id = command["filter"]["_id"].AsString;
-                if (records.TryGetValue(id, out var record))
+                var filter = command["filter"].AsBsonDocument;
+                var key = (command["find"].AsString, filter["_id"].AsString);
+                if (records.TryGetValue(key, out var record) && Matches(record, filter))
                 {
                     batch.Add(record.DeepClone());
                 }
@@ -191,22 +192,28 @@ internal sealed class MemoryArchiveCommands
 
             if (command.Contains("findAndModify"))
             {
-                return Task.FromResult(Replace(command).Add("ok", 1));
+                return Task.FromResult(FindAndModify(command).Add("ok", 1));
             }
 
             throw new NotSupportedException($"未知的 Mongo 存档命令 {command.GetElement(0).Name}。");
         }
     }
 
-    private BsonDocument Replace(BsonDocument command)
+    private static bool Matches(BsonDocument record, BsonDocument query)
+    {
+        return query.All(e => record.TryGetValue(e.Name, out var value) && value.Equals(e.Value));
+    }
+
+    private BsonDocument FindAndModify(BsonDocument command)
     {
         var query = command["query"].AsBsonDocument;
         var id = query["_id"].AsString;
-        records.TryGetValue(id, out var current);
-        bool matches = current != null && query.All(e => current.GetValue(e.Name).Equals(e.Value));
+        var key = (command["findAndModify"].AsString, id);
+        records.TryGetValue(key, out var current);
+        bool matches = current != null && Matches(current, query);
         if (!matches)
         {
-            if (!command["upsert"].AsBoolean)
+            if (!command.GetValue("upsert", false).AsBoolean)
             {
                 return new BsonDocument("value", BsonNull.Value);
             }
@@ -214,13 +221,68 @@ internal sealed class MemoryArchiveCommands
             if (current != null)
             {
                 var server = new ServerId(new ClusterId(), new DnsEndPoint("memory", 1));
-                var result = new BsonDocument { { "ok", 0 }, { "code", 11000 }, { "errmsg", "duplicate _id" } };
-                throw new MongoCommandException(new ConnectionId(server), "duplicate _id", command, result);
+                var error = new BsonDocument { { "ok", 0 }, { "code", 11000 }, { "errmsg", "duplicate _id" } };
+                throw new MongoCommandException(new ConnectionId(server), "duplicate _id", command, error);
             }
         }
 
-        var replacement = command["update"].AsBsonDocument;
-        records[id] = replacement.DeepClone().AsBsonDocument;
-        return new BsonDocument("value", replacement.DeepClone());
+        var update = command["update"].AsBsonDocument;
+        var next = update.DeepClone().AsBsonDocument;
+        if (update.GetElement(0).Name.StartsWith('$'))
+        {
+            next = (current ?? query).DeepClone().AsBsonDocument;
+            foreach (var operation in update)
+            {
+                if (operation.Name == "$setOnInsert" && current != null)
+                {
+                    continue;
+                }
+
+                foreach (var change in operation.Value.AsBsonDocument)
+                {
+                    var target = next;
+                    var name = change.Name;
+                    if (name.StartsWith("fields.", StringComparison.Ordinal))
+                    {
+                        target = next["fields"].AsBsonDocument;
+                        name = name["fields.".Length..];
+                    }
+
+                    switch (operation.Name)
+                    {
+                        case "$set":
+                        case "$setOnInsert":
+                            target[name] = change.Value.DeepClone();
+                            break;
+                        case "$unset":
+                            target.Remove(name);
+                            break;
+                        case "$inc":
+                            target[name] = checked(target.GetValue(name, 0).ToInt64() + change.Value.ToInt64());
+                            break;
+                        default:
+                            throw new NotSupportedException(operation.Name);
+                    }
+                }
+            }
+        }
+
+        if (!next.Contains("_id"))
+        {
+            next.Add("_id", id);
+        }
+        if (next["_id"].AsString != id)
+        {
+            throw new InvalidOperationException("Mongo 更新不能修改 _id。");
+        }
+
+        records[key] = next;
+        BsonValue result = next;
+        if (!command.GetValue("new", false).AsBoolean)
+        {
+            result = (BsonValue?)current ?? BsonNull.Value;
+        }
+
+        return new BsonDocument("value", result.DeepClone());
     }
 }

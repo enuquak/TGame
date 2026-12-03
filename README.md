@@ -88,6 +88,8 @@ runDirectory: logs/server-runs
 
 实体存档由 BaseSvr 直连固定分片上的 DBMgrSvr。分片名单、排队容量和 Mongo 集合名取自 `ops.yaml` 的 `entityStorage`。DBMgrSvr 在首次存档请求时读取 `mongo.passwordVariables.dbmgr` 指定的环境变量，复用该进程的 Mongo 客户端。
 
+主存档以实体 ID 为键，按数据库版本条件更新，最近一次写入的回执与字段变更一同提交。后续写入先将前一份回执保存在同库的 `<集合名>_receipts` 集合，再推进主存档版本。回复丢失时，使用原请求 ID、预期版本和同一份快照重试，即使已有后续写入也能获得原确认版本。
+
 以下是短时本地检查入口，不启动服务器组，也不连接外部 ZooKeeper 或数据库。按改动选择所需检查：
 
 ```powershell
