@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-delta"])
+    {
+        await PropertyDeltaChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS persistent field deltas, removals and versioned confirmation.");
+        return 0;
+    }
+
     if (args is ["--property-snapshot"])
     {
         await PropertySnapshotChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
