@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-schema"])
+    {
+        PropertySchemaChecks.Run();
+        Console.WriteLine("PASS property option presence and path-specific inheritance.");
+        return 0;
+    }
+
     if (args is ["--process-broadcast"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

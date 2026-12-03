@@ -1,0 +1,20 @@
+syntax = "proto2";
+package tgame.property;
+option csharp_namespace = "TGame.Business.Properties";
+
+import "google/protobuf/descriptor.proto";
+
+enum Visibility {
+  SERVER_ONLY = 0;
+  OWNER = 1;
+  ALL_CLIENTS = 2;
+}
+
+extend google.protobuf.MessageOptions {
+  optional bool property_root = 50100;
+}
+
+extend google.protobuf.FieldOptions {
+  optional bool persistent = 50101;
+  optional Visibility visibility = 50102;
+}

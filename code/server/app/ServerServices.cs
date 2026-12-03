@@ -23,6 +23,7 @@ internal static class ServerServices
         services.AddSingleton<RouterOwnership>();
         services.AddSingleton<LogicThread>();
         services.AddSingleton<EntityManager>();
+        services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {
             var methods = new EntityMethods();

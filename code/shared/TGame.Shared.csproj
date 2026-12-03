@@ -8,7 +8,7 @@
     <Compile Remove="generated/**/*.cs" />
     <PackageReference Include="Google.Protobuf" Version="3.36.2" />
     <PackageReference Include="Grpc.Tools" Version="2.85.0" PrivateAssets="All" />
-    <Protobuf Include="protocols/profile.proto;protocols/entity_methods.proto" ProtoRoot="protocols"
+    <Protobuf Include="protocols/*.proto" ProtoRoot="protocols"
               OutputDir="$([MSBuild]::NormalizePath('$(MSBuildProjectDirectory)', 'generated', 'protocols'))" GrpcServices="None" />
   </ItemGroup>
 </Project>
