@@ -9,7 +9,13 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
 {
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
 
+    internal const int MaxInFlight = 64;
     private bool closed;
+    // 调用方释放 ID 后，不支持取消的写入仍占用在途容量，直到写入和取消帧收尾。
+    private int activeCalls;
+    private readonly CancellationTokenSource lifetime = new();
+    private readonly TaskCompletionSource drained = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal Task Drained => drained.Task;
     private readonly object pendingChanges = new();
     private readonly Dictionary<string, TaskCompletionSource<RpcReply>> waiting = new();
     private readonly SemaphoreSlim writer = new(1);
@@ -19,10 +25,10 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
 
     public async Task WriteAsync(Frame frame, CancellationToken stop)
     {
-        await writer.WaitAsync(stop);
+        await writer.WaitAsync(stop).ConfigureAwait(false);
         try
         {
-            await output.WriteAsync(frame, stop);
+            await output.WriteAsync(frame, stop).WaitAsync(stop).ConfigureAwait(false);
         }
         finally
         {
@@ -44,8 +50,20 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
     {
         ValidateEnvelope(request.RequestId, request.Payload);
         stop.ThrowIfCancellationRequested();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        deadline.CancelAfter(timeout ?? RequestTimeout);
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var due = checked(now + (long)(timeout ?? RequestTimeout).TotalMilliseconds);
+        var upstream = PeerRpcMethods.CurrentDeadline.Value;
+        if (upstream != 0)
+        {
+            due = Math.Min(due, upstream);
+        }
+
+        if (due <= now)
+        {
+            throw new TimeoutException("The RPC request timed out.");
+        }
+
+        request.DeadlineUnixMs = due;
         var requestId = request.RequestId;
         var reply = new TaskCompletionSource<RpcReply>(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (pendingChanges)
@@ -55,27 +73,106 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
                 throw new IOException($"Link {role}-{peer} closed.");
             }
 
+            if (activeCalls >= MaxInFlight)
+            {
+                throw new RpcException(new Status(StatusCode.ResourceExhausted, "Too many pending peer calls."));
+            }
+
             if (!waiting.TryAdd(requestId, reply))
             {
                 throw new InvalidDataException("Duplicate request ID.");
             }
+
+            activeCalls++;
         }
 
+        var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop, lifetime.Token);
+        Task? sent = null;
+        bool ownsWriter = false;
+        bool cancelPending = false;
         try
         {
-            await WriteAsync(new Frame { Request = request }, deadline.Token);
+            deadline.CancelAfter(TimeSpan.FromMilliseconds(due - now));
+            await writer.WaitAsync(deadline.Token).ConfigureAwait(false);
+            ownsWriter = true;
+            deadline.Token.ThrowIfCancellationRequested();
+            sent = output.WriteAsync(new Frame { Request = request }, deadline.Token);
+            await sent.WaitAsync(deadline.Token).ConfigureAwait(false);
+            writer.Release();
+            ownsWriter = false;
 
-            return await reply.Task.WaitAsync(deadline.Token);
+            return await reply.Task.WaitAsync(deadline.Token).ConfigureAwait(false);
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested && deadline.IsCancellationRequested)
+        catch (Exception error) when (deadline.IsCancellationRequested &&
+            (error is OperationCanceledException || error is RpcException { StatusCode: StatusCode.Cancelled }))
         {
-            throw new TimeoutException("The RPC request timed out.");
+            cancelPending = sent is not null;
+            if (lifetime.IsCancellationRequested)
+            {
+                throw new IOException($"Link {role}-{peer} closed.", error);
+            }
+
+            stop.ThrowIfCancellationRequested();
+            throw new TimeoutException("The RPC request timed out.", error);
         }
         finally
         {
             lock (pendingChanges)
             {
                 waiting.Remove(requestId);
+            }
+
+            if (cancelPending)
+            {
+                _ = CancelAfterSendAsync();
+            }
+            else
+            {
+                Finish();
+            }
+        }
+
+        async Task CancelAfterSendAsync()
+        {
+            try
+            {
+                // 写入支持取消时，失败的请求不会留下取消帧。若写入实际成功，先撤销再释放写锁。
+                await sent!.WaitAsync(lifetime.Token).ConfigureAwait(false);
+                var frame = new Frame { Cancel = requestId };
+                if (ownsWriter)
+                {
+                    await output.WriteAsync(frame, lifetime.Token).WaitAsync(lifetime.Token).ConfigureAwait(false);
+                }
+                else
+                {
+                    await WriteAsync(frame, lifetime.Token).ConfigureAwait(false);
+                }
+            }
+            catch (Exception) when (deadline.IsCancellationRequested)
+            {
+                // 请求未写出或流已关闭，对端仍有独立截止时间。
+            }
+            finally
+            {
+                Finish();
+            }
+        }
+
+        void Finish()
+        {
+            if (ownsWriter)
+            {
+                writer.Release();
+            }
+
+            deadline.Dispose();
+            lock (pendingChanges)
+            {
+                activeCalls--;
+                if (closed && activeCalls == 0)
+                {
+                    drained.TrySetResult();
+                }
             }
         }
     }
@@ -141,10 +238,12 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         lock (pendingChanges)
         {
             closed = true;
-            foreach (var pending in waiting.Values)
+            if (activeCalls == 0)
             {
-                pending.TrySetException(new IOException($"Link {role}-{peer} closed."));
+                drained.TrySetResult();
             }
         }
+
+        lifetime.Cancel();
     }
 }

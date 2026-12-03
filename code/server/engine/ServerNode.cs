@@ -10,7 +10,13 @@ namespace TGame.Server.Engine;
 public partial class ServerNode
 {
     private const int ReconnectDelayMilliseconds = 500;
-    private const int RequestQueueCapacity = 64;
+    private sealed class IncomingCall(CancellationTokenSource cancellation)
+    {
+        public CancellationTokenSource Cancellation { get; } = cancellation;
+        public volatile bool PeerCancelled;
+        public Task Handling { get; set; } = Task.CompletedTask;
+        public Task Cancelling { get; set; } = Task.CompletedTask;
+    }
 
     private readonly ServerProcess process;
     private readonly object linkChanges = new();
@@ -64,27 +70,6 @@ public partial class ServerNode
     }
 
     private Frame CreateHello() => new() { Hello = Name };
-
-    private static void ReceiveFrame(Frame frame, PeerLink link, ChannelWriter<Frame> requests)
-    {
-        switch (frame.BodyCase)
-        {
-            case Frame.BodyOneofCase.Reply:
-                link.Receive(frame.Reply);
-                return;
-
-            case Frame.BodyOneofCase.Request:
-                if (!requests.TryWrite(frame))
-                {
-                    throw new RpcException(new Status(StatusCode.ResourceExhausted, "Peer request queue is full."));
-                }
-
-                return;
-
-            default:
-                throw new InvalidDataException("Invalid stream frame.");
-        }
-    }
 
     internal bool AcceptsIncoming(string peer)
     {
@@ -206,39 +191,181 @@ public partial class ServerNode
 
     private async Task RunTransportAsync(PeerIdentity peer, PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
     {
-        // 请求输出与接收分开，写入回包时仍可接收当前连接上的响应。
         using var transport = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var queue = Channel.CreateBounded<Frame>(new BoundedChannelOptions(RequestQueueCapacity) { SingleReader = true, SingleWriter = true });
+        var incoming = new Dictionary<string, IncomingCall>();
+        var ordered = Task.CompletedTask;
+        // 只排被拒绝请求的 ID。拒绝回包也不能占住读取响应和取消帧的循环。
+        var rejected = Channel.CreateBounded<string>(new BoundedChannelOptions(PeerLink.MaxInFlight)
+        {
+            SingleReader = true,
+            SingleWriter = true
+        });
+        var writeFailure = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rejects = ReplyToRejectedAsync();
         var read = ReadAsync();
-        var serve = ServeAsync();
-        var finished = await Task.WhenAny(read, serve);
-
-        transport.Cancel();
-        queue.Writer.TryComplete();
-        CloseLink(link);
         try
         {
-            await Task.WhenAll(read, serve);
+            if (await Task.WhenAny(read, writeFailure.Task) == writeFailure.Task)
+            {
+                throw await writeFailure.Task;
+            }
+
+            await read;
         }
-        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+        finally
         {
-            await finished;
+            CloseLink(link);
+            await transport.CancelAsync();
+            rejected.Writer.TryComplete();
+            try
+            {
+                await read;
+            }
+            catch (OperationCanceledException) when (transport.IsCancellationRequested)
+            {
+            }
+            finally
+            {
+                await rejects;
+                foreach (var call in incoming.Values)
+                {
+                    await call.Handling;
+                    await call.Cancelling;
+                    call.Cancellation.Dispose();
+                }
+
+                await link.Drained;
+            }
         }
 
         async Task ReadAsync()
         {
             await foreach (var frame in input.ReadAllAsync(transport.Token))
             {
-                ReceiveFrame(frame, link, queue.Writer);
+                switch (frame.BodyCase)
+                {
+                    case Frame.BodyOneofCase.Reply:
+                        link.Receive(frame.Reply);
+                        break;
+                    case Frame.BodyOneofCase.Cancel:
+                        if (string.IsNullOrWhiteSpace(frame.Cancel))
+                        {
+                            throw new InvalidDataException("Missing cancelled request ID.");
+                        }
+
+                        if (incoming.TryGetValue(frame.Cancel, out var call) && !call.PeerCancelled)
+                        {
+                            call.PeerCancelled = true;
+                            call.Cancelling = call.Cancellation.CancelAsync();
+                        }
+                        break;
+                    case Frame.BodyOneofCase.Request:
+                        StartRequest(frame.Request);
+                        break;
+                    default:
+                        throw new InvalidDataException("Invalid stream frame.");
+                }
             }
         }
 
-        async Task ServeAsync()
+        void StartRequest(RpcRequest request)
         {
-            await foreach (var frame in queue.Reader.ReadAllAsync(transport.Token))
+            PeerLink.ValidateEnvelope(request.RequestId, request.Payload);
+            foreach (var (key, previous) in incoming)
             {
-                var reply = await Methods.DispatchAsync(peer, frame.Request, transport.Token);
+                if (previous.Handling.IsCompleted && previous.Cancelling.IsCompletedSuccessfully)
+                {
+                    incoming.Remove(key);
+                    previous.Cancellation.Dispose();
+                }
+            }
+
+            if (incoming.ContainsKey(request.RequestId))
+            {
+                throw new InvalidDataException("Duplicate inbound request ID.");
+            }
+
+            if (incoming.Count >= PeerLink.MaxInFlight)
+            {
+                if (!rejected.Writer.TryWrite(request.RequestId))
+                {
+                    throw new IOException("Peer stopped draining overload replies.");
+                }
+
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var due = now + (long)PeerLink.RequestTimeout.TotalMilliseconds;
+            if (request.DeadlineUnixMs != 0)
+            {
+                due = Math.Min(due, request.DeadlineUnixMs);
+            }
+
+            request.DeadlineUnixMs = due;
+            var cancellation = CancellationTokenSource.CreateLinkedTokenSource(transport.Token);
+            if (due <= now)
+            {
+                cancellation.Cancel();
+            }
+            else
+            {
+                cancellation.CancelAfter(TimeSpan.FromMilliseconds(due - now));
+            }
+
+            var call = new IncomingCall(cancellation);
+            incoming.Add(request.RequestId, call);
+            var requiresOrder = Methods.RequiresOrder(request.Payload);
+            var predecessor = requiresOrder ? ordered : Task.CompletedTask;
+            call.Handling = Task.Run(() => HandleAsync(request, predecessor, call));
+            if (requiresOrder)
+            {
+                ordered = call.Handling;
+            }
+        }
+
+        async Task HandleAsync(RpcRequest request, Task predecessor, IncomingCall call)
+        {
+            try
+            {
+                await predecessor;
+                var reply = await Methods.DispatchAsync(peer, request, call.Cancellation.Token);
+                if (call.PeerCancelled)
+                {
+                    return;
+                }
+
+                if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= request.DeadlineUnixMs)
+                {
+                    reply.Payload = null;
+                    reply.Error = new RpcError { StatusCode = (int)StatusCode.DeadlineExceeded, Detail = "Request timed out." };
+                }
+
                 await link.WriteAsync(new Frame { Reply = reply }, transport.Token);
+            }
+            catch (Exception error)
+            {
+                writeFailure.TrySetResult(error);
+            }
+        }
+
+        async Task ReplyToRejectedAsync()
+        {
+            try
+            {
+                await foreach (var requestId in rejected.Reader.ReadAllAsync(transport.Token))
+                {
+                    var reply = new RpcReply
+                    {
+                        RequestId = requestId,
+                        Error = new RpcError { StatusCode = (int)StatusCode.ResourceExhausted, Detail = "Too many inbound peer calls." }
+                    };
+                    await link.WriteAsync(new Frame { Reply = reply }, transport.Token);
+                }
+            }
+            catch (Exception error)
+            {
+                writeFailure.TrySetResult(error);
             }
         }
     }

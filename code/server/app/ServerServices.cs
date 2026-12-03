@@ -29,5 +29,7 @@ internal static class ServerServices
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();
+        services.AddSingleton<EntityRouting>();
+        services.AddSingleton<IEntityCalls>(provider => provider.GetRequiredService<EntityRouting>());
     }
 }

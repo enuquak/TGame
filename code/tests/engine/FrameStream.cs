@@ -4,8 +4,8 @@ using TGame.Transport;
 
 internal sealed class FrameStream : IAsyncStreamReader<Frame>, IAsyncStreamWriter<Frame>
 {
-    public Channel<Frame> Input { get; } = Channel.CreateUnbounded<Frame>();
-    public Channel<Frame> Output { get; } = Channel.CreateUnbounded<Frame>();
+    public Channel<Frame> Input { get; init; } = Channel.CreateUnbounded<Frame>();
+    public Channel<Frame> Output { get; init; } = Channel.CreateUnbounded<Frame>();
     public Frame Current { get; private set; } = null!;
     public WriteOptions? WriteOptions { get; set; }
     public Task BeforeWrite { get; init; } = Task.CompletedTask;

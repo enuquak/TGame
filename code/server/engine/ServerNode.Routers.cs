@@ -12,6 +12,14 @@ public partial class ServerNode : IEntityRouters
 
     public RouterSnapshot Snapshot => Volatile.Read(ref routerSnapshot);
 
+    public ProcessType Type => process.Type;
+
+    internal PeerIdentity SelectRouter()
+    {
+        var router = Snapshot.Members.FirstOrDefault(member => member.Connected);
+        return router?.Peer ?? throw new RpcException(new Status(StatusCode.Unavailable, "No connected RouterSvr."));
+    }
+
     public bool IfCurrent(RouterSnapshot snapshot, Action action)
     {
         lock (linkChanges)

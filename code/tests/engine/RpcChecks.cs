@@ -46,6 +46,7 @@ internal sealed class RpcChecks(TestServices services)
         await CheckCancellationAndCloseAsync(stop);
         await CheckTimeoutAsync(stop);
         await CheckBlockedWriteTimeoutAsync(stop);
+        await CheckInboundPressureAsync(stop);
         Console.WriteLine("PASS RPC correlation, invalid envelopes, cancellation, timeout and disconnect.");
     }
 
@@ -124,6 +125,7 @@ internal sealed class RpcChecks(TestServices services)
 
         cancelled.Cancel();
         await ThrowsAsync<OperationCanceledException>(() => pending);
+        await ExpectCancelAsync(stream, requestId, stop);
         link.Receive(RpcFrames.Reply(new Empty(), requestId).Reply);
 
         var next = link.CallAsync<Empty>(new Empty(), requestId, stop);
@@ -141,6 +143,7 @@ internal sealed class RpcChecks(TestServices services)
         var pending = link.CallAsync<Empty>(new Empty(), requestId, stop, timeout: TimeSpan.FromMilliseconds(25));
         await stream.Output.Reader.ReadAsync(stop);
         await ThrowsAsync<TimeoutException>(() => pending);
+        await ExpectCancelAsync(stream, requestId, stop);
         link.Receive(RpcFrames.Reply(new Empty(), requestId).Reply);
 
         var retry = link.CallAsync<Empty>(new Empty(), requestId, stop);
@@ -154,49 +157,130 @@ internal sealed class RpcChecks(TestServices services)
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stream = new FrameStream { BeforeWrite = release.Task };
         var link = CreateLink(stream);
-        var requestId = services.Ids.GenId();
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var pending = link.CallAsync<Empty>(new Empty(), requestId, lifetime.Token, timeout: TimeSpan.FromMilliseconds(75));
+        var writingId = services.Ids.GenId();
+        var queuedId = services.Ids.GenId();
+        var timeout = TimeSpan.FromMilliseconds(75);
+        var guard = TimeSpan.FromSeconds(1);
+        var writing = link.CallAsync<Empty>(new Empty(), writingId, stop, timeout);
+        var queued = link.CallAsync<Empty>(new Empty(), queuedId, stop, timeout);
         try
         {
-            var guard = Task.Delay(TimeSpan.FromMilliseconds(500), stop);
-            if (await Task.WhenAny(pending, guard) != pending)
-            {
-                throw new Exception("RPC timeout did not cover a blocked transport write.");
-            }
-
-            await ThrowsAsync<TimeoutException>(() => pending);
+            // 分开覆盖已经交给 gRPC 的写入和仍在等写锁的请求。
+            await Task.WhenAll(ThrowsAsync<TimeoutException>(() => writing),
+                ThrowsAsync<TimeoutException>(() => queued)).WaitAsync(guard, stop);
             if (stream.Output.Reader.TryPeek(out _))
             {
-                throw new Exception("A timed-out RPC reached the blocked transport.");
+                throw new Exception("Blocked transport unexpectedly accepted a frame.");
+            }
+
+            release.TrySetResult();
+            // 已进入可取消写入的请求和仍在等写锁的请求都不能迟到，原 ID 均能重试。
+            foreach (var retryId in new[] { writingId, queuedId })
+            {
+                var retry = link.CallAsync<Empty>(new StringValue { Value = retryId }, retryId, stop);
+                var request = await stream.Output.Reader.ReadAsync(stop);
+                if (request.Request?.RequestId != retryId || request.Request.Payload.Unpack<StringValue>().Value != retryId)
+                {
+                    throw new Exception("A blocked RPC timeout left a stale transport write.");
+                }
+
+                link.Receive(RpcFrames.Reply(new Empty(), retryId).Reply);
+                await retry.WaitAsync(guard, stop);
+            }
+
+            if (stream.Output.Reader.TryPeek(out _))
+            {
+                throw new Exception("A timed-out RPC or its cancel reached the transport after retry.");
             }
         }
         finally
         {
-            lifetime.Cancel();
-            try
-            {
-                await pending;
-            }
-            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
-            {
-            }
-            catch (TimeoutException)
-            {
-            }
-
+            link.Close();
             release.TrySetResult();
+            await link.Drained.WaitAsync(guard, stop);
         }
+    }
 
-        var retry = link.CallAsync<Empty>(new Empty(), requestId, stop);
-        var request = await stream.Output.Reader.ReadAsync(stop);
-        if (request.Request.RequestId != requestId)
+    private async Task CheckInboundPressureAsync(CancellationToken stop)
+    {
+        var node = services.CreateNode(new ServerProcess(ProcessType.RouterSvr, 1), TestNodes.LoadConfiguration());
+        var peer = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
+        node.Methods.Bind<Empty, Empty>(async (_, _, token) =>
         {
-            throw new Exception("A blocked RPC timeout left a stale transport write.");
-        }
+            await Task.Delay(Timeout.Infinite, token);
+            return new Empty();
+        }, ordered: true);
+        node.Methods.Bind<StringValue, Empty>((_, _, _) => Task.FromResult(new Empty()), ordered: true);
 
-        link.Receive(RpcFrames.Reply(new Empty(), requestId).Reply);
-        await retry;
+        var stream = new FrameStream();
+        stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
+        var running = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);
+        using var guard = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        guard.CancelAfter(TimeSpan.FromSeconds(3));
+        try
+        {
+            var ids = new List<string>();
+            for (var i = 0; i < PeerLink.MaxInFlight; ++i)
+            {
+                var id = services.Ids.GenId();
+                ids.Add(id);
+                stream.Input.Writer.TryWrite(RpcFrames.Request(new Empty(), id));
+            }
+
+            var overflow = services.Ids.GenId();
+            stream.Input.Writer.TryWrite(RpcFrames.Request(new Empty(), overflow));
+            var rejected = await stream.Output.Reader.ReadAsync(guard.Token);
+            if (rejected.Reply?.RequestId != overflow ||
+                rejected.Reply.Error?.StatusCode != (int)Grpc.Core.StatusCode.ResourceExhausted)
+            {
+                throw new Exception("Inbound overload did not reject only the excess request.");
+            }
+
+            var outgoing = node.CallPeerAsync<Empty>(peer, new Empty(), guard.Token);
+            var request = await stream.Output.Reader.ReadAsync(guard.Token);
+            stream.Input.Writer.TryWrite(RpcFrames.Reply(new Empty(), request.Request.RequestId));
+            await outgoing.WaitAsync(guard.Token);
+
+            foreach (var id in ids)
+            {
+                stream.Input.Writer.TryWrite(new Frame { Cancel = id });
+            }
+
+            // 等到至少一个槽位回收，随后用同一有序队列的响应确认此前处理均已退出。
+            while (true)
+            {
+                guard.Token.ThrowIfCancellationRequested();
+                var probe = services.Ids.GenId();
+                stream.Input.Writer.TryWrite(RpcFrames.Request(new StringValue(), probe));
+                var frame = await stream.Output.Reader.ReadAsync(guard.Token);
+                if (frame.Reply?.RequestId != probe)
+                {
+                    throw new Exception("A peer-cancelled handler emitted a reply.");
+                }
+
+                if (frame.Reply.Error?.StatusCode != (int)Grpc.Core.StatusCode.ResourceExhausted)
+                {
+                    PeerLink.ReadReply<Empty>(frame.Reply);
+                    break;
+                }
+
+                await Task.Yield();
+            }
+        }
+        finally
+        {
+            stream.Input.Writer.TryComplete();
+            await running.WaitAsync(guard.Token);
+        }
+    }
+
+    private static async Task ExpectCancelAsync(FrameStream stream, string requestId, CancellationToken stop)
+    {
+        var cancel = await stream.Output.Reader.ReadAsync(stop);
+        if (cancel.BodyCase != Frame.BodyOneofCase.Cancel || cancel.Cancel != requestId)
+        {
+            throw new Exception("Expected a cancel frame for the completed local wait.");
+        }
     }
 
     private PeerLink CreateLink(FrameStream stream) =>

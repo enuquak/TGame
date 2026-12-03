@@ -10,14 +10,19 @@ public sealed record PeerIdentity(string Name, long Generation);
 
 public sealed class PeerRpcMethods
 {
-    private readonly ConcurrentDictionary<string, Func<PeerIdentity, Any, CancellationToken, Task<Any>>> handlers = new();
+    private sealed record Method(Func<PeerIdentity, Any, CancellationToken, Task<Any>> Handle, bool Ordered);
+    private readonly ConcurrentDictionary<string, Method> handlers = new();
+    internal static readonly AsyncLocal<long> CurrentDeadline = new();
 
-    public void Bind<TRequest, TReply>(Func<PeerIdentity, TRequest, CancellationToken, Task<TReply>> handle)
+    internal bool RequiresOrder(Any payload) =>
+        handlers.TryGetValue(Any.GetTypeName(payload.TypeUrl), out var method) && method.Ordered;
+
+    public void Bind<TRequest, TReply>(Func<PeerIdentity, TRequest, CancellationToken, Task<TReply>> handle, bool ordered = false)
         where TRequest : IMessage<TRequest>, new()
         where TReply : IMessage<TReply>
     {
         var name = new TRequest().Descriptor.FullName;
-        if (!handlers.TryAdd(name, Dispatch))
+        if (!handlers.TryAdd(name, new Method(Dispatch, ordered)))
         {
             throw new InvalidOperationException($"Duplicate process RPC handler for {name}.");
         }
@@ -42,7 +47,9 @@ public sealed class PeerRpcMethods
 
         try
         {
-            reply.Payload = await handler(peer, request.Payload, stop);
+            CurrentDeadline.Value = request.DeadlineUnixMs;
+            stop.ThrowIfCancellationRequested();
+            reply.Payload = await handler.Handle(peer, request.Payload, stop);
         }
         catch (RpcException error)
         {

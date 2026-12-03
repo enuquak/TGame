@@ -25,8 +25,8 @@ public sealed class RouterOwnership
 
     public void Bind(PeerRpcMethods methods)
     {
-        methods.Bind<EntityRegistration, Empty>(RegisterAsync);
-        methods.Bind<EntityWithdrawal, Empty>(WithdrawAsync);
+        methods.Bind<EntityRegistration, Empty>(RegisterAsync, ordered: true);
+        methods.Bind<EntityWithdrawal, Empty>(WithdrawAsync, ordered: true);
     }
 
     internal async Task<Empty> RegisterAsync(PeerIdentity peer, EntityRegistration request, CancellationToken stop)

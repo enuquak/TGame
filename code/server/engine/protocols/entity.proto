@@ -1,4 +1,5 @@
 syntax = "proto3";
+import "google/protobuf/any.proto";
 package tgame.entity;
 option csharp_namespace = "TGame.Transport";
 
@@ -11,4 +12,25 @@ message EntityRegistration {
 message EntityWithdrawal {
   string entity_id = 1;
   string registration_id = 2;
+}
+
+message EntityInvocation {
+  string entity_id = 1;
+  oneof operation {
+    google.protobuf.Any request = 2;
+    google.protobuf.Any notice = 3;
+  }
+}
+
+// 客户进程向一个 Router 请求转发；只有 Router 可以向实体所在进程投递。
+message RouteEntity {
+  EntityInvocation invocation = 1;
+}
+
+message DeliverEntity {
+  EntityInvocation invocation = 1;
+}
+
+message EntityResponse {
+  google.protobuf.Any result = 1;
 }

@@ -9,12 +9,14 @@ message Frame {
     string hello = 1;     // 握手只交换进程实例名。
     RpcRequest request = 2;
     RpcReply reply = 3;
+    string cancel = 4; // 同一方向上已发送请求的 request_id。
   }
 }
 
 message RpcRequest {
   string request_id = 1;
   google.protobuf.Any payload = 2;
+  int64 deadline_unix_ms = 3; // 转发时沿用更早的上游截止时间。
 }
 
 message RpcReply {
