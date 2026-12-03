@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--base-entity-flow"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await BaseEntityIntegrationChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS Base entity creation, routed calls, archive writes, restore and final destruction.");
+        return 0;
+    }
+
     if (args is ["--final-save"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

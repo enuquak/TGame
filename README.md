@@ -272,6 +272,10 @@ pwsh -NoProfile -File .\tools\scripts\powershell\Connect-Server.ps1 -RemoteComma
 
 前三组分别形成“实体可通信”“属性可跟踪”“持久实体可完整运行”的里程碑。E25 只验证组合行为，不承接前面遗漏的错误处理或大规模补测试。涉及真实外部服务的验证单独说明并取得同意。
 
+E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `OpenBaseCounter` 后创建，传 `load_id` 则恢复已有实体。拿到 ID 后，业务可经 RouterSvr 调用 `AdjustAsync(id, key, amount)`。每次调用更新总分、分项计数和最近一次的键，首次出现的键按顺序记入列表。BaseSvr 可主动调用 `SaveAsync`，销毁时也会确认最后的修改。
+
+在仓库根目录运行 `dotnet run --project code/tests/engine/TGame.EngineTests.csproj -- --base-entity-flow` 可以检查整条流程。该检查使用内存连接传递实际协议帧，并在内存中执行 MongoDB 适配器生成的 BSON 命令。
+
 ### 对应提案需要落实的细节
 
 以下为拆分时的默认建议或尚需定案的实现边界，不作为已经全部确认的接口：

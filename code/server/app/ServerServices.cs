@@ -53,6 +53,7 @@ internal static class ServerServices
             services.AddSingleton<EntityArchiveClient>();
             services.AddSingleton<IEntityArchiveStore>(provider => provider.GetRequiredService<EntityArchiveClient>());
             services.AddSingleton<EntityPersistence>();
+            services.AddSingleton<BaseEntityService>();
             if (configuration.EntitySave is { } schedule)
             {
                 services.AddSingleton(schedule);

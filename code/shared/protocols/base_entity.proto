@@ -1,0 +1,20 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "google/protobuf/empty.proto";
+
+message OpenBaseCounter {
+  oneof identity {
+    google.protobuf.Empty create = 1;
+    string load_id = 2;
+  }
+}
+
+message BaseCounterOpened {
+  string entity_id = 1;
+}
+
+service BaseEntityManagement {
+  rpc Open(OpenBaseCounter) returns (BaseCounterOpened);
+}
