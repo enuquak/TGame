@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--property-nested"])
+    {
+        await NestedPropertyChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine("PASS nested property binding, detachment and field paths.");
+        return 0;
+    }
+
     if (args is ["--property-scalars"])
     {
         await ScalarPropertyChecks.RunAsync().WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));

@@ -17,4 +17,5 @@ message AttributeDetails {
   optional string label = 1;
   optional string transient_note = 2 [(persistent) = false];
   optional sint64 rank = 3 [(persistent) = true, (visibility) = ALL_CLIENTS];
+  AttributeDetails child = 4;
 }

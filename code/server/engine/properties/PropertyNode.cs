@@ -8,6 +8,8 @@ public abstract partial class PropertyNode
     private readonly Dictionary<int, object> values = [];
     private readonly Dictionary<int, long> persistentChanges = [];
     private long changeVersion;
+    private int parentField;
+    private PropertyNode? parent;
 
     protected PropertyNode(LogicThread logic, PropertySchema schema, MessageDescriptor descriptor, bool isRoot)
     {
@@ -26,7 +28,7 @@ public abstract partial class PropertyNode
         get
         {
             Logic.VerifyAccess();
-            return changeVersion;
+            return Root.changeVersion;
         }
     }
 
@@ -35,14 +37,14 @@ public abstract partial class PropertyNode
         get
         {
             Logic.VerifyAccess();
-            return persistentChanges.Count != 0;
+            return Root.persistentChanges.Count != 0;
         }
     }
 
     public bool IsPersistentDirty(int fieldNumber)
     {
         Logic.VerifyAccess();
-        return persistentChanges.ContainsKey(fieldNumber);
+        return Root.persistentChanges.ContainsKey(fieldNumber);
     }
 
     protected bool HasField(int number)
@@ -73,18 +75,109 @@ public abstract partial class PropertyNode
     protected void ClearField(int number)
     {
         Logic.VerifyAccess();
-        if (values.Remove(number))
+        if (values.Remove(number, out var previous))
         {
+            if (previous is PropertyNode child)
+            {
+                DetachChild(child);
+            }
+
             Changed(number);
         }
     }
 
     private void Changed(int number)
     {
-        changeVersion = checked(changeVersion + 1);
-        if (isRoot && Schema.Resolve(Descriptor, number).Persistent)
+        var root = this;
+        var top = number;
+        while (root.parent is { } owner)
         {
-            persistentChanges[number] = changeVersion;
+            top = root.parentField;
+            root = owner;
         }
+
+        root.changeVersion = checked(root.changeVersion + 1);
+        if (root.isRoot && Labels(number).Persistent)
+        {
+            root.persistentChanges[top] = root.changeVersion;
+        }
+    }
+
+    private PropertyNode Root => parent?.Root ?? this;
+
+    private EffectivePropertyLabels Labels(int number)
+    {
+        var inherited = parent?.Labels(parentField);
+        return Schema.ResolveField(inherited, Descriptor.FindFieldByNumber(number));
+    }
+
+    protected TNode? GetNode<TNode>(int number) where TNode : PropertyNode
+    {
+        Logic.VerifyAccess();
+        return (TNode?)values.GetValueOrDefault(number);
+    }
+
+    protected void SetNode<TNode>(int number, TNode? value) where TNode : PropertyNode
+    {
+        Logic.VerifyAccess();
+        var previous = GetNode<TNode>(number);
+        if (ReferenceEquals(previous, value))
+        {
+            return;
+        }
+
+        if (value is null)
+        {
+            ClearField(number);
+            return;
+        }
+
+        AttachChild(number, value);
+        if (previous is not null)
+        {
+            DetachChild(previous);
+        }
+
+        values[number] = value;
+        Changed(number);
+    }
+
+    private void AttachChild(int number, PropertyNode child)
+    {
+        var field = Descriptor.FindFieldByNumber(number);
+        if (field.IsMap)
+        {
+            field = field.MessageType.FindFieldByNumber(2);
+        }
+
+        if (field.FieldType != FieldType.Message || field.MessageType != child.Descriptor)
+        {
+            throw new InvalidOperationException("The child property type does not match the protobuf field.");
+        }
+
+        if (child.isRoot ||
+            child.parent is not null ||
+            child.Logic != Logic ||
+            child.Schema != Schema)
+        {
+            throw new InvalidOperationException("A property node must be detached and share its owner's logic thread and schema.");
+        }
+
+        for (PropertyNode? ancestor = this; ancestor is not null; ancestor = ancestor.parent)
+        {
+            if (ReferenceEquals(ancestor, child))
+            {
+                throw new InvalidOperationException("A property node cannot contain itself.");
+            }
+        }
+
+        child.parentField = number;
+        child.parent = this;
+    }
+
+    private static void DetachChild(PropertyNode child)
+    {
+        child.parent = null;
+        child.parentField = 0;
     }
 }
