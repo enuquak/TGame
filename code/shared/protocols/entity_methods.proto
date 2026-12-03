@@ -1,0 +1,24 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "google/protobuf/empty.proto";
+
+message CounterAdjustment {
+  string key = 1;
+  sint64 amount = 2;
+}
+
+message CounterValue {
+  sint64 value = 1;
+}
+
+message EntityNotice {
+  string text = 1;
+}
+
+service BaseEntityActions {
+  rpc Adjust(CounterAdjustment) returns (CounterValue);
+  // 单向通知，发送方只等待逻辑线程接收消息。
+  rpc ReceiveNotice(EntityNotice) returns (google.protobuf.Empty);
+}

@@ -43,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--entity-dispatch"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync();
+        await EntityDispatchChecks.RunAsync(services, timeout.Token);
+        return 0;
+    }
+
     if (args is ["--entity-registration"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

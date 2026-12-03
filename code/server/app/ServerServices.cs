@@ -1,4 +1,5 @@
 using TGame.Server.Engine;
+using TGame.Server.Logic;
 
 namespace TGame.Server;
 
@@ -21,5 +22,12 @@ internal static class ServerServices
         services.AddSingleton<RouterOwnership>();
         services.AddSingleton<LogicThread>();
         services.AddSingleton<EntityManager>();
+        services.AddSingleton(_ =>
+        {
+            var methods = new EntityMethods();
+            BaseEntityProtocol.Bind(methods);
+            return methods;
+        });
+        services.AddSingleton<EntityDispatcher>();
     }
 }
