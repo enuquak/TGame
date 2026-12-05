@@ -11,8 +11,8 @@ const { setTimeout: delay } = require('node:timers/promises');
 
 const smoke = process.argv.includes('--smoke');
 const root = path.resolve(__dirname, '../../..');
-const output = fs.mkdtempSync(path.join(process.env.C05_OUTPUT || os.tmpdir(), 'TGame-C05-'));
-const events = path.join(output, 'events.jsonl');
+let output;
+let events;
 const started = Date.now();
 const sessions = [];
 let stage = 'startup';
@@ -33,10 +33,10 @@ async function until(check, description, timeout = 15000) {
     throw new Error('timeout: ' + description);
 }
 
-function startHost() {
+function startHost(seconds) {
     const dll = path.join(root, 'build/bin/TGame.EngineTests/debug/TGame.EngineTests.dll');
     const www = path.join(root, 'build/publish/TGame.Client/debug/wwwroot');
-    const child = spawn('dotnet', [dll, '--browser-host', www, '600'], { cwd: root, windowsHide: true });
+    const child = spawn('dotnet', [dll, '--browser-host', www, String(seconds)], { cwd: root, windowsHide: true });
     let url;
     const closed = new Promise((resolve, reject) => {
         child.on('error', reject);
@@ -106,6 +106,7 @@ function capture(session) {
             if (data.entities) {
                 row.entities = data.entities.map(({ id, kind, x, y }) => ({ id, kind, x, y }));
             }
+            session.readReply?.(row, data);
             session.replies.push(row);
             record('reply', row);
         });
@@ -113,7 +114,7 @@ function capture(session) {
     });
 }
 
-async function open(browser, url, label) {
+async function open(browser, url, label, readReply) {
     const context = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'zh-CN' });
     const page = await context.newPage();
     page.setDefaultTimeout(15000);
@@ -139,7 +140,7 @@ async function open(browser, url, label) {
             return send.call(this, payload);
         };
     });
-    const session = { label, page, context, movesSent: 0, replies: [], name: 'C05' + label + randomBytes(5).toString('hex'),
+    const session = { label, page, context, readReply, movesSent: 0, replies: [], name: 'C05' + label + randomBytes(5).toString('hex'),
         password: randomBytes(16).toString('hex'), role: '旅人' + label + randomBytes(3).toString('hex') };
     sessions.push(session);
     capture(session);
@@ -162,7 +163,7 @@ async function scene(session, kind) {
 async function picture(name, players) {
     for (const { page, label } of players) {
         const file = name + '-' + label + '.png';
-        await page.screenshot({ path: path.join(output, file), mask: [page.locator('input')] });
+        await page.screenshot({ path: path.join(output, file), fullPage: true, mask: [page.locator('input')] });
         record('image', { label, file });
     }
 }
@@ -354,41 +355,62 @@ async function roundtrip(browser, url, a, a1) {
     await picture('10-restored-world', [a, b]);
 }
 
-async function run() {
-    console.log('C05 evidence ' + output);
-    const host = startHost();
+async function run({ name = 'C05', seconds = 600, check, readReply } = {}) {
+    output = fs.mkdtempSync(path.join(process.env.C05_OUTPUT || os.tmpdir(), 'TGame-' + name + '-'));
+    events = path.join(output, 'events.jsonl');
+    console.log(name + ' evidence ' + output);
+    const host = startHost(seconds);
     let browser;
     let passed = false;
     try {
         const url = await host.ready();
         browser = await chromium.launch({ channel: process.env.C05_BROWSER || 'chrome', headless: true });
         stage = 'register/login/main scene';
-        const a = await open(browser, url, 'A');
+        const a = await open(browser, url, 'A', readReply);
         const world = await login(a, true);
-        stage = 'world WASD';
-        await move(a, 'KeyW', 1, 1);
-        await picture('02-world-walk', [a]);
-        if (!smoke) {
-            await roundtrip(browser, url, a, world);
+        if (check) {
+            stage = 'gameplay';
+            await check(a, world);
+        } else {
+            stage = 'world WASD';
+            await move(a, 'KeyW', 1, 1);
+            await picture('02-world-walk', [a]);
+            if (!smoke) {
+                await roundtrip(browser, url, a, world);
+            }
         }
         passed = true;
     } finally {
         if (!passed && browser) {
             await picture('failed', sessions).catch(() => {});
         }
-        await browser?.close();
-        host.child.stdin.end('stop\n');
-        const result = await until(async () => Promise.race([host.closed, delay(100, null)]), 'fixture shutdown', 20000);
-        assert.equal(result.code, 0, 'fixture shutdown');
-        fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
-            mode: smoke ? 'smoke' : 'acceptance', passed, stage, durationMs: Date.now() - started
-        }, null, 2));
+        try {
+            await browser?.close();
+            if (host.child.exitCode === null && host.child.stdin.writable) {
+                host.child.stdin.end('stop\n');
+            }
+            const result = await until(async () => Promise.race([host.closed, delay(100, null)]), 'fixture shutdown', 20000);
+            assert.equal(result.code, 0, 'fixture shutdown');
+        } catch (error) {
+            passed = false;
+            host.child.kill();
+            throw error;
+        } finally {
+            fs.writeFileSync(path.join(output, 'result.json'), JSON.stringify({
+                name, mode: smoke ? 'smoke' : 'acceptance', passed, stage, durationMs: Date.now() - started
+            }, null, 2));
+        }
     }
-    console.log('PASS ' + (smoke ? 'smoke' : 'C05') + ' ' + output);
+    console.log('PASS ' + (smoke ? 'smoke' : name) + ' ' + output);
 }
 
-run().catch(error => {
+function reportFailure(error) {
     // Playwright 的原始调用日志可能包含 input.fill 的值。
-    console.error('C05 failed in ' + stage + ' (' + error.name + '). Evidence: ' + output);
+    console.error('Failed in ' + stage + ' (' + error.name + '). Evidence: ' + output);
     process.exitCode = 1;
-});
+}
+
+module.exports = { run, until, picture, coords, latestView, record, reportFailure };
+if (require.main === module) {
+    run().catch(reportFailure);
+}

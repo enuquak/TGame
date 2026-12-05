@@ -20,3 +20,13 @@ dotnet build/bin/TGame.EngineTests/debug/TGame.EngineTests.dll --browser-host bu
 打开 `C05_URL` 后面的地址。六个角色各自拥有 IoC 容器和逻辑线程，节点通过 MemoryPeerConnection 握手，场景使用配置发布，Router 实际登记实体。账号、档案和发现使用本轮内存数据。Kestrel 绑定随机回环端口，最多运行 600 秒。
 
 每轮在系统临时目录创建独立的 `TGame-C05-*`，也可以把 `C05_OUTPUT` 设为已有的输出父目录。`result.json` 记录运行模式与结果，`events.jsonl` 记录相对毫秒、操作、双连接、已筛选的浏览器控制台与服务器回执；按阶段和浏览器命名的 PNG 与时间线中的 image 事件对应。证据只提取所需字段，截图遮蔽输入框。脚本以退出码 0 表示通过。
+
+## C06 玩法回执
+
+在已经整合 UII、INT01、INT02、UIQ、UIB 和对应怪物战斗实现的工作树，用上面的命令重新发布 WASM 并构建测试宿主，然后运行以下入口。它单独启动一套最长 300 秒的夹具、一个新浏览器 context 和一个新角色。
+
+```powershell
+node code/tests/browser/gameplay.cjs
+```
+
+脚本通过 WASD 走近浏览器实际可见的资源、NPC、怪物并操作页面按钮。它同时核对采集结算与角色背包、对话事件与服务器任务进度、攻击回执与命中后生命值。`TGame-C06-*` 下的截图和 JSON 使用与 C05 相同的相对时间和字段筛选规则。
