@@ -1,0 +1,29 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "scene.proto";
+
+message GateStory {
+  PlayerControl control = 1;
+  string version = 2;
+  oneof action {
+    string killed_spawn = 3;
+    StoryChoice choice = 4;
+  }
+}
+
+message StoryChoice {
+  string story_id = 1;
+  int32 cursor = 2;
+  bool skip = 3;
+}
+
+message StoryFrame {
+  string story_id = 1;
+  int32 cursor = 2;
+  int32 total = 3;
+  string kind = 4;
+  string text = 5;
+  string cue = 6;
+}

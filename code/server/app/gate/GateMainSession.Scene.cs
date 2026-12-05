@@ -7,6 +7,7 @@ internal sealed partial class GateMainSession
 {
     internal sealed record Attach(string Ticket);
     private sealed record Snapshot;
+    private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
     private sealed record Move(double Dx, double Dy, long Sequence, string Version);
     private sealed record Change(string Version, string RequestId);
     private sealed record Transition(Change Request, SceneKind Target);
@@ -147,6 +148,20 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.Story:
+                    request.Read<Snapshot>();
+                    return await Actions.ReadStoryAsync(scene, null, stop.Token);
+                case GateOperation.StoryChoice:
+                    var choice = request.Read<StoryCommand>();
+                    if (choice.Version != scene.Destination.Version)
+                    {
+                        throw GateWire.WrongState();
+                    }
+
+                    return await Actions.ReadStoryAsync(scene, new TGame.Business.StoryChoice
+                    {
+                        StoryId = GateWire.Required(choice.StoryId), Cursor = choice.Cursor, Skip = choice.Skip
+                    }, stop.Token);
                 case GateOperation.Attack:
                     return await AttackAsync(ReadTarget(request, scene), scene, stop.Token);
                 case GateOperation.Interact:

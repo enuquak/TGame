@@ -19,6 +19,8 @@ internal static class GateOperation
     internal const string Inventory = "inventory";
     internal const string Quests = "quests";
     internal const string Interact = "interact";
+    internal const string Story = "story";
+    internal const string StoryChoice = "storyChoice";
     internal const string Attack = "attack";
 }
 

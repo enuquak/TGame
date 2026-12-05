@@ -64,6 +64,7 @@ internal static class CombatChecks
         var ended = await View(methods, witness, initial.Revision);
         var edge = ended.Changes.Single(change => change.ActorId == monster.Id);
         if (!terminal[0].Equals(terminal[1]) ||
+            terminal[0].KilledSpawn != monster.Spawn.Key ||
             !terminal[0].Dead ||
             terminal[0].Hp != 0 ||
             ended.Entities.Any(actor => actor.Id == monster.Id) ||
@@ -77,7 +78,7 @@ internal static class CombatChecks
         clock.Milliseconds += rules.AttackIntervalMilliseconds;
         var dead = await Call<AttackResult>(methods, request);
         var after = await View(methods, witness, ended.Revision);
-        if (dead.Accepted || !dead.Dead || dead.Reason != "dead" || after.Changes.Count != 0)
+        if (dead.KilledSpawn.Length != 0 || dead.Accepted || !dead.Dead || dead.Reason != "dead" || after.Changes.Count != 0)
         {
             throw new Exception("A dead monster cannot accept another hit or publish another edge.");
         }

@@ -4,12 +4,48 @@ namespace TGame.Server.Gate;
 
 public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
 {
-    public Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop) =>
-        CallAsync<AttackResult>(scene.Destination.SceneHost, new AttackTarget
+    public async Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop)
+    {
+        var receipt = await CallAsync<AttackResult>(scene.Destination.SceneHost, new AttackTarget
         {
             SoulId = scene.Player.SoulId, SceneId = scene.Destination.SceneId, Version = scene.Destination.Version,
             TargetId = targetId, Sequence = sequence
         }, stop);
+        if (receipt.Sequence != sequence || receipt.TargetId != targetId)
+        {
+            throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.DataLoss, "Mismatched Scene receipt."));
+        }
+
+        if (receipt.Accepted && receipt.Hit && receipt.Dead)
+        {
+            if (string.IsNullOrEmpty(receipt.KilledSpawn))
+            {
+                throw new InvalidDataException("Scene omitted the killed spawn key.");
+            }
+
+            await SendStoryAsync(scene, new GateStory { KilledSpawn = receipt.KilledSpawn }, stop);
+        }
+
+        return receipt;
+    }
+
+    public Task<StoryFrame> ReadStoryAsync(GateSceneCall scene, StoryChoice? choice, CancellationToken stop)
+    {
+        var request = new GateStory();
+        if (choice != null)
+        {
+            request.Choice = choice;
+        }
+
+        return SendStoryAsync(scene, request, stop);
+    }
+
+    private Task<StoryFrame> SendStoryAsync(GateSceneCall scene, GateStory request, CancellationToken stop)
+    {
+        request.Control = Control(Get(scene.SessionId), scene.Player);
+        request.Version = scene.Destination.Version;
+        return CallAsync<StoryFrame>(scene.Player.BaseHost, request, stop);
+    }
 
     public Task<InteractionResult> InteractAsync(GateSceneCall scene, string targetId, string requestId, CancellationToken stop) =>
         CallAsync<InteractionResult>(scene.Destination.SceneHost, new InteractWithTarget

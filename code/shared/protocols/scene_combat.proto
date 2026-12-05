@@ -19,4 +19,5 @@ message AttackResult {
   int32 hp = 6;
   int32 max_hp = 7;
   string reason = 8;
+  string killed_spawn = 9;
 }

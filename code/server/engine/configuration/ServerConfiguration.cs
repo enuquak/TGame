@@ -107,6 +107,9 @@ public sealed partial class ServerConfiguration
         MonsterTemplates = ParseTemplates(document.MonsterTemplates);
         Scenes = ParseScenes(document.Scenes);
         Encounters = ParseEncounters(document.Encounters);
+        var staticSpawns = Scenes.Values.SelectMany(scene => scene.Spawns);
+        var waveSpawns = Encounters.Values.SelectMany(waves => waves).SelectMany(wave => wave.Spawns);
+        Stories = ParseStories(document.Stories, staticSpawns.Concat(waveSpawns));
         Quests = ParseQuests(document.Quests, Items, Scenes.Values);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
@@ -540,6 +543,7 @@ public sealed partial class ServerConfiguration
         public SceneSpaceOptions SceneSpace { get; init; } = new();
         public Dictionary<string, EncounterDocument> Encounters { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, MonsterTemplate> MonsterTemplates { get; init; } = new(StringComparer.Ordinal);
+        public Dictionary<string, StoryDocument> Stories { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }

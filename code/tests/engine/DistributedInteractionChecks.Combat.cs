@@ -48,6 +48,20 @@ internal static partial class DistributedInteractionChecks
                 {
                     throw new Exception("致死回执、视野离场与死亡通知不一致。");
                 }
+                var story = await call(scene, "story", new { });
+                var storyId = story.GetProperty("storyId").GetString();
+                if (storyId != "mossling_intro" || story.GetProperty("kind").GetString() != "text")
+                {
+                    throw new Exception("正式击杀没有启动默认剧情。");
+                }
+
+                var choice = new { version, storyId, cursor = 0, skip = false };
+                var cue = await call(scene, "storyChoice", choice);
+                var retried = await call(scene, "storyChoice", choice);
+                if (cue.GetProperty("cue").GetString() != "spotlight" || retried.GetRawText() != cue.GetRawText())
+                {
+                    throw new Exception("剧情游标重试越过了聚光步骤。");
+                }
                 return;
             }
 

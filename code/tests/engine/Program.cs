@@ -64,6 +64,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--story-progress"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await StoryChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS story cursor archive, replay and skip.");
+        return 0;
+    }
+
     if (args is ["--dungeon-waves"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

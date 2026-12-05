@@ -54,6 +54,16 @@ public sealed partial class PlayerService
         });
 
         BindQueries(node.Methods, local);
+        node.Methods.Bind<GateStory, StoryFrame>((peer, request, stop) =>
+            ReadOwnedAsync(peer, request.Control, id =>
+            {
+                if (owners[id].Version != request.Version || !IdText.IsValid(request.Version) || entities.Find(id) is not Player player)
+                {
+                    throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Stale story visit.");
+                }
+
+                return player.StoryAsync(request, configuration, stop);
+            }, stop), queueOnReceive: true);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);

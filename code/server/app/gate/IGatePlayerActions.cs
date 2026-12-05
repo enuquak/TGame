@@ -4,6 +4,7 @@ namespace TGame.Server.Gate;
 
 public interface IGatePlayerActions
 {
+    Task<StoryFrame> ReadStoryAsync(GateSceneCall scene, StoryChoice? choice, CancellationToken stop);
     Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop);
     Task<QuestSnapshot> ReadQuestsAsync(Guid sessionId, GatePlayer player, CancellationToken stop);
     Task<PlayerInventoryView> ReadInventoryAsync(Guid sessionId, GatePlayer player, CancellationToken stop);

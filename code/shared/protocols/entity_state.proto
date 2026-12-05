@@ -15,6 +15,8 @@ message PlayerAttributes {
   // 字段 10–19 用于等级与经验，20–29 留给故事。
   optional int32 level = 10 [(persistent) = true, (visibility) = OWNER];
   optional int32 experience = 11 [(persistent) = true, (visibility) = OWNER];
+  // 缺席为未触发，非负值为当前步骤，-1 为永久结束。
+  map<string, int32> story_cursors = 20 [(persistent) = true];
 }
 
 message SavedQuestProgress {
