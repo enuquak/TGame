@@ -1,0 +1,11 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message SceneEventRequest {
+  bool trigger = 1;
+}
+
+message SceneEventResult {
+  bool triggered = 1;
+}

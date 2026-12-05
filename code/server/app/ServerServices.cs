@@ -24,11 +24,13 @@ internal static class ServerServices
         services.AddSingleton<LogicThread>();
         services.AddSingleton<EntityManager>();
         services.AddSingleton<SceneInstances>();
+        services.AddSingleton<SceneSinglePoints>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {
             var methods = new EntityMethods();
             BaseEntityProtocol.Bind(methods);
+            SceneProtocol.Bind(methods);
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();

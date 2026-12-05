@@ -8,6 +8,16 @@ public sealed class SceneInstance
         Kind = kind;
     }
 
+    private volatile SinglePointBase? entry;
+    internal CancellationTokenSource? Opening { get; set; }
+    internal TaskCompletionSource<Task>? Closing { get; set; }
+
+    public SinglePointBase? Entry
+    {
+        get => entry;
+        internal set => entry = value;
+    }
+
     public string Id { get; }
     public SceneKind Kind { get; }
 }
@@ -40,6 +50,13 @@ public sealed class SceneInstances(LogicThread logic, IdGenerator ids)
         logic.VerifyAccess();
         ArgumentNullException.ThrowIfNull(instance);
         if (!ReferenceEquals(instances.GetValueOrDefault(instance.Id), instance))
+        {
+            return false;
+        }
+
+        if (instance.Opening is not null ||
+            instance.Entry is not null ||
+            instance.Closing is not null)
         {
             return false;
         }

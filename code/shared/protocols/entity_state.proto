@@ -4,6 +4,11 @@ option csharp_namespace = "TGame.Business.Properties";
 
 import "property_options.proto";
 
+message SceneAttributes {
+  option (property_root) = true;
+  optional bool event_triggered = 1 [(persistent) = true];
+}
+
 message BaseAttributes {
   option (property_root) = true;
   optional sint64 score = 1 [(persistent) = true, (visibility) = OWNER];
