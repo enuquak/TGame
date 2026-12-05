@@ -129,5 +129,6 @@
         </div>
     </footer>
 </section>
+<ChatPanel @ref="chatPanel" Entry="@activeEntry" Main="Main" Paused="@(transferring || pendingTravelId is not null)" Stop="lifetime.Token" />
 <PlayerPanels @ref="panels" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />
 <GuildPanel @key="Entry.BaseId" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />

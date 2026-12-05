@@ -15,6 +15,7 @@ public partial class SceneView
     private Admission activeEntry = default!;
     private GateChannel? scene;
     private PlayerPanels? panels;
+    private ChatPanel? chatPanel;
     private SceneSnapshot? snapshot;
     private IJSInProcessObjectReference? keyboard;
     private long sequence;

@@ -1,0 +1,70 @@
+@implements IAsyncDisposable
+
+<section class="chat" aria-label="聊天">
+    <header><h2>聊天</h2><button @onclick="ToggleAsync">@(opened ? "收起" : "打开聊天")</button></header>
+    @if (opened)
+    {
+        <nav aria-label="聊天频道">
+            @foreach (var item in Channels)
+            {
+                <button aria-pressed="@(item.Key == channel ? "true" : "false")"
+                        @onclick="() => OpenAsync(item.Key, recipient)">@item.Value</button>
+            }
+        </nav>
+        @if (channel == Private)
+        {
+            <form @onsubmit="() => OpenPrivateAsync(recipientInput)" @onsubmit:preventDefault>
+                <label>收件人角色 ID <input @bind="recipientInput" @bind:event="oninput" inputmode="numeric" /></label>
+                <button type="submit">打开私聊</button>
+                <button type="button" disabled="@busy" @onclick='() => ReadFriendsAsync("")'>从好友选择</button>
+            </form>
+            @if (choosingFriend)
+            {
+                <div aria-label="选择私聊好友">
+                    @foreach (var friend in friends)
+                    {
+                        <button @key="friend.Id" @onclick="() => OpenPrivateAsync(friend.Id)">@friend.Name · @friend.Id</button>
+                    }
+                    @if (friendCursor.Length > 0)
+                    {
+                        <button disabled="@busy" @onclick="() => ReadFriendsAsync(friendCursor)">更多好友</button>
+                    }
+                    else if (friends.Count == 0)
+                    {
+                        <span>暂无好友，可输入角色 ID。</span>
+                    }
+                </div>
+            }
+        }
+        @if (scope.Length > 0)
+        {
+            <h3>@Channels[channel] · @label</h3>
+            <ol aria-label="消息记录">
+                @foreach (var message in messages.Values.OrderBy(value => value.Sequence))
+                {
+                    <li @key="message.Id" data-message-id="@message.Id">
+                        <strong>@message.SenderName</strong>
+                        <time>@message.Created.ToLocalTime().ToString("HH:mm")</time>
+                        <p>@message.Text</p>
+                    </li>
+                }
+            </ol>
+            @if (messages.Count == 0 && !busy)
+            {
+                <p>暂无消息</p>
+            }
+            <form @onsubmit="SendAsync" @onsubmit:preventDefault>
+                <label>消息 <textarea maxlength="500" @bind="CurrentDraft.Text" @bind:event="oninput"
+                                      readonly="@(CurrentDraft.RequestId != null)"></textarea></label>
+                <button disabled="@(busy || Paused || string.IsNullOrWhiteSpace(CurrentDraft.Text))">
+                    @(CurrentDraft.RequestId == null ? "发送" : "重试发送")
+                </button>
+            </form>
+        }
+        <button disabled="@(busy || Paused || !CanRead)" @onclick="RefreshAsync">@(more ? "读取下一页" : "刷新消息")</button>
+        @if (status != null)
+        {
+            <p role="status">@status</p>
+        }
+    }
+</section>

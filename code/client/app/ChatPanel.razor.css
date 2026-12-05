@@ -1,0 +1,9 @@
+.chat { margin-block: 1rem; padding: 1rem; background: #f5f1df; color: #233e37; }
+.chat header, .chat nav, .chat form { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.chat header { justify-content: space-between; }
+.chat nav, .chat form { margin-block: .7rem; }
+.chat button[aria-pressed="true"] { outline: 2px solid #406e5b; }
+.chat ol { max-height: 16rem; overflow: auto; padding-inline-start: 1.5rem; }
+.chat li p { white-space: pre-wrap; overflow-wrap: anywhere; margin: .2rem 0 .65rem; }
+.chat time { margin-left: .65rem; font-size: .82em; }
+.chat textarea { width: min(27rem, 70vw); }
