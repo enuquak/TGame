@@ -1,0 +1,43 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum FriendOperation {
+  FRIEND_OPERATION_LIST = 0;
+  FRIEND_OPERATION_INSPECT = 1;
+  FRIEND_OPERATION_APPLY = 2;
+  FRIEND_OPERATION_ACCEPT = 3;
+  FRIEND_OPERATION_REJECT = 4;
+  FRIEND_OPERATION_REMOVE = 5;
+}
+message FriendCommand {
+  FriendOperation operation = 1;
+  string other_id = 2;
+  // 同意、拒绝、解除时绑定本轮申请。
+  string application_id = 3;
+  string cursor = 4;
+  // 重新申请须回传 inspect 读出的终结版本，首次为空。
+  string apply_token = 5;
+}
+message GateFriends { PlayerControl control = 1; FriendCommand command = 2; }
+message StoredFriends { string owner = 1; FriendCommand command = 2; }
+enum FriendStatus {
+  FRIEND_STATUS_NONE = 0;
+  FRIEND_STATUS_PENDING = 1;
+  FRIEND_STATUS_ACCEPTED = 2;
+  FRIEND_STATUS_REJECTED = 3;
+  FRIEND_STATUS_REMOVED = 4;
+}
+message FriendEntry {
+  string other_id = 1;
+  string application_id = 2;
+  FriendStatus status = 3;
+  bool incoming = 4;
+  string other_name = 5;
+  string apply_token = 6;
+}
+message FriendResult {
+  repeated FriendEntry entries = 1;
+  string next_cursor = 2;
+}

@@ -29,11 +29,16 @@ internal static class RegistrationServices
         if (node.Type == ProcessType.DBMgrSvr)
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
-            var mail = services.GetRequiredService<MongoAccountStore>();
+            var storage = services.GetRequiredService<MongoAccountStore>();
+            node.Methods.Bind<StoredFriends, FriendResult>((peer, request, stop) =>
+            {
+                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                return storage.FriendsAsync(request, stop);
+            });
             node.Methods.Bind<StoredMailboxRequest, MailboxResult>((peer, request, stop) =>
             {
                 LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                return mail.MailAsync(request, stop);
+                return storage.MailAsync(request, stop);
             });
         }
     }

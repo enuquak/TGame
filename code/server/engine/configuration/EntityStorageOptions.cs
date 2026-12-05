@@ -7,6 +7,7 @@ namespace TGame.Server.Engine;
 
 public sealed partial class EntityStorageOptions
 {
+    public const string FriendCollectionSuffix = "_friends";
     public const string ReceiptCollectionSuffix = "_receipts";
     private string[] members = [];
 
@@ -35,6 +36,10 @@ public sealed partial class EntityStorageOptions
         }
 
         var collections = new HashSet<string>(StringComparer.Ordinal) { CollectionName + ReceiptCollectionSuffix };
+        if (!collections.Add(CharacterCollectionName + FriendCollectionSuffix))
+        {
+            throw new InvalidDataException("Friend collection conflicts with entity receipts.");
+        }
         foreach (var name in new[] { CollectionName, AccountCollectionName, CharacterCollectionName })
         {
             if (string.IsNullOrWhiteSpace(name) ||

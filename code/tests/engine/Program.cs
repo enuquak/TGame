@@ -5,6 +5,14 @@ const int ExternalTimeoutSeconds = 60;
 
 try
 {
+    if (args is ["--friends"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await FriendChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS concurrent friend requests, role authorization, terminal replay and relationship recreation.");
+        return 0;
+    }
+
     if (args is ["--gate-client-host"])
     {
         await BrowserHost.RunAsync(null, 10, checkClient: true);
