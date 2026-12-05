@@ -118,6 +118,30 @@ static class YamlData
         return new YamlScalarNode(value?.ToJsonString() ?? "null");
     }
 
+    // 只换标量时按 YAML 源位置倒序替换，保留缩进、行尾、注释及同文件其他分区。
+    private static bool CollectEdits(YamlNode node, JsonNode? value, List<(int Start, int End, string Text)> edits)
+    {
+        if (JsonNode.DeepEquals(ToJson(node, 0), value))
+        {
+            return true;
+        }
+        if (node is YamlMappingNode mapping && value is JsonObject obj && mapping.Children.Count == obj.Count)
+        {
+            return obj.All(pair => mapping.Children.TryGetValue(pair.Key, out var child) && CollectEdits(child, pair.Value, edits));
+        }
+        if (node is YamlSequenceNode sequence && value is JsonArray array && sequence.Children.Count == array.Count)
+        {
+            return sequence.Children.Select((child, index) => CollectEdits(child, array[index], edits)).All(success => success);
+        }
+        if (node is YamlScalarNode && value is JsonValue scalar)
+        {
+            var options = new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+            edits.Add((checked((int)node.Start.Index), checked((int)node.End.Index), scalar.ToJsonString(options)));
+            return true;
+        }
+        return false;
+    }
+
     public static byte[] Replace(byte[]? original, string root, JsonObject data)
     {
         var document = original == null ? new YamlMappingNode() : Parse(original);
@@ -126,6 +150,25 @@ static class YamlData
         if (original != null && ReferenceEquals(updated, previous))
         {
             return original;
+        }
+        if (original != null && previous != null)
+        {
+            List<(int Start, int End, string Text)> edits = [];
+            if (CollectEdits(previous, data, edits))
+            {
+                bool bom = original.AsSpan().StartsWith(Encoding.UTF8.GetPreamble());
+                var text = Encoding.UTF8.GetString(original, bom ? 3 : 0, original.Length - (bom ? 3 : 0));
+                foreach (var edit in edits.OrderByDescending(item => item.Start))
+                {
+                    text = text.Remove(edit.Start, edit.End - edit.Start).Insert(edit.Start, edit.Text);
+                }
+                var bytes = Encoding.UTF8.GetBytes(bom ? "\uFEFF" + text : text);
+                if (!JsonNode.DeepEquals(ToJson(Parse(bytes).Children[root], 0), data))
+                {
+                    throw new InvalidDataException("无法无损替换源节点，请检查源配置。");
+                }
+                return bytes;
+            }
         }
         document.Children[root] = updated;
         using var output = new StringWriter();

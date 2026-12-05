@@ -124,6 +124,63 @@ sealed class Workspace
         return new { data, version = Version(files), refs = new { dungeons, templates, scenes, items, quests, sceneSpace, levels } };
     }
 
+    private static void Prepare(string key, SectionUpdate update, SortedDictionary<string, byte[]> files)
+    {
+        var root = Sections[key];
+        var file = FileFor(key);
+        ArgumentNullException.ThrowIfNull(update.Data);
+        CheckVersion(files, update.Version);
+        if (!YamlData.Includes(files, ServerConfiguration.FileName, file, []))
+        {
+            throw new InvalidDataException($"当前入口尚未 include {file}。");
+        }
+        files.TryGetValue(file, out var original);
+        var replacement = update.Data;
+        if (key == "skills")
+        {
+            replacement = SkillMapping.Apply(YamlData.Mapping(files, file, root), replacement, Levels(files).Count > 0);
+        }
+        files[file] = YamlData.Replace(original, root, replacement);
+    }
+
+    private static ServerConfiguration Validate(SortedDictionary<string, byte[]> files)
+    {
+        var candidate = Directory.CreateTempSubdirectory("tgame-studio-");
+        try
+        {
+            WriteCopy(candidate.FullName, files);
+            return new ServerConfiguration(Path.Combine(candidate.FullName, ServerConfiguration.FileName));
+        }
+        finally
+        {
+            candidate.Delete(recursive: true);
+        }
+    }
+
+    public object Review(string key, SectionUpdate update)
+    {
+        var files = Capture();
+        var file = FileFor(key);
+        files.TryGetValue(file, out var before);
+        Prepare(key, update, files);
+        Validate(files);
+        var original = Encoding.UTF8.GetString(before ?? []).ReplaceLineEndings("\n").Split('\n');
+        var next = Encoding.UTF8.GetString(files[file]).ReplaceLineEndings("\n").Split('\n');
+        int start = 0;
+        while (start < Math.Min(original.Length, next.Length) && original[start] == next[start])
+        {
+            start++;
+        }
+        int end = 0;
+        while (end < Math.Min(original.Length, next.Length) - start && original[^(end + 1)] == next[^(end + 1)])
+        {
+            end++;
+        }
+        var lines = original[start..(original.Length - end)].Select(line => "- " + line)
+            .Concat(next[start..(next.Length - end)].Select(line => "+ " + line));
+        return new { diff = string.Join("\n", lines.Prepend($"{file} · 第 {start + 1} 行")) };
+    }
+
     public object Save(string key, SectionUpdate update)
     {
         var root = Sections[key];
@@ -148,25 +205,12 @@ sealed class Workspace
         try
         {
             var files = Capture();
-            CheckVersion(files, update.Version);
-            var candidate = Directory.CreateTempSubdirectory("tgame-studio-");
+            Prepare(key, update, files);
+            Validate(files);
             var temp = Path.Combine(directory, $".{key}.{Guid.NewGuid():N}.tmp");
             try
             {
-                files.TryGetValue(file, out var original);
-                var replacement = update.Data;
-                if (key == "skills")
-                {
-                    replacement = SkillMapping.Apply(YamlData.Mapping(files, file, root), replacement, Levels(files).Count > 0);
-                }
-                files[file] = YamlData.Replace(original, root, replacement);
-                if (!YamlData.Includes(files, ServerConfiguration.FileName, file, []))
-                {
-                    throw new InvalidDataException($"当前入口尚未 include {key}，请先接入对应运行时配置。");
-                }
 
-                WriteCopy(candidate.FullName, files);
-                _ = new ServerConfiguration(Path.Combine(candidate.FullName, ServerConfiguration.FileName));
                 var result = Snapshot(key, files);
                 using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 {
@@ -181,7 +225,6 @@ sealed class Workspace
             finally
             {
                 File.Delete(temp);
-                candidate.Delete(recursive: true);
             }
         }
         finally

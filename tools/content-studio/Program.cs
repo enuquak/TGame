@@ -38,6 +38,7 @@ app.UseStaticFiles();
 app.MapGet("/api/workspace", () => new { path = studio.Entrypoint });
 app.MapGet("/api/sections/{key}", (string key) => Handle(() => studio.Read(key)));
 app.MapPut("/api/sections/{key}", (string key, SectionUpdate update) => Handle(() => studio.Save(key, update)));
+app.MapPost("/api/sections/{key}/review", (string key, SectionUpdate update) => Handle(() => studio.Review(key, update)));
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
