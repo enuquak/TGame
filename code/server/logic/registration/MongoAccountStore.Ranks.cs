@@ -95,10 +95,23 @@ internal sealed partial class MongoAccountStore
         var latest = Math.Min(now, Millis(selected, "end"));
         var position = Position.Read(request.Query.Cursor, key, latest);
         var cutoff = position?.Cutoff ?? latest;
-        await ProjectHarvestAsync(tables, selected, cutoff, stop);
+        if (now >= Millis(selected, "end"))
+        {
+            await FreezeAsync(tables, selected, stop);
+        }
+        else
+        {
+            await ProjectHarvestAsync(tables, selected, cutoff, stop);
+        }
         result.Season = key;
         var pipeline = RankPipeline(key, cutoff);
         var source = tables.Scores;
+        if (cutoff == Millis(selected, "end"))
+        {
+            result.Frozen = true;
+            source = tables.Final;
+            pipeline = [new("$match", new BsonDocument("season", key))];
+        }
         var pageSize = request.Query.Limit == 0 ? DefaultPageSize : request.Query.Limit;
         var page = new BsonArray();
         if (position is not null)
@@ -123,7 +136,7 @@ internal sealed partial class MongoAccountStore
         ActivityRank Row(BsonDocument row) => new()
         {
             Player = row["player"].AsString, Name = display.GetValueOrDefault(row["player"].AsString, row["player"].AsString),
-            Rank = row["rank"].ToInt64(), Score = row["score"].AsDecimal128.ToString()
+            Rank = row["rank"].ToInt64(), Score = row["score"].AsDecimal128.ToString(), Reward = RewardState(row)
         };
 
         result.Rows.AddRange(rows.Select(Row));
@@ -139,6 +152,19 @@ internal sealed partial class MongoAccountStore
         }
         return result;
     });
+
+    private static RankReward RewardState(BsonDocument row)
+    {
+        if (!row.TryGetValue("reward", out var reward))
+        {
+            return RankReward.PendingClose;
+        }
+        if (reward.IsBsonNull)
+        {
+            return RankReward.NoReward;
+        }
+        return row["sent"].AsBoolean ? RankReward.Mailed : RankReward.PendingMail;
+    }
 
     private static ActivitySeason Describe(BsonDocument row, long now)
     {

@@ -1,0 +1,140 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
+using MongoDB.Bson;
+using MongoDB.Driver;
+using TGame;
+using TGame.Business;
+using TGame.Server.Engine;
+using TGame.Server.Logic;
+using YamlDotNet.Serialization;
+
+internal static class ActivityMongoChecks
+{
+    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop)
+    {
+        var temp = Directory.CreateTempSubdirectory("tgame-rank-");
+        using var port = new TcpListener(IPAddress.Loopback, 0);
+        port.Start();
+        var number = ((IPEndPoint)port.LocalEndpoint).Port;
+        port.Stop();
+        var info = new ProcessStartInfo(mongod) { UseShellExecute = false, CreateNoWindow = true };
+        foreach (var option in new[] { "--dbpath", temp.FullName, "--bind_ip", "127.0.0.1", "--port",
+            number.ToString(CultureInfo.InvariantCulture), "--setParameter", "diagnosticDataCollectionEnabled=false", "--logpath", Path.Combine(temp.FullName, "mongo.log") })
+        {
+            info.ArgumentList.Add(option);
+        }
+
+        using var process = Process.Start(info) ?? throw new IOException("Could not start isolated mongod.");
+        var secretKey = "TGAME_RANK_CHECK_" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var endpoint = "127.0.0.1:" + number;
+            using var bootstrap = new MongoClient("mongodb://" + endpoint + "/?serverSelectionTimeoutMS=5000");
+            var db = bootstrap.GetDatabase("rank_check");
+            var password = Guid.NewGuid().ToString("N");
+            await db.RunCommandAsync<BsonDocument>(new BsonDocument
+            {
+                { "createUser", "rank_test" }, { "pwd", password },
+                { "roles", new BsonArray { new BsonDocument { { "role", "readWrite" }, { "db", db.DatabaseNamespace.DatabaseName } } } }
+            }, cancellationToken: stop);
+            Environment.SetEnvironmentVariable(secretKey, password);
+            var document = ConfigurationFixture.CreateDocument();
+            document["items"] = new { fish = "鲜鱼", wood = "原木" };
+            document["mongo"] = new { endpoint, databaseName = db.DatabaseNamespace.DatabaseName,
+                authenticationDatabase = db.DatabaseNamespace.DatabaseName, userName = "rank_test",
+                serverSelectionTimeoutSeconds = 3, passwordVariables = new { dbmgr = secretKey } };
+            var end = DateTimeOffset.UtcNow.AddSeconds(6);
+            document["activities"] = new { gather = new { trial = new { name = "采集试验", itemId = "fish",
+                startUtc = Stamp(end.AddMinutes(-1)), endUtc = Stamp(end), pointsPerUnit = 10,
+                rewards = new[] { new { throughRank = 1, itemId = "wood", quantity = 5 } } } } };
+            var path = Path.Combine(temp.FullName, "test.yaml");
+            File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
+            await CheckAsync(services, new ServerConfiguration(path), end, stop);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(secretKey, null);
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            await process.WaitForExitAsync();
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    temp.Delete(recursive: true);
+                    break;
+                }
+                catch (IOException) when (attempt < 5)
+                {
+                    await Task.Delay(100);
+                }
+            }
+        }
+    }
+
+    private static string Stamp(DateTimeOffset value) => value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
+
+    private static async Task CheckAsync(TestServices services, ServerConfiguration config, DateTimeOffset end, CancellationToken stop)
+    {
+        await using var logic = new LogicThread(config);
+        logic.Start();
+        var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
+        var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
+        var options = new EntityStorageOptions();
+        using var archive = new MongoEntityArchiveStore(config, options);
+        var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(),
+            new EntityPersistence(logic, services.Ids, archive), services.Ids);
+        var methods = new EntityMethods();
+        InventoryProtocol.Bind(methods, config);
+        var calls = new EntityDispatcher(logic, entities, methods, services.Log);
+        var a = await players.CreateAsync(stop);
+        var b = await players.CreateAsync(stop);
+        var c = await players.CreateAsync(stop);
+        Task<SettlementReceipt> Harvest(Player p, string id, int quantity) => calls.CallAsync<SettlementReceipt>(p.Id,
+            new ApplyResourceSettlement { BaseId = p.Id, ItemId = "fish", Quantity = quantity, SettlementId = id }, stop);
+        Task<ActivityPage> Read(MongoAccountStore store, string cursor = "", int limit = 10) => store.RanksAsync(new StoredActivity
+        {
+            Owner = a.Id, Query = new ActivityQuery { Season = "gather/trial", Limit = limit, Cursor = cursor }
+        }, stop);
+
+        using (var live = new MongoAccountStore(config, options))
+        {
+            await live.MaintainPeriodsAsync(stop);
+            await Harvest(b, "first", 2);
+            await Harvest(a, "second", 2);
+            await Harvest(a, "second", 2);
+            await Harvest(c, "third", 1);
+            var first = await Read(live, limit: 1);
+            if (first.Rows.Single().Player != b.Id || first.Mine.Rank != 2 || first.Mine.Score != "20" || first.NextCursor.Length == 0)
+            {
+                throw new Exception("同分顺序、重投积分或本人名次错误。");
+            }
+            await Harvest(c, "fourth", 3);
+            var next = await Read(live, first.NextCursor);
+            if (!next.Rows.Select(r => r.Player).SequenceEqual(new[] { a.Id, c.Id }) || next.Rows[1].Score != "10")
+            {
+                throw new Exception("翻页受新的积分写入影响。");
+            }
+        }
+
+        // 截止时没有维护进程；恢复后从已确认的存档事实补齐最后一笔并封榜。
+        var wait = end.AddMilliseconds(30) - DateTimeOffset.UtcNow;
+        if (wait > TimeSpan.Zero)
+        {
+            await Task.Delay(wait, stop);
+        }
+        using var resumed = new MongoAccountStore(config, options);
+        await Harvest(a, "second", 2);
+        await Harvest(a, "outside", 100);
+        var final = await Read(resumed);
+        if (!final.Frozen || !final.Rows.Select(r => r.Player).SequenceEqual(new[] { c.Id, b.Id, a.Id }) ||
+            final.Rows[0].Score != "40" || final.Mine.Score != "20" || final.Mine.Rank != 3)
+        {
+            throw new Exception("恢复封榜未使用正确的截止位置。");
+        }
+    }
+}

@@ -84,6 +84,15 @@ try
     }
 
     await using var services = new TestServices();
+
+    if (args is ["--activity-mongo", var mongod])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await ActivityMongoChecks.RunAsync(services, mongod, timeout.Token);
+        Console.WriteLine("PASS isolated Mongo harvest ledger, stable rank pages and frozen period.");
+        return 0;
+    }
     if (args is ["--world-handoff"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

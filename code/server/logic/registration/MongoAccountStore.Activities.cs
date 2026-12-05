@@ -117,7 +117,14 @@ internal sealed partial class MongoAccountStore
         foreach (var period in periods)
         {
             var end = Millis(period, "end");
-            await ProjectHarvestAsync(tables, period, Math.Min(now, end), stop);
+            if (now >= end)
+            {
+                await FreezeAsync(tables, period, stop);
+            }
+            else
+            {
+                await ProjectHarvestAsync(tables, period, now, stop);
+            }
         }
         return true;
     });
