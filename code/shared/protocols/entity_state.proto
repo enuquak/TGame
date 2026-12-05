@@ -16,6 +16,8 @@ message PlayerAttributes {
 
 message SavedQuestProgress {
   optional int32 count = 1;
+  optional int32 step_index = 2;
+  optional bool completed = 3;
 }
 
 message SavedSettlement {

@@ -12,6 +12,8 @@ public static class QuestProtocol
     {
         methods.BindRequest<Player, ConfirmedNpcTalk, QuestEventResult>((player, request, stop) =>
             player.ApplyQuestEventAsync(request.BaseId, request.EventId, QuestEventSource.Talk, request.NpcId, config, stop));
+        methods.BindRequest<Player, GetQuests, QuestSnapshot>((player, request, stop) =>
+            player.ReadQuestsAsync(request.OwnerBaseId, config, stop));
         methods.BindRequest<Player, ConfirmedGather, QuestEventResult>((player, request, stop) =>
             player.ReplayGatherAsync(request, config, stop));
     }
@@ -59,20 +61,40 @@ public sealed partial class Player
         foreach (var (id, definition) in config.Quests)
         {
             properties.Quests.TryGetValue(id, out var progress);
-            var step = definition.Steps[0];
-            if (step.Source != source || step.Target != target || progress?.Count >= step.Required)
+            var index = ActiveStep(definition, progress);
+            if (index == definition.Steps.Count)
             {
                 continue;
             }
 
-            if (progress is null)
+            var step = definition.Steps[index];
+            if (step.Source == source && step.Target == target)
+            {
+                result.MatchedSteps.Add(id, index + 1);
+            }
+        }
+
+        foreach (var (id, number) in result.MatchedSteps)
+        {
+            var definition = config.Quests[id];
+            var index = number - 1;
+            if (!properties.Quests.TryGetValue(id, out var progress))
             {
                 progress = new SavedQuestProgressState(logic, schema);
                 properties.Quests.Add(id, progress);
             }
 
+            if (progress.StepIndex != index)
+            {
+                progress.StepIndex = index;
+                progress.Count = 0;
+            }
+
             progress.Count++;
-            result.MatchedSteps.Add(id, 1);
+            if (number == definition.Steps.Count && progress.Count == definition.Steps[index].Required)
+            {
+                progress.Completed = true;
+            }
         }
 
         // 未命中也保存结果，避免同一旧事件重投时命中后续步骤。

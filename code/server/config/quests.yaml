@@ -4,6 +4,7 @@ quests:
     steps:
       - { source: Gather, target: wood, required: 2 }
   meet_guide:
-    displayName: 拜访向导
+    displayName: 向导的委托
     steps:
       - { source: Talk, target: guide, required: 1 }
+      - { source: Gather, target: fish, required: 1 }

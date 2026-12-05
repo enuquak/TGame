@@ -26,6 +26,14 @@ internal static class QuestChecks
         var player = await players.CreateAsync(stop);
         var id = player.Id;
 
+        var query = new GetQuests { OwnerBaseId = id };
+        Task<QuestSnapshot> Read() => calls.CallAsync<QuestSnapshot>(id, query, stop);
+        var initial = await Read();
+        if (initial.BaseId != id || initial.Quests.Any(quest => quest.Count != 0 || quest.Completed))
+        {
+            throw new Exception("初始任务快照错误。");
+        }
+
         var gather = new ConfirmedGather { BaseId = id, SettlementId = services.Ids.GenId() };
         try
         {
@@ -54,6 +62,12 @@ internal static class QuestChecks
             throw new Exception("任务归档重试改变了已确认的库存。");
         }
         var gathered = await calls.CallAsync<QuestEventResult>(id, gather, stop);
+        var earlyFish = grant.Clone();
+        earlyFish.ItemId = "fish";
+        earlyFish.SettlementId = services.Ids.GenId();
+        await calls.CallAsync<SettlementReceipt>(id, earlyFish, stop);
+        var earlyGather = new ConfirmedGather { BaseId = id, SettlementId = earlyFish.SettlementId };
+        var beforeTalk = await calls.CallAsync<QuestEventResult>(id, earlyGather, stop);
         var talk = new ConfirmedNpcTalk { BaseId = id, EventId = services.Ids.GenId(), NpcId = "guide" };
         var talked = await calls.CallAsync<QuestEventResult>(id, talk, stop);
         var unrelated = talk.Clone();
@@ -76,6 +90,63 @@ internal static class QuestChecks
         if (!replay.Equals(talked) || !replayGather.Equals(gathered))
         {
             throw new Exception("读档后重投改变了原事件的命中结果。");
+        }
+
+        var afterTalk = await calls.CallAsync<QuestEventResult>(id, earlyGather, stop);
+        if (beforeTalk.MatchedSteps.Count != 0 || !afterTalk.Equals(beforeTalk))
+        {
+            throw new Exception("旧采集事件重投后推进了当时尚未开始的步骤。");
+        }
+
+        var partial = await Read();
+        var wood = partial.Quests.Single(quest => quest.QuestId == "gather_wood");
+        var guide = partial.Quests.Single(quest => quest.QuestId == "meet_guide");
+        if (wood.Count != 1 ||
+            wood.Required != 2 ||
+            wood.Completed ||
+            guide.StepNumber != 2 ||
+            guide.Count != 0 ||
+            guide.Completed)
+        {
+            throw new Exception("读档后应保留部分采集进度，交谈应进入第二步。");
+        }
+
+        grant.SettlementId = services.Ids.GenId();
+        await calls.CallAsync<SettlementReceipt>(id, grant, stop);
+        grant.ItemId = guide.TargetId;
+        grant.SettlementId = services.Ids.GenId();
+        await calls.CallAsync<SettlementReceipt>(id, grant, stop);
+        var completed = await Read();
+        if (completed.Quests.Any(quest => !quest.Completed || quest.Count != quest.Required))
+        {
+            throw new Exception("达到最后一步所需次数后应完成任务。");
+        }
+
+        await entities.DestroyAsync(id, stop);
+        await players.LoadAsync(id, stop);
+        var afterLoad = await Read();
+        grant.SettlementId = services.Ids.GenId();
+        await calls.CallAsync<SettlementReceipt>(id, grant, stop);
+        var afterExtra = await Read();
+        if (!afterLoad.Quests.Equals(completed.Quests) || !afterExtra.Quests.Equals(completed.Quests))
+        {
+            throw new Exception("角色恢复或后续事件改变了已完成任务。");
+        }
+
+        var other = await players.CreateAsync(stop);
+        try
+        {
+            await calls.CallAsync<QuestSnapshot>(other.Id, query, stop);
+            throw new Exception("错误归属的角色取得了任务快照。");
+        }
+        catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
+        {
+        }
+
+        var otherSnapshot = await calls.CallAsync<QuestSnapshot>(other.Id, new GetQuests { OwnerBaseId = other.Id }, stop);
+        if (!otherSnapshot.Quests.Equals(initial.Quests))
+        {
+            throw new Exception("其他角色继承了任务进度。");
         }
 
         talk.NpcId = unrelated.NpcId;

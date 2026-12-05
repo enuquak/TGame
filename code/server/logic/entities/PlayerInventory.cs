@@ -72,7 +72,13 @@ public sealed partial class Player
         CancellationToken stop)
     {
         RequireOwner(owner);
-        var snapshot = new InventorySnapshot { BaseId = Id };
+        stop.ThrowIfCancellationRequested();
+        while (Archive.NeedsSave)
+        {
+            await Archive.SaveAsync(stop);
+        }
+
+        var snapshot = new InventorySnapshot { BaseId = Id, ArchiveVersion = Archive.DatabaseVersion };
         foreach (var (itemId, quantity) in properties.Inventory)
         {
             snapshot.Items.Add(new InventoryStack
@@ -83,9 +89,6 @@ public sealed partial class Player
             });
         }
 
-        // 先取得快照，再等待该批修改持久化。等待中的新变更属于下一次查询。
-        await Archive.SaveAsync(stop);
-        snapshot.ArchiveVersion = Archive.DatabaseVersion;
         return snapshot;
     }
 }

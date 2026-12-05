@@ -15,6 +15,27 @@ message ConfirmedGather {
   string base_id = 2;
 }
 
+message GetQuests {
+  // 服务端入口从已绑定角色取得该值。
+  string owner_base_id = 1;
+}
+message QuestSnapshot {
+  string base_id = 1;
+  repeated QuestProgress quests = 2;
+  int64 archive_version = 3;
+}
+message QuestProgress {
+  string quest_id = 1;
+  string display_name = 2;
+  int32 step_number = 3;
+  int32 total_steps = 4;
+  string source = 5;
+  string target_id = 6;
+  int32 count = 7;
+  int32 required = 8;
+  bool completed = 9;
+}
+
 message QuestEventResult {
   string event_id = 1;
   string source = 2;
