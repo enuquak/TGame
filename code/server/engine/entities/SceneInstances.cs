@@ -50,7 +50,7 @@ public sealed partial class SceneInstance
         }
     }
 
-    internal SceneMember[] SnapshotMembers()
+    public SceneMember[] SnapshotMembers()
     {
         logic.VerifyAccess();
         return members.Values.ToArray();

@@ -36,6 +36,12 @@ message SceneAttributes {
   option (property_root) = true;
   optional bool event_triggered = 1 [(persistent) = true];
   map<string, ResourceStock> resource_stocks = 2 [(persistent) = true];
+  optional string challenge_id = 10 [(persistent) = true];
+  optional string challenge_owner = 11 [(persistent) = true];
+  optional int64 reconnect_until_unix_ms = 12 [(persistent) = true];
+  optional int32 active_wave = 13 [(persistent) = true];
+  optional bool encounter_completed = 14 [(persistent) = true];
+  optional string definition_name = 15 [(persistent) = true];
   map<string, MonsterState> monsters = 5 [(persistent) = true];
   map<string, HarvestRecord> harvest_records = 3 [(persistent) = true];
   map<string, string> talk_targets = 4 [(persistent) = true];

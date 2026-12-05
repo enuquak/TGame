@@ -19,8 +19,9 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
 
 public sealed partial class SceneMonster(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
-    private MonsterStateState State => point.Properties.Monsters[Spawn.Key];
-    private void NotifyDeath(PlayerSoul attacker) => point.OnMonsterDeath(attacker, this);
+    private SceneSinglePoint Point => Scene?.Entry as SceneSinglePoint ?? point;
+    private MonsterStateState State => Point.Properties.Monsters[Spawn.Key];
+    private void NotifyDeath(PlayerSoul attacker) => Point.OnMonsterDeath(attacker, this);
     internal int MaxHp => Spawn.Monster?.MaxHp ?? point.Scene.Space.MonsterMaxHp;
     internal int Hp => State.Hp;
     protected override bool IsVisibleInScene => Hp > 0;
@@ -32,7 +33,7 @@ public sealed partial class SceneMonster(string id, SceneSpawn spawn, SceneSingl
 public sealed class SceneResource(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
     public string Kind => Spawn.Kind.ToString().ToLowerInvariant();
-    public ResourceStockState Stock => point.Properties.ResourceStocks[Spawn.Key];
+    public ResourceStockState Stock => (Scene?.Entry as SceneSinglePoint ?? point).Properties.ResourceStocks[Spawn.Key];
     public override string Name => Stock.Remaining > 0
         ? $"{Spawn.Name} · {Stock.Remaining}/{Spawn.Capacity}"
         : $"{Spawn.Name} · 待补充";
@@ -45,12 +46,15 @@ public sealed partial class SceneSinglePoint
     internal async Task InitializeResidentsAsync(SceneDefinition definition, EntityManager entities, CancellationToken stop)
     {
         BlockedCells = definition.BlockedCells;
+        var existing = Scene.SnapshotMembers().OfType<SpawnedResident>().ToDictionary(member => member.Spawn.Key);
         foreach (var spawn in definition.Spawns)
         {
             stop.ThrowIfCancellationRequested();
             if (!residents.TryGetValue(spawn.Key, out var creation) || creation.IsFaulted || creation.IsCanceled)
             {
-                creation = SpawnAsync(spawn, entities, stop);
+                creation = existing.TryGetValue(spawn.Key, out var member)
+                    ? Task.FromResult(member)
+                    : SpawnAsync(spawn, entities, stop);
                 residents[spawn.Key] = creation;
             }
 

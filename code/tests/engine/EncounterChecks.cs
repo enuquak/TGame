@@ -79,7 +79,18 @@ internal static class EncounterChecks
                 new SceneSinglePoint(id, instance, logic, BusinessPropertySchema.Create()), stop);
             var point = (SceneSinglePoint)scene.Entry!;
             await point.InitializeResidentsAsync(dungeon, entities, stop);
-            await point.PublishWaveAsync(plan, 0, entities, stop);
+            await point.InitializeEncounterAsync(dungeon, plan, entities, stop);
+            var residentIds = scene.SnapshotMembers().Select(member => member.Id).ToArray();
+            var successor = new SceneSinglePoint(point.Id, scene, logic, BusinessPropertySchema.Create());
+            successor.Properties.RestoreFull(point.Properties.CaptureFull());
+            scene.Entry = successor;
+            point = successor;
+            await point.InitializeResidentsAsync(dungeon, entities, stop);
+            await point.InitializeEncounterAsync(dungeon, plan, entities, stop);
+            if (!scene.SnapshotMembers().Select(member => member.Id).SequenceEqual(residentIds))
+            {
+                throw new Exception("Replacing the SinglePoint respawned scene residents.");
+            }
             await CheckCancelledRegistrationAsync(points, entities, routers, logic, plan, stop);
             var player = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
             player.ApplyCombatStats(new PlayerCombatStats { Level = 1, BaseAttack = config.Levels[1].BaseAttack });
@@ -172,6 +183,7 @@ internal static class EncounterChecks
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
                 {
                 }
+                scene.Entry = (SceneSinglePoint)entities.Find(point.Id)!;
                 await points.CloseAsync(scene);
             }
         }, stop);

@@ -7,14 +7,13 @@ public sealed partial class SceneSinglePoint
 {
     private IReadOnlyList<SceneMonster> waveMonsters = [];
     private IReadOnlyList<EncounterWave> waves = [];
-    private int waveIndex;
     private TaskCompletionSource waveCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     internal EncounterProgress? Encounter => waves.Count == 0 ? null : new EncounterProgress
     {
-        Wave = waveIndex + 1,
+        Wave = Properties.ActiveWave,
         TotalWaves = waves.Count,
-        Completed = waveIndex + 1 == waves.Count && waveCleared.Task.IsCompleted
+        Completed = Properties.EncounterCompleted
     };
 
     // 剧情按出生 key 匹配，只在权威末击调用；同一实体的回执重放不进入此处。
@@ -24,17 +23,44 @@ public sealed partial class SceneSinglePoint
     {
         if (waveMonsters.Contains(monster) && waveMonsters.All(member => member.Hp == 0))
         {
+            Properties.EncounterCompleted = Properties.ActiveWave == waves.Count;
             waveCleared.TrySetResult();
         }
         OnConfirmedMonsterDeath(attacker, monster);
     }
 
+    internal async Task InitializeEncounterAsync(SceneDefinition definition, IReadOnlyList<EncounterWave> plan,
+        EntityManager entities, CancellationToken stop)
+    {
+        if (Properties.ActiveWave == 0)
+        {
+            Properties.DefinitionName = definition.Name;
+            await PublishWaveAsync(plan, 0, entities, stop);
+            return;
+        }
+
+        if (Properties.DefinitionName != definition.Name || Properties.ActiveWave < 1 || Properties.ActiveWave > plan.Count)
+        {
+            throw new InvalidDataException("场景快照与波次编排不符。");
+        }
+
+        // 场景成员留在原实例。接手的 SinglePoint 按出生 key 重建索引与本地等待信号。
+        var monsters = Scene.SnapshotMembers().OfType<SceneMonster>().ToDictionary(monster => monster.Spawn.Key);
+        waveMonsters = plan[Properties.ActiveWave - 1].Spawns.Select(spawn => monsters[spawn.Key]).ToArray();
+        waves = plan;
+        waveCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (waveMonsters.All(monster => monster.Hp == 0))
+        {
+            waveCleared.TrySetResult();
+        }
+    }
+
     internal async Task RunWavesAsync(EntityManager entities, CancellationToken stop)
     {
-        while (waveIndex + 1 < waves.Count)
+        while (Properties.ActiveWave < waves.Count)
         {
             await waveCleared.Task.WaitAsync(stop);
-            await PublishWaveAsync(waves, waveIndex + 1, entities, stop);
+            await PublishWaveAsync(waves, Properties.ActiveWave, entities, stop);
         }
         await Task.Delay(Timeout.InfiniteTimeSpan, stop);
     }
@@ -61,7 +87,7 @@ public sealed partial class SceneSinglePoint
                 monster.Attach(Scene);
             }
             waves = plan;
-            waveIndex = index;
+            Properties.ActiveWave = index + 1;
             waveMonsters = members;
             waveCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
         }

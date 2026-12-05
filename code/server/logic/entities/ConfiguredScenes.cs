@@ -47,7 +47,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 configuration.Encounters.TryGetValue(definition.Name, out var waves);
                 if (waves is not null)
                 {
-                    await point.PublishWaveAsync(waves, 0, entities, stop);
+                    await point.InitializeEncounterAsync(definition, waves, entities, stop);
                 }
 
                 var location = new SceneLocation(scene.Id, point.Id);
