@@ -29,6 +29,13 @@
                             <img src="arch.png" alt="" draggable="false" />
                         </button>
                     }
+                    else if (!self && CanSelect(entity))
+                    {
+                        <button type="button" class="actor-target" aria-label="选择 @entity.Name"
+                                aria-pressed="@(entity.Id == selectedId ? "true" : "false")" @onclick="() => SelectTarget(entity.Id)">
+                            <img src="@Sprite(entity, false)" alt="" draggable="false" />
+                        </button>
+                    }
                     else
                     {
                         <img src="@Sprite(entity, self)" alt="" draggable="false" />
@@ -65,6 +72,17 @@
     @if (!transferring && pendingTravelId is null && travelError is not null)
     {
         <div class="scene-status" role="alert">@travelError</div>
+    }
+    @if (Selected is { } selected)
+    {
+        <div class="target-actions">
+            <strong>@selected.Name</strong>
+            <button disabled="@(!CanTravel || acting)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+        </div>
+    }
+    @if (actionMessage is not null)
+    {
+        <p class="action-result" role="status">@actionMessage</p>
     }
     <footer class="scene-bar">
         <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>

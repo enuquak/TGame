@@ -33,6 +33,7 @@ internal static class ServerServices
             admission.Bind(entityMethods);
             admission.BindGate(node);
             services.GetRequiredService<SceneViewService>().Bind(node.Methods);
+            services.GetRequiredService<SceneInteractions>().Bind(node.Methods);
         }
 
         if (node.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
@@ -81,6 +82,7 @@ internal static class ServerServices
         services.AddSingleton<SceneAdmissionService>();
         services.AddSingleton(TimeProvider.System);
         services.AddSingleton<SceneViewService>();
+        services.AddSingleton<SceneInteractions>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {

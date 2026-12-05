@@ -17,6 +17,7 @@ internal static class GateOperation
     internal const string Snapshot = "snapshot";
     internal const string Move = "move";
     internal const string Inventory = "inventory";
+    internal const string Interact = "interact";
 }
 
 internal static class GateWire

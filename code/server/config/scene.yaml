@@ -20,6 +20,7 @@ scenes:
 
 sceneSpace:
   visibleRadius: 12
+  interactionRadius: 2
   historyCapacity: 128
   halfExtent: 100
   stepSize: 1

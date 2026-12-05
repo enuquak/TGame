@@ -107,6 +107,7 @@ public partial class SceneView
             }
 
             activeEntry = next;
+            ClearActions();
             pendingTravelId = null;
             Console.WriteLine($"Gate 已确认切场 scene={next.SceneId} version={next.Version}");
         }
@@ -193,6 +194,10 @@ public partial class SceneView
                 if (next is not null)
                 {
                     snapshot = next;
+                    if (Selected is null)
+                    {
+                        selectedId = null;
+                    }
                     StateHasChanged();
                 }
             }

@@ -146,6 +146,9 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.Interact:
+                    var target = ReadTarget(request, scene);
+                    return await Actions.InteractAsync(scene, target.TargetId, target.RequestId, stop.Token);
                 case GateOperation.Move:
                     var move = request.Read<Move>();
                     if (move.Version != scene.Destination.Version || move.Sequence <= lastSequence)

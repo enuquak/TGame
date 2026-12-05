@@ -1,0 +1,22 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "scene.proto";
+import "inventory.proto";
+
+message InteractWithTarget {
+  PlayerControl control = 1;
+  string scene_id = 2;
+  string version = 3;
+  string target_id = 4;
+  string request_id = 5;
+}
+
+message InteractionResult {
+  string request_id = 1;
+  string target_id = 2;
+  string version = 3;
+  bool pending = 4;
+  SettlementReceipt harvest = 5;
+}

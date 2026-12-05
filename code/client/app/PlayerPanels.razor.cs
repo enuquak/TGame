@@ -14,6 +14,8 @@ public partial class PlayerPanels
     private bool loading;
     private string? error;
 
+    internal string? ItemName(string id) => stock?.FirstOrDefault(item => item.Id == id)?.Name;
+
     protected override Task OnInitializedAsync() => RefreshAsync();
 
     internal async Task RefreshAsync()

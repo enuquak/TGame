@@ -6,6 +6,7 @@ public sealed class SceneSpaceOptions
 {
     public int VisibleRadius { get; init; } = 12;
 
+    public int InteractionRadius { get; init; } = 2;
     public int HistoryCapacity { get; init; } = 128;
 
     public int HalfExtent { get; init; } = 100;
@@ -20,6 +21,11 @@ public sealed class SceneSpaceOptions
             MoveIntervalMilliseconds <= 0)
         {
             throw new InvalidDataException("sceneSpace requires a positive movement interval and a step within the map and visible radius.");
+        }
+
+        if (InteractionRadius <= 0)
+        {
+            throw new InvalidDataException("sceneSpace.interactionRadius must be positive.");
         }
 
         if (HistoryCapacity <= 0)

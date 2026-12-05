@@ -293,6 +293,8 @@ internal static class DistributedGateChecks
             throw new InvalidOperationException("Reattach lost the acknowledged input sequence.");
         }
 
+        await DistributedInteractionChecks.HarvestAsync(main, resumed, current, version, CallAsync, stop);
+
         var transition = new { version, requestId = "visit" };
         var entered = await CallAsync(main, "enterDungeon", transition);
         var replay = await CallAsync(main, "enterDungeon", transition);
@@ -313,5 +315,18 @@ internal static class DistributedGateChecks
         await loginRoot.GetRequiredService<LoginAccounts>().ExpireBeforeAsync(DateTimeOffset.UtcNow + Account.SessionLifetime);
         await AwaitUnloadAsync(idleAccount.AccountEntityId);
         await gate.CallMemberAsync<Empty>(loginPeer, new AccountSession { GateSessionId = abandoned.GateSessionId }, stop);
+
+
+        using var restored = await ConnectAsync("/play/main");
+        await CallAsync(restored, "login", login);
+        await CallAsync(restored, "selectRole", select);
+        var saved = await CallAsync(restored, "inventory", new { });
+        var stack = saved.GetProperty("inventory").GetProperty("items").EnumerateArray().Single();
+        if (stack.GetProperty("itemId").GetString() != "grass" || stack.GetProperty("quantity").GetInt64() != 1)
+        {
+            throw new Exception("卸载角色后没有恢复唯一的采集产出。");
+        }
+
+        await restored.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
     }
 }
