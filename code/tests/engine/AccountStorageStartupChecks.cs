@@ -36,9 +36,11 @@ internal static class AccountStorageStartupChecks
             }
 
             var defaults = Load().EntityStorage!;
-            if (defaults.AccountCollectionName != "login_accounts" || defaults.CharacterCollectionName != "login_characters")
+            if (defaults.AccountCollectionName != "login_accounts" ||
+                defaults.CharacterCollectionName != "login_characters" ||
+                defaults.GuildCollectionName != "guilds")
             {
-                throw new Exception("旧配置应继续使用原有账号和角色集合。");
+                throw new Exception("旧配置应继续使用原有账号、角色和公会集合。");
             }
 
             storage["accountCollectionName"] = "custom_accounts";
@@ -53,11 +55,26 @@ internal static class AccountStorageStartupChecks
             }
 
             storage["characterCollectionName"] = "custom_characters";
+            foreach (var invalid in new[] { "   ", "custom_characters", "custom_characters_mail", "custom_characters_chat" })
+            {
+                storage["guildCollectionName"] = invalid;
+                try
+                {
+                    Load();
+                    throw new Exception("应拒绝空白或冲突的公会集合名。");
+                }
+                catch (InvalidDataException)
+                {
+                }
+            }
+
+            storage["guildCollectionName"] = "custom_guilds";
             var config = Load();
             if (config.EntityStorage!.AccountCollectionName != "custom_accounts" ||
-                config.EntityStorage.CharacterCollectionName != "custom_characters")
+                config.EntityStorage.CharacterCollectionName != "custom_characters" ||
+                config.EntityStorage.GuildCollectionName != "custom_guilds")
             {
-                throw new Exception("未载入 YAML 指定的账号和角色集合。");
+                throw new Exception("未载入 YAML 指定的账号、角色和公会集合。");
             }
             var registrations = new ServiceCollection();
             ServerServices.AddProcessServices(registrations, config, services.Log);

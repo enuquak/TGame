@@ -4,6 +4,8 @@
 
 项目统一采用 SSH 隧道供本机访问云端基础服务，不采用公网 IP 白名单直连。维护 Compose 和云安全组时，保持数据库、中间件、管理页面及知识服务的发布端口仅绑定 `127.0.0.1`，不对公网开放；云端容器之间使用内部服务地址。具体约定见 [AGENTS.md](../AGENTS.md)。
 
+同一 Mongo 数据库中的联调组需要隔离公会时，请在各组的 `ops.yaml` 中为 `entityStorage.guildCollectionName` 指定不同的集合名，例如 `group_a_guilds`。省略此项会继续读取和写入 `guilds`。更换集合名不会迁移已有公会。
+
 ## 已有环境的日常操作
 
 Windows 项目根目录执行：

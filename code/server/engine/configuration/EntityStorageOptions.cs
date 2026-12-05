@@ -7,6 +7,8 @@ namespace TGame.Server.Engine;
 
 public sealed partial class EntityStorageOptions
 {
+    public const string ChatCollectionSuffix = "_chat";
+    public const string MailCollectionSuffix = "_mail";
     public const string FriendCollectionSuffix = "_friends";
     public const string ReceiptCollectionSuffix = "_receipts";
     private string[] members = [];
@@ -21,6 +23,7 @@ public sealed partial class EntityStorageOptions
     public string CollectionName { get; init; } = "entity_archives";
     public string AccountCollectionName { get; init; } = "login_accounts";
     public string CharacterCollectionName { get; init; } = "login_characters";
+    public string GuildCollectionName { get; init; } = "guilds";
     public int FinalRetryMilliseconds { get; init; } = 1000;
 
     public void Validate()
@@ -40,7 +43,8 @@ public sealed partial class EntityStorageOptions
         {
             throw new InvalidDataException("Friend collection conflicts with entity receipts.");
         }
-        foreach (var name in new[] { CollectionName, AccountCollectionName, CharacterCollectionName })
+        foreach (var name in new[] { CollectionName, AccountCollectionName, CharacterCollectionName, GuildCollectionName,
+            CharacterCollectionName + MailCollectionSuffix, CharacterCollectionName + ChatCollectionSuffix })
         {
             if (string.IsNullOrWhiteSpace(name) ||
                 name.StartsWith("system.", StringComparison.Ordinal) ||

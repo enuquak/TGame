@@ -2,6 +2,7 @@ using Grpc.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using TGame.Business;
+using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
@@ -9,7 +10,7 @@ internal sealed class ChatStore(IMongoCollection<BsonDocument> characters)
 {
     private readonly object gate = new();
     private readonly IMongoCollection<BsonDocument> messages =
-        characters.Database.GetCollection<BsonDocument>(characters.CollectionNamespace.CollectionName + "_chat");
+        characters.Database.GetCollection<BsonDocument>(characters.CollectionNamespace.CollectionName + EntityStorageOptions.ChatCollectionSuffix);
     private Task? chatIndexes;
 
     internal async Task<ChatPage> ExecuteAsync(StoreChat request, GuildStore guilds, CancellationToken stop)

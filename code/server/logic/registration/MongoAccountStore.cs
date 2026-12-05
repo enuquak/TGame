@@ -9,12 +9,11 @@ namespace TGame.Server.Logic;
 internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IGuildCommands, IDisposable
 {
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
-        IMongoCollection<BsonDocument> Characters)
+        IMongoCollection<BsonDocument> Characters, GuildStore Guilds)
     {
         internal ChatStore Chat { get; } = new(Characters);
-        internal GuildStore Guilds { get; } = new(Characters.Database.GetCollection<BsonDocument>(GuildStore.CollectionName));
         internal IMongoCollection<BsonDocument> Mail => Characters.Database.GetCollection<BsonDocument>(
-            Characters.CollectionNamespace.CollectionName + "_mail");
+            Characters.CollectionNamespace.CollectionName + EntityStorageOptions.MailCollectionSuffix);
     }
 
     private readonly object gate = new();
@@ -44,7 +43,8 @@ internal sealed partial class MongoAccountStore(ServerConfiguration config, Enti
             var database = client.GetDatabase(settings.DatabaseName).WithWriteConcern(WriteConcern.WMajority)
                 .WithReadConcern(ReadConcern.Majority);
             return new Collections(client, database.GetCollection<BsonDocument>(options.AccountCollectionName),
-                database.GetCollection<BsonDocument>(options.CharacterCollectionName));
+                database.GetCollection<BsonDocument>(options.CharacterCollectionName),
+                new GuildStore(database.GetCollection<BsonDocument>(options.GuildCollectionName)));
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or MongoException)
         {

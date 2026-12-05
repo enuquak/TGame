@@ -16,7 +16,6 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
     public Task<GuildResult> GuildAsync(StoredGuildRequest request, CancellationToken stop) =>
         ExecuteAsync(request.Actor, request.Command, stop);
 
-    internal const string CollectionName = "guilds";
     private const int MaxNameLength = 40;
     private readonly SemaphoreSlim initializing = new(1);
     private volatile bool indexed;

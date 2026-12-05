@@ -34,12 +34,14 @@ internal static class ChatChecks
             }
             var ops = Path.Combine(folder.FullName, "ops.yaml");
             File.WriteAllText(ops, File.ReadAllText(ops).Replace("127.0.0.1:37017", $"127.0.0.1:{port}")
+                .Replace("guildCollectionName: guilds", "guildCollectionName: chat_check_guilds")
                 .Replace("tgame_test", name).Replace("TGAME_DBMGR_MONGO_PASSWORD", variable));
             var config = ServerConfiguration.Load(Path.Combine(folder.FullName, "server.yaml"));
             await using var services = new TestServices();
             await services.Ids.InitializeAsync(stop);
-            var guilds = new GuildStore(database.GetCollection<BsonDocument>(GuildStore.CollectionName));
-            await DistributedGateChecks.RunAsync(services, stop, config, uri => BrowserAsync(uri, guilds, stop));
+            using var legacy = new MongoAccountStore(config, new EntityStorageOptions());
+            var guilds = new GuildStore(database.GetCollection<BsonDocument>("chat_check_guilds"));
+            await DistributedGateChecks.RunAsync(services, stop, config, uri => BrowserAsync(uri, guilds, legacy, stop));
             Console.WriteLine("PASS three authenticated roles, offline private history, scene admission, guild removal, Mongo cursor and idempotent sends.");
         }
         finally
@@ -54,7 +56,7 @@ internal static class ChatChecks
         }
     }
 
-    private static async Task BrowserAsync(Uri address, GuildStore guilds, CancellationToken stop)
+    private static async Task BrowserAsync(Uri address, GuildStore guilds, MongoAccountStore legacy, CancellationToken stop)
     {
         var endpoint = new UriBuilder(address) { Scheme = "ws", Path = "/play/main" }.Uri;
         var sockets = new List<ClientWebSocket>();
@@ -153,6 +155,10 @@ internal static class ChatChecks
                 Operation = GuildOperation.Create, Name = "River", RequestId = Guid.NewGuid().ToString("N")
             }, stop);
             await guilds.ExecuteAsync(b.Id, new GuildCommand { Operation = GuildOperation.Join, GuildId = guild.GuildId, RequestId = Guid.NewGuid().ToString("N") }, stop);
+            if (await legacy.FindGuildIdAsync(a.Id, stop) != null)
+            {
+                throw new Exception("另一组的默认公会集合不应含有该角色的会籍。");
+            }
             var room = Scope(await Call(back, "chat", new { action = "list", channel = "guild" }));
             await Call(a.Main, "chat", new { action = "send", channel = "guild", scope = room, requestId = "hall", text = "会内" });
             if (Messages(await Call(back, "chat", new { action = "list", channel = "guild" })).GetArrayLength() != 1)

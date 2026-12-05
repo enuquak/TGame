@@ -13,6 +13,7 @@ entityStorage:
   collectionName: entity_archives
   accountCollectionName: login_accounts
   characterCollectionName: login_characters
+  guildCollectionName: guilds
   finalRetryMilliseconds: 1000
 
 # 每个 Base 在一个周期中分批保存，单批的在途写入也有独立上限。
