@@ -309,3 +309,4 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 
 - [浏览器注册、入场与副本往返](docs/superpowers/plans/2026-12-06-browser-client.md)
 - [NPC 生成与 AOI 呈现](docs/superpowers/plans/2026-12-06-scene-npc.md)
+- [初版 Monster 生成与展示](docs/superpowers/plans/2026-12-06-scene-monster.md)
