@@ -7,6 +7,9 @@ public static class InventoryProtocol
 {
     public static void Bind(EntityMethods methods, ServerConfiguration configuration)
     {
+        methods.BindRequest<Player, GetInventory, InventorySnapshot>((player, request, stop) =>
+            player.ReadInventoryAsync(request.OwnerBaseId, configuration, stop));
+
         methods.BindRequest<Player, GetItemCatalog, ItemCatalog>((_, _, stop) =>
         {
             stop.ThrowIfCancellationRequested();

@@ -3,7 +3,7 @@ using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
-public sealed class Player : EntityBase, IPersistentEntity, IPlayerPair
+public sealed partial class Player : EntityBase, IPersistentEntity, IPlayerPair
 {
     public const string ArchiveType = "tgame.player";
 

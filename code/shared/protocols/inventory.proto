@@ -2,6 +2,21 @@ syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
 
+message GetInventory {
+  // 服务端入口从已绑定角色取得该值。
+  string owner_base_id = 1;
+}
+message InventoryStack {
+  string item_id = 1;
+  string display_name = 2;
+  int64 quantity = 3;
+}
+message InventorySnapshot {
+  string base_id = 1;
+  repeated InventoryStack items = 2;
+  int64 archive_version = 3;
+}
+
 message GetItemCatalog {}
 message ItemCatalog {
   map<string, string> names = 1;
