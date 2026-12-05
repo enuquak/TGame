@@ -35,6 +35,7 @@ public sealed class ServerConfiguration
     public ServerGroup Group { get; }
     public IReadOnlyDictionary<string, SceneDefinition> Scenes { get; }
     public SceneDefinition? MainScene { get; }
+    public SceneDefinition? DefaultDungeon { get; }
 
     public static string ConfigurationPath => Path.Combine("code", "server", "config", FileName);
     public string SourcePath { get; }
@@ -101,6 +102,24 @@ public sealed class ServerConfiguration
             }
 
             MainScene = mainScene;
+        }
+
+        if (document.DefaultDungeon is { } name)
+        {
+            if (!Scenes.TryGetValue(name, out var dungeon) || dungeon.Kind != SceneKind.Dungeon)
+            {
+                throw new InvalidDataException("defaultDungeon must name a configured Dungeon scene.");
+            }
+
+            DefaultDungeon = dungeon;
+        }
+        else
+        {
+            var dungeons = Scenes.Values.Where(scene => scene.Kind == SceneKind.Dungeon).Take(2).ToArray();
+            if (dungeons.Length == 1)
+            {
+                DefaultDungeon = dungeons[0];
+            }
         }
     }
 
@@ -448,6 +467,7 @@ public sealed class ServerConfiguration
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
+        public string? DefaultDungeon { get; init; }
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
         public MongoStorageSettings? Mongo { get; init; }
         public RedisStorageSettings? Redis { get; init; }

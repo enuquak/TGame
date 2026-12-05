@@ -28,6 +28,10 @@ internal static class LocalSceneTransferChecks
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
         PlayerPairProtocol.Bind(methods);
         new SceneAdmissionService(logic, entities, new PlayerSouls(logic, entities, calls, ids)).Bind(methods);
+        var config = TestNodes.LoadConfiguration();
+        var directory = new ConfiguredSceneChecks.MemoryDirectory();
+        new PlayerSceneEntry(config, directory, calls).Bind(methods);
+        await using var mainLease = await directory.PublishAsync(config.MainScene!, new(world.Id, world.Entry!.Id), stop);
         var start = await calls.CallAsync<SceneAdmission>(world.Entry!.Id, new AdmitPlayer
         {
             BaseId = player.Id, SoulId = player.SoulId, SceneId = world.Id
@@ -48,10 +52,29 @@ internal static class LocalSceneTransferChecks
 
         routers.BeforeRegister = (_, _) => throw new Exception("本机移交重复登记了实体。");
         request.SceneId = dungeon.Id;
-        var entered = await calls.CallAsync<SceneAdmission>(dungeon.Entry!.Id, request, stop);
+        var enter = new EnterDungeon { Version = start.Version, RequestId = request.RequestId };
+        Task<SceneAdmission> EnterAsync() => calls.CallAsync<SceneAdmission>(player.Id, enter, stop);
+        await RejectAsync(EnterAsync, StatusCode.Unavailable);
+        await using var dungeonLease = await directory.PublishAsync(config.DefaultDungeon!, new(dungeon.Id, dungeon.Entry!.Id), stop);
+        enter.Dungeon = config.MainScene!.Name;
+        await RejectAsync(EnterAsync, StatusCode.InvalidArgument);
+        enter.Dungeon = config.DefaultDungeon!.Name;
+        enter.Version = ids.GenId();
+        await RejectAsync(EnterAsync, StatusCode.FailedPrecondition);
+        if (world.FindMember(soul.Id) != soul || soul.Visit.Version != start.Version)
+        {
+            throw new Exception("Base 拒绝切场后改变了来源归属或版本。");
+        }
+
+        enter.Version = start.Version;
+        // 调用方丢弃首次应答，只保留提交后的独立位置查询，再按原请求重试。
+        await EnterAsync();
+        var committedVersion = soul.Visit.Version;
+        var entered = await EnterAsync();
         var replay = await calls.CallAsync<SceneAdmission>(dungeon.Entry.Id, request, stop);
         var location = await calls.CallAsync<SoulLocation>(soul.Id, new GetSoulLocation(), stop);
         if (!entered.Equals(replay) ||
+            entered.Version != committedVersion ||
             entered.Version == start.Version ||
             location.Version != entered.Version ||
             location.SceneId != dungeon.Id ||

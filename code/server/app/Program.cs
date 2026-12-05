@@ -75,6 +75,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     if (process.Type == ProcessType.BaseSvr)
     {
         app.Services.GetRequiredService<PlayerSceneEntry>().Bind(entityMethods);
+        PlayerSceneEntry.BindGate(node, app.Services.GetRequiredService<EntityDispatcher>());
     }
     if (process.Type == ProcessType.SceneSvr)
     {

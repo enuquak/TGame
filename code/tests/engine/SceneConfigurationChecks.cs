@@ -44,6 +44,15 @@ internal static class SceneConfigurationChecks
                 throw new Exception("Custom scene names, kinds or host assignments changed during parsing.");
             }
 
+            const string several = scenes + "\n  Other: {kind: Dungeon, host: SceneSvr1}\nmainScene: 起始城";
+            if (legacy.DefaultDungeon is not null ||
+                split.DefaultDungeon != split.Scenes["Ice-cave"] ||
+                Parse(several).DefaultDungeon is not null ||
+                Parse(several + "\ndefaultDungeon: Other").DefaultDungeon?.Name != "Other")
+            {
+                throw new Exception("默认副本必须支持旧配置、唯一副本和显式选择。");
+            }
+
             void Reject(string yaml)
             {
                 try
@@ -58,6 +67,8 @@ internal static class SceneConfigurationChecks
                 throw new Exception($"Expected invalid scene configuration: {yaml}");
             }
 
+            Reject(several + "\ndefaultDungeon: 起始城");
+            Reject(several + "\ndefaultDungeon: Missing");
             Reject(scenes);
             Reject(scenes + "\nmainScene: 未配置");
             Reject(scenes + "\nmainScene: Ice-cave");

@@ -185,12 +185,12 @@ internal static class ConfiguredSceneChecks
         }
     }
 
-    private sealed class MemoryDirectory : ISceneDirectory
+    internal sealed class MemoryDirectory : ISceneDirectory
     {
         private readonly Dictionary<SceneDefinition, Lease> current = [];
         internal Channel<(SceneDefinition, SceneLocation)> Published { get; } =
             Channel.CreateUnbounded<(SceneDefinition, SceneLocation)>();
-        internal Action<SceneDefinition, SceneLocation> CheckLive { get; set; } = null!;
+        internal Action<SceneDefinition, SceneLocation>? CheckLive { get; set; }
         internal Action<SceneLocation>? BeforePublish { get; set; }
         internal int LeaseCount { get; private set; }
 
@@ -199,7 +199,7 @@ internal static class ConfiguredSceneChecks
         public Task<IAsyncDisposable> PublishAsync(SceneDefinition definition, SceneLocation location, CancellationToken stop)
         {
             stop.ThrowIfCancellationRequested();
-            CheckLive(definition, location);
+            CheckLive?.Invoke(definition, location);
             BeforePublish?.Invoke(location);
             var lease = new Lease(this, definition, location);
             current.Add(definition, lease);
@@ -220,7 +220,7 @@ internal static class ConfiguredSceneChecks
 
             public ValueTask DisposeAsync()
             {
-                owner.CheckLive(definition, location);
+                owner.CheckLive?.Invoke(definition, location);
                 if (owner.current.GetValueOrDefault(definition) == this)
                 {
                     owner.current.Remove(definition);
