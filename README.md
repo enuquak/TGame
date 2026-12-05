@@ -293,7 +293,7 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 
 | 事项 | 保留的约束 | 后续需要解决 |
 | --- | --- | --- |
-| Base / Scene 双实体 | 需要存盘的 Scene 实体必须对应可存盘的 Base 实体；两者 ID 不同。BaseEntityId 固定，SceneEntityId 每次新建生成；存档键、DBMgr hash 和保存队列统一使用 BaseEntityId | 关联关系、Base/Scene 属性归属标签、Scene 快照汇总到 Base、旧 Scene 迟到数据校验 |
+| Base / Scene 双实体 | 需要存盘的 Scene 实体对应可存盘的 Base。两者 ID 不同，存档键、DBMgr hash 和保存队列统一使用 BaseEntityId。普通 Scene 实体新建时分配 ID。玩家 Base 和 Soul 双向关联，主场景与副本往返沿用同一个 SoulId | 玩家 SoulId 的持久化、Base/Scene 属性归属、Scene 快照汇总到 Base、按进场版本校验迟到的回报 |
 | 场景实例 SinglePoint | 每个场景实例有对应 SinglePoint，进程级 SinglePoint 仍只有一个；场景级基类继承 SinglePointBase | 类型与作用域寻址、场景创建/销毁顺序 |
 | 实体迁移 | 场景容器本身不迁移；B 进程先创建空场景承接对象，再迁移场景 SinglePoint，随后逐步迁移其他实体。迁移的实体保留 ID，已声明的 Persistent / NonPersistent 属性都携带，临时 KV 不携带 | 路由切换、数据交接、在途调用与存盘顺序；创建承接对象不等于给被迁移实体生成新身份 |
 | AOI 与客户端同步 | OwnClient / AllClients 等可见性标签保留语义，存盘规则独立 | 观察关系、属性分发与客户端差量协议 |
