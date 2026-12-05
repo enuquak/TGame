@@ -1,11 +1,12 @@
 using TGame.Server.Engine;
+using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
 public abstract class SpawnedResident(string id, SceneSpawn spawn) : SceneMember(id)
 {
     public SceneSpawn Spawn { get; } = spawn;
-    public string Name => Spawn.Name;
+    public virtual string Name => Spawn.Name;
     public int X => Spawn.X;
     public int Y => Spawn.Y;
     internal void Attach(SceneInstance scene) => MoveTo(scene);
@@ -21,9 +22,13 @@ public sealed class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(
     public string Kind => "monster";
 }
 
-public sealed class SceneResource(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
+public sealed class SceneResource(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
     public string Kind => Spawn.Kind.ToString().ToLowerInvariant();
+    public ResourceStockState Stock => point.Properties.ResourceStocks[Spawn.Key];
+    public override string Name => Stock.Remaining > 0
+        ? $"{Spawn.Name} · {Stock.Remaining}/{Spawn.Capacity}"
+        : $"{Spawn.Name} · 待补充";
 }
 
 public sealed partial class SceneSinglePoint
@@ -51,7 +56,7 @@ public sealed partial class SceneSinglePoint
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
             SpawnKind.Monster => new SceneMonster(id, spawn),
-            SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish => new SceneResource(id, spawn),
+            SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish => CreateResource(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);
 

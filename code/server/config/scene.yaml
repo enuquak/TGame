@@ -6,17 +6,17 @@ scenes:
     spawns:
       - { key: guide, kind: Npc, name: 守桥人, x: -3, y: -2 }
       - { key: mossling, kind: Monster, name: 苔角兽, x: 4, y: -3 }
-      - { key: pine, kind: Tree, name: 香松, x: -4, y: 2 }
-      - { key: reed, kind: Grass, name: 灯芯草, x: 2, y: 3 }
-      - { key: shoal, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
+      - { key: pine, capacity: 3, refillSeconds: 30, kind: Tree, name: 香松, x: -4, y: 2 }
+      - { key: reed, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
+      - { key: shoal, capacity: 1, refillSeconds: 20, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
   FirstDungeon:
     kind: Dungeon
     host: SceneSvr1
     spawns:
       - { key: emberling, kind: Monster, name: 余烬兽, x: 3, y: 2 }
-      - { key: pine, kind: Tree, name: 岩根木, x: -3, y: 2 }
-      - { key: reed, kind: Grass, name: 洞蕨, x: 1, y: -3 }
-      - { key: shoal, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
+      - { key: pine, capacity: 3, refillSeconds: 30, kind: Tree, name: 岩根木, x: -3, y: 2 }
+      - { key: reed, capacity: 2, refillSeconds: 15, kind: Grass, name: 洞蕨, x: 1, y: -3 }
+      - { key: shoal, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
 
 sceneSpace:
   visibleRadius: 12

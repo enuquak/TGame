@@ -80,6 +80,7 @@ internal static class ConfiguredSceneChecks
             }
 
             confirm.SetResult();
+            var checkedRefill = false;
             async Task ReadLocalScenesAsync()
             {
                 var expected = configuration.Scenes.Values.Where(scene => scene.Host == host.Name).ToHashSet();
@@ -113,6 +114,31 @@ internal static class ConfiguredSceneChecks
                             throw new Exception("离开视野后仍能观察到原居民。");
                         }
                         await entities.DestroyAsync(observer.Id);
+                    }
+                    if (!checkedRefill && residents.OfType<SceneResource>().FirstOrDefault() is { } resource)
+                    {
+                        checkedRefill = true;
+                        var round = resource.Stock.Round;
+                        if (!point.TryConsume(resource, round, DateTimeOffset.UtcNow) || resource.Stock.Remaining != 0)
+                        {
+                            throw new Exception("资源最后一份未正确扣除。");
+                        }
+                        var saved = point.Properties.CaptureFull();
+                        var copy = new SceneSinglePoint(point.Id, instance, logic, schema);
+                        copy.Properties.RestoreFull(saved);
+                        var restored = copy.Properties.ResourceStocks[resource.Spawn.Key];
+                        if (restored.RefillAtUnixMs != resource.Stock.RefillAtUnixMs || restored.Round != round || restored.Remaining != 0)
+                        {
+                            throw new Exception("迁移后耗尽轮次或截止时间丢失。");
+                        }
+                        while (resource.Stock.Remaining == 0)
+                        {
+                            await Task.Delay(20, stop);
+                        }
+                        if (resource.Stock.Round != round + 1 || resource.Stock.RefillAtUnixMs != 0)
+                        {
+                            throw new Exception("服务端补充时没有正确推进轮次。");
+                        }
                     }
                     foreach (var resident in residents)
                     {
@@ -211,10 +237,10 @@ internal static class ConfiguredSceneChecks
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
                 spawns = new[] {
-                    new { key = "emberling", kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
-                    new { key = "pine", kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
-                    new { key = "reed", kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
-                    new { key = "shoal", kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
+                    new { key = "emberling", capacity = 0, refillSeconds = 1, kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
+                    new { key = "pine", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
+                    new { key = "reed", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
+                    new { key = "shoal", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
                 } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };

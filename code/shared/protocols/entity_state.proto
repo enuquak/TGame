@@ -12,6 +12,13 @@ message PlayerAttributes {
 message SceneAttributes {
   option (property_root) = true;
   optional bool event_triggered = 1 [(persistent) = true];
+  map<string, ResourceStock> resource_stocks = 2 [(persistent) = true];
+}
+
+message ResourceStock {
+  optional int64 round = 1;
+  optional int32 remaining = 2;
+  optional int64 refill_at_unix_ms = 3;
 }
 
 message BaseAttributes {

@@ -45,7 +45,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 await point.InitializeResidentsAsync(definition, entities, stop);
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
-                await Task.Delay(Timeout.InfiniteTimeSpan, stop);
+                await point.RunRefillsAsync(definition, stop);
             }
             finally
             {
