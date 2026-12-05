@@ -59,12 +59,25 @@ internal static class InventoryChecks
         var archivedId = services.Ids.GenId();
         await logic.InvokeAsync(async () =>
         {
-            var attributes = new PlayerAttributesState(logic, BusinessPropertySchema.Create());
+            var schema = BusinessPropertySchema.Create();
+            var attributes = new PlayerAttributesState(logic, schema);
             attributes.SoulId = services.Ids.GenId();
             attributes.Inventory["wood"] = 7;
+            attributes.Settlements["legacy-harvest"] = new SavedSettlementState(logic, schema)
+            {
+                ItemId = "wood", Quantity = 7, BalanceAfter = 7
+            };
             await persistence.Open(archivedId, Player.ArchiveType, attributes).SaveAsync(stop);
         }, stop);
-        await players.LoadAsync(archivedId, stop);
+        var oldPlayer = await players.LoadAsync(archivedId, stop);
+        await logic.InvokeAsync(() =>
+        {
+            if (oldPlayer.Level != 1 || oldPlayer.Experience != 0)
+            {
+                throw new Exception("缺少等级属性的旧档应按 1 级、0 经验读取。");
+            }
+            return Task.CompletedTask;
+        }, stop);
         var query = new GetInventory { OwnerBaseId = archivedId };
         var inventory = await calls.CallAsync<InventorySnapshot>(archivedId, query, stop);
         var stack = inventory.Items.Single();
@@ -98,6 +111,14 @@ internal static class InventoryChecks
         };
         Task<SettlementReceipt> Deliver(ApplyResourceSettlement value) =>
             calls.CallAsync<SettlementReceipt>(archivedId, value, stop);
+
+        var historical = grant.Clone();
+        historical.SettlementId = "legacy-harvest";
+        historical.Quantity = 7;
+        if ((await Deliver(historical)).Combat.Level != 1)
+        {
+            throw new Exception("旧采集收据重投不应补发经验。");
+        }
 
         loseAck = true;
         var first = Deliver(grant);
@@ -133,12 +154,54 @@ internal static class InventoryChecks
         invalid.ItemId = "unknown";
         await RejectAsync(Deliver(invalid), StatusCode.InvalidArgument);
         await entities.DestroyAsync(archivedId, stop);
-        await players.LoadAsync(archivedId, stop);
+        var loaded = await players.LoadAsync(archivedId, stop);
         var replay = await Deliver(grant);
         var restored = await calls.CallAsync<InventorySnapshot>(archivedId, query, stop);
-        if (!receipt.Equals(replay) || restored.Items.Single().Quantity != 10)
+        if (receipt.Combat.Level != 2 || receipt.Combat.BaseAttack != config.Levels[2].BaseAttack ||
+            !receipt.Equals(replay) || restored.Items.Single().Quantity != 10)
         {
             throw new Exception("角色恢复后没有同时恢复原始收据和库存。");
         }
+
+        await logic.InvokeAsync(() =>
+        {
+            if (loaded.Level != 2 || loaded.Experience != 1)
+            {
+                throw new Exception("恢复或重复结算改变了等级或剩余经验。");
+            }
+            return Task.CompletedTask;
+        }, stop);
+
+        var exact = grant.Clone();
+        exact.SettlementId = services.Ids.GenId();
+        exact.Quantity = config.Levels[2].RequiredExperience - 1;
+        var atThreshold = await Deliver(exact);
+        if (atThreshold.Combat.Level != config.Levels.Count)
+        {
+            throw new Exception("经验恰好等于门槛时应立即升级。");
+        }
+        exact.SettlementId = services.Ids.GenId();
+        exact.Quantity = 1;
+        await Deliver(exact);
+        await logic.InvokeAsync(() =>
+        {
+            if (loaded.Level != config.Levels.Count || loaded.Experience != 0)
+            {
+                throw new Exception("恰好到达门槛后应升至满级，继续采集应保留零经验。");
+            }
+            return Task.CompletedTask;
+        }, stop);
+
+        grant.BaseId = player.Id;
+        grant.Quantity = long.MaxValue;
+        var capped = await calls.CallAsync<SettlementReceipt>(player.Id, grant, stop);
+        await logic.InvokeAsync(() =>
+        {
+            if (capped.Combat.Level != config.Levels.Count || player.Experience != 0)
+            {
+                throw new Exception("跨多级奖励未正确封顶。");
+            }
+            return Task.CompletedTask;
+        }, stop);
     }
 }

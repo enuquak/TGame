@@ -85,7 +85,8 @@ internal static class PlayerEntryChecks
         }
         expected.Version = admission.Version;
         var soul = entities.Find(soulId) as PlayerSoul ?? throw new Exception("入场成功后找不到 PlayerSoul。");
-        if (!expected.Equals(admission) ||
+        if (soul.BaseAttack != configuration.Levels[1].BaseAttack ||
+            !expected.Equals(admission) ||
             world.FindMember(soulId) != soul ||
             soul.Scene != world ||
             dungeon.FindMember(soulId) is not null ||
@@ -97,7 +98,7 @@ internal static class PlayerEntryChecks
 
         routers.BeforeRegister = (_, _) => throw new Exception("重复入场触发了新的实体登记。");
         var repeated = await EnterAsync();
-        var request = new AdmitPlayer { BaseId = player.Id, SoulId = soulId, SceneId = world.Id };
+        var request = new AdmitPlayer { Combat = player.CombatStats(configuration), BaseId = player.Id, SoulId = soulId, SceneId = world.Id };
         var direct = await calls.CallAsync<SceneAdmission>(entryId, request, stop);
         if (!expected.Equals(repeated) ||
             !expected.Equals(direct) ||

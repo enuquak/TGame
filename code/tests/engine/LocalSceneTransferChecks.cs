@@ -34,12 +34,14 @@ internal static class LocalSceneTransferChecks
         await using var mainLease = await directory.PublishAsync(config.MainScene!, new(world.Id, world.Entry!.Id), stop);
         var start = await calls.CallAsync<SceneAdmission>(world.Entry!.Id, new AdmitPlayer
         {
+            Combat = player.CombatStats(config),
             BaseId = player.Id, SoulId = player.SoulId, SceneId = world.Id
         }, stop);
         var soul = (PlayerSoul)world.FindMember(start.SoulId)!;
         await soul.Visit.ReportPositionAsync(start.Version, _ => Task.FromResult((7, 11)), stop);
         var request = new TransferPlayer
         {
+            Combat = player.CombatStats(config),
             BaseId = player.Id, SoulId = soul.Id, Version = start.Version, SceneId = closed.Id,
             RequestId = ids.GenId(), Destination = TransferPlayer.Types.Destination.Dungeon
         };
@@ -97,6 +99,7 @@ internal static class LocalSceneTransferChecks
         var wrongWorld = await points.OpenAsync(SceneKind.World, CreatePoint, stop);
         var wrongReturn = new TransferPlayer
         {
+            Combat = player.CombatStats(config),
             BaseId = player.Id, SoulId = soul.Id, Version = entered.Version, SceneId = wrongWorld.Id,
             RequestId = ids.GenId(), Destination = TransferPlayer.Types.Destination.World
         };

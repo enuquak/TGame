@@ -104,7 +104,7 @@ internal static class CombatChecks
         var other = (await View(methods, witness)).Entities.Single(actor => actor.Id == monster.Id);
         if (!calls[0].Hit ||
             !calls[0].Equals(calls[1]) ||
-            calls[0].Hp != before.Hp - player.Scene!.Space.AttackDamage ||
+            calls[0].Hp != before.Hp - player.BaseAttack ||
             calls[0].Hp != self.Hp ||
             self.Hp != other.Hp ||
             self.MaxHp != before.MaxHp)

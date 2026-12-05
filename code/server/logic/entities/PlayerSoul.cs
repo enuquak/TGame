@@ -1,4 +1,5 @@
 using Grpc.Core;
+using TGame.Business;
 using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
@@ -24,6 +25,23 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     }
 
     private string? returnWorldId;
+    private int combatLevel;
+    internal int BaseAttack { get; private set; }
+
+    internal void ApplyCombatStats(PlayerCombatStats stats)
+    {
+        if (stats is not { Level: > 0, BaseAttack: > 0 })
+        {
+            throw new InvalidDataException("Missing or invalid Base player combat stats.");
+        }
+
+        // 延迟到达的旧进场请求或结算回执不能覆盖已升级的数值。
+        if (stats.Level >= combatLevel)
+        {
+            combatLevel = stats.Level;
+            BaseAttack = stats.BaseAttack;
+        }
+    }
 
     public string Kind => "Player";
     internal string Controller { get; private set; } = "";

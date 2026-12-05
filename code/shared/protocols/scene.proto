@@ -60,7 +60,13 @@ message PlayerSceneRequest {
   }
 }
 
+message PlayerCombatStats {
+  int32 level = 1;
+  int32 base_attack = 2;
+}
+
 message AdmitPlayer {
+  PlayerCombatStats combat = 6;
   string controller = 4;
   string display_name = 5;
   string base_id = 1;
@@ -78,6 +84,7 @@ message SceneAdmission {
 
 // Base 将请求发送到目标场景入口，SceneSvr 只移交本机已绑定的 Soul。
 message TransferPlayer {
+  PlayerCombatStats combat = 7;
   string base_id = 1;
   string soul_id = 2;
   string scene_id = 3;

@@ -91,6 +91,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
                     throw new InvalidDataException("Inventory receipt conflicts with the reserved harvest.");
                 }
 
+                actor.ApplyCombatStats(receipt.Combat);
                 harvest = point.ConfirmHarvest(actor.BaseId, request.RequestId, receipt.SettlementId, receipt.BalanceAfter);
             }
             catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)

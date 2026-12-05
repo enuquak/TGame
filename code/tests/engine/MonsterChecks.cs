@@ -22,6 +22,16 @@ internal static class MonsterChecks
             var point = (SceneSinglePoint)world.Entry!;
             await point.InitializeResidentsAsync(config.MainScene!, entities, default);
             var player = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids));
+            int level = mode == "--attack-damage" ? 2 : 1;
+            player.ApplyCombatStats(new() { Level = level, BaseAttack = config.Levels[level].BaseAttack });
+            if (level > 1)
+            {
+                player.ApplyCombatStats(new() { Level = 1, BaseAttack = config.Levels[1].BaseAttack });
+                if (player.BaseAttack != config.Levels[level].BaseAttack)
+                {
+                    throw new Exception("迟到的低等级回执覆盖了角色攻击力。");
+                }
+            }
             player.EnterScene(world);
             var monster = world.VisibleTo(player.Id).OfType<SceneMonster>().Single();
             monster.Tick(world);

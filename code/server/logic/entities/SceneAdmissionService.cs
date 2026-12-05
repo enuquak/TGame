@@ -63,6 +63,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
             throw Conflict("No matching active PlayerSoul on the destination host.");
         }
 
+        soul.ApplyCombatStats(request.Combat);
         var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop);
         return new SceneAdmission
         {
@@ -94,6 +95,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
                 throw Conflict("The scene member does not match the active PlayerSoul.");
             }
 
+            member.ApplyCombatStats(request.Combat);
             return Result(point, member);
         }
 
@@ -182,6 +184,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
                 throw Conflict("The soul already belongs to another scene.");
             }
 
+            soul.ApplyCombatStats(admission.Request.Combat);
             soul.EnterScene(point.Scene, admission.Request.Controller, admission.Request.DisplayName);
             return soul;
         }

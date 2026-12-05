@@ -12,6 +12,9 @@ message PlayerAttributes {
   map<string, SavedQuestProgress> quests = 4 [(persistent) = true, (visibility) = OWNER];
   // 来源及事件 ID -> QuestEventResult 的原始 protobuf 回执，含命中的任务与步骤。
   map<string, bytes> quest_events = 5 [(persistent) = true];
+  // 字段 10–19 用于等级与经验，20–29 留给故事。
+  optional int32 level = 10 [(persistent) = true, (visibility) = OWNER];
+  optional int32 experience = 11 [(persistent) = true, (visibility) = OWNER];
 }
 
 message SavedQuestProgress {

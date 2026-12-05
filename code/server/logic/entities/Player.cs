@@ -30,6 +30,8 @@ public sealed partial class Player : EntityBase, IPersistentEntity, IPlayerPair
     {
         stop.ThrowIfCancellationRequested();
         properties.SoulId = ids.GenId();
+        properties.Level = 1;
+        properties.Experience = 0;
         await Archive.SaveAsync(stop);
     }
 

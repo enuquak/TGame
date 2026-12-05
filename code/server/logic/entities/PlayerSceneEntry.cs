@@ -18,6 +18,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
     {
         return CallEntryAsync(player, MainWorld(), location => new AdmitPlayer
         {
+            Combat = player.CombatStats(configuration),
             Controller = request?.Controller ?? "",
             DisplayName = request?.DisplayName ?? "",
             BaseId = player.BaseId,
@@ -66,6 +67,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
             BaseId = player.BaseId,
             SoulId = player.SoulId,
             SceneId = location.SceneId,
+            Combat = player.CombatStats(configuration),
             Version = version,
             RequestId = requestId,
             Destination = target.Kind == SceneKind.World

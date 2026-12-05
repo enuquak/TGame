@@ -42,16 +42,19 @@ public sealed partial class Player
                 Quantity = request.Quantity,
                 BalanceAfter = balance + request.Quantity
             };
-            // 两次修改间不让出逻辑线程，同一实体写入同时包含库存与收据。
+            // 在同一次实体存档中提交经验、库存和收据。
+            RewardHarvest(request.Quantity, config);
             properties.Settlements.Add(request.SettlementId, saved);
             properties.Inventory[request.ItemId] = saved.BalanceAfter;
         }
 
+        var combat = CombatStats(config);
         // 重投也等待保存。上次可能已经修改内存，但数据库确认仍未知。
         await Archive.SaveAsync(stop);
         await ApplyQuestEventAsync(Id, request.SettlementId, QuestEventSource.Gather, saved.ItemId, config, stop);
         return new SettlementReceipt
         {
+            Combat = combat,
             SettlementId = request.SettlementId,
             BaseId = Id,
             ItemId = saved.ItemId,

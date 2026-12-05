@@ -66,7 +66,7 @@ public sealed partial class SceneVisit
             lastAttack = now;
             result.Accepted = true;
             result.Hit = true;
-            monster.TakeHit(rules.AttackDamage);
+            monster.TakeHit(player.BaseAttack);
             result.Hp = monster.Hp;
             result.MaxHp = monster.MaxHp;
             result.Dead = result.Hp == 0;
