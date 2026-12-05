@@ -9,6 +9,10 @@ public sealed partial class PlayerService
 {
     private void BindQueries(PeerRpcMethods methods, EntityDispatcher local)
     {
+        methods.Bind<ReadGateQuests, QuestSnapshot>((peer, request, stop) =>
+            ReadOwnedAsync(peer, request.Control, id => local.CallAsync<QuestSnapshot>(id,
+                new GetQuests { OwnerBaseId = id }, stop), stop), queueOnReceive: true);
+
         methods.Bind<ReadGateInventory, PlayerInventoryView>((peer, request, stop) =>
             ReadOwnedAsync(peer, request.Control, async id => new PlayerInventoryView
             {

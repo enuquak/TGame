@@ -5,6 +5,10 @@ option csharp_namespace = "TGame.Business";
 import "scene.proto";
 import "inventory.proto";
 
+
+message ReadGateQuests {
+  PlayerControl control = 1;
+}
 message ReadGateInventory {
   PlayerControl control = 1;
 }

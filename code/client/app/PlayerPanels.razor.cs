@@ -36,6 +36,7 @@ public partial class PlayerPanels
             var catalog = reply["catalog"]?["names"]?.AsObject() ?? throw Wire.Missing("names");
             stock = catalog.Select(item => new Stock(item.Key, item.Value!.GetValue<string>(),
                 quantities.GetValueOrDefault(item.Key))).ToList();
+            await ReadQuestsAsync();
         }
         catch (OperationCanceledException) when (Stop.IsCancellationRequested)
         {

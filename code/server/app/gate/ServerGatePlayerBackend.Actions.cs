@@ -12,6 +12,9 @@ public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
             TargetId = targetId, RequestId = requestId
         }, stop);
 
+    public Task<QuestSnapshot> ReadQuestsAsync(Guid sessionId, GatePlayer player, CancellationToken stop) =>
+        CallAsync<QuestSnapshot>(player.BaseHost, new ReadGateQuests { Control = Control(Get(sessionId), player) }, stop);
+
     public Task<PlayerInventoryView> ReadInventoryAsync(Guid sessionId, GatePlayer player, CancellationToken stop) =>
         CallAsync<PlayerInventoryView>(player.BaseHost, new ReadGateInventory { Control = Control(Get(sessionId), player) }, stop);
 }

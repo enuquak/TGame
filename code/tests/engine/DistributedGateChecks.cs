@@ -295,6 +295,7 @@ internal static class DistributedGateChecks
 
         await DistributedInteractionChecks.HarvestAsync(main, resumed, current, version, CallAsync, stop);
         await DistributedInteractionChecks.TalkAsync(resumed, current, version, CallAsync, stop);
+        await DistributedInteractionChecks.CompleteQuestAsync(main, resumed, current, version, CallAsync, stop);
 
         await MongoArchiveChecks.ExpectErrorAsync(() => gate.CallMemberAsync<InteractionResult>(
             gate.ConnectedPeers(ProcessType.SceneSvr).Single(), new InteractWithTarget
@@ -329,12 +330,14 @@ internal static class DistributedGateChecks
         await CallAsync(restored, "login", login);
         await CallAsync(restored, "selectRole", select);
         var saved = await CallAsync(restored, "inventory", new { });
-        var stack = saved.GetProperty("inventory").GetProperty("items").EnumerateArray().Single();
+        var stack = saved.GetProperty("inventory").GetProperty("items").EnumerateArray().Single(item => item.GetProperty("itemId").GetString() == "grass");
         if (stack.GetProperty("itemId").GetString() != "grass" || stack.GetProperty("quantity").GetInt64() != 1)
         {
             throw new Exception("卸载角色后没有恢复唯一的采集产出。");
         }
 
+        var restoredQuests = await CallAsync(restored, "quests", new { });
+        DistributedInteractionChecks.AssertGuide(restoredQuests, true);
         await restored.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
     }
 }

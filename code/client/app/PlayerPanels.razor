@@ -19,4 +19,26 @@
             <p role="status">正在读取背包…</p>
         }
     </section>
+    <section aria-label="任务">
+        <header><h2>任务</h2></header>
+        @if (quests is { Count: 0 })
+        {
+            <p>暂无任务</p>
+        }
+        else if (quests is not null)
+        {
+            @foreach (var quest in quests)
+            {
+                <article @key="quest.Id" data-quest-id="@quest.Id" data-completed="@(quest.Completed ? "true" : "false")">
+                    <strong>@quest.Name</strong>
+                    <span>@(quest.Completed ? "已完成" : $"步骤 {quest.Step}/{quest.Total}")</span>
+                    <p>@quest.Objective　@quest.Count / @quest.Required</p>
+                </article>
+            }
+        }
+        else if (loading)
+        {
+            <p role="status">正在读取任务…</p>
+        }
+    </section>
 </section>

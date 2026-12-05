@@ -2,5 +2,8 @@
 .player-panels section { padding: 1rem; color: #f2e6c8; background: #263c35; border-radius: .4rem; }
 .player-panels header, .stock div { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
 .player-panels h2 { margin: 0; font-size: 1.1rem; }
+.player-panels article { padding: .6rem 0; border-top: 1px solid #6c8174; }
+.player-panels article span { margin-left: .7rem; color: #e2d4a2; }
+.player-panels article p { margin: .25rem 0; }
 .stock { margin-bottom: 0; }
 .stock dd { font-variant-numeric: tabular-nums; }
