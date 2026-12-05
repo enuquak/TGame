@@ -74,10 +74,26 @@ public sealed class SceneSinglePoints(LogicThread logic, SceneInstances scenes, 
         {
             try
             {
+                var residents = scene.SnapshotMembers();
+                var tasks = new List<Task>(residents.Length + 1);
                 if (point is not null)
                 {
-                    await entities.DestroyAsync(point.Id);
+                    var active = entities.Find(point.Id);
+                    if (active is null || active == point)
+                    {
+                        tasks.Add(entities.DestroyAsync(point.Id));
+                    }
                 }
+
+                foreach (var member in residents)
+                {
+                    if (member.Scene == scene && entities.Find(member.Id) == member)
+                    {
+                        tasks.Add(entities.DestroyAsync(member.Id));
+                    }
+                }
+
+                await Task.WhenAll(tasks);
             }
             finally
             {

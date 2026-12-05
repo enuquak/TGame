@@ -50,7 +50,8 @@ try
         await PlayerIdentityChecks.RunAsync(services, timeout.Token);
         await AssignedEntityChecks.RunAsync(services, timeout.Token);
         await PlayerPairChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS fixed player identity, assigned IDs and bidirectional player/Soul RPC binding.");
+        await PlayerEntryChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS player identity, Soul binding, first entry into the main world and retry.");
         return 0;
     }
 

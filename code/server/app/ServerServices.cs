@@ -28,6 +28,8 @@ internal static class ServerServices
         services.AddSingleton<SceneSinglePoints>();
         services.AddSingleton<ConfiguredScenes>();
         services.AddSingleton<PlayerSouls>();
+        services.AddSingleton<PlayerSceneEntry>();
+        services.AddSingleton<SceneAdmissionService>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {

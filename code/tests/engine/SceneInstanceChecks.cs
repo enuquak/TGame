@@ -17,12 +17,12 @@ internal static class SceneInstanceChecks
 
         await logic.InvokeAsync(() =>
         {
-            CheckLifecycle(scenes, world);
+            CheckLifecycle(logic, scenes, world);
             return Task.CompletedTask;
         }, stop);
     }
 
-    private static void CheckLifecycle(SceneInstances scenes, SceneInstance world)
+    private static void CheckLifecycle(LogicThread logic, SceneInstances scenes, SceneInstance world)
     {
         var first = scenes.Create(SceneKind.Dungeon);
         var second = scenes.Create(SceneKind.Dungeon);
@@ -45,7 +45,7 @@ internal static class SceneInstanceChecks
             throw new Exception("Each scene must retain its requested kind.");
         }
 
-        var copy = new SceneInstance(first.Id, first.Kind);
+        var copy = new SceneInstance(logic, first.Id, first.Kind);
         if (scenes.Close(copy) || !ReferenceEquals(scenes.Find(first.Id), first))
         {
             throw new Exception("A different instance with the same ID must not close the registered scene.");

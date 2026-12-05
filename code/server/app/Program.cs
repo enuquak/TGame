@@ -71,6 +71,16 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     var node = app.Services.GetRequiredService<ServerNode>();
     app.Services.GetRequiredService<EntityRouting>().Bind();
     app.Services.GetRequiredService<ProcessBroadcast>().Bind();
+    var entityMethods = app.Services.GetRequiredService<EntityMethods>();
+    if (process.Type == ProcessType.BaseSvr)
+    {
+        app.Services.GetRequiredService<PlayerSceneEntry>().Bind(entityMethods);
+    }
+    if (process.Type == ProcessType.SceneSvr)
+    {
+        app.Services.GetRequiredService<SceneAdmissionService>().Bind(entityMethods);
+    }
+
     if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
     {
         app.Services.GetRequiredService<BaseEntityService>().Bind(node);

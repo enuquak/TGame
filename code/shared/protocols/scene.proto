@@ -9,6 +9,21 @@ message PlayerPair {
   string soul_id = 2;
 }
 
+message EnterMainWorld {}
+
+message AdmitPlayer {
+  string base_id = 1;
+  string soul_id = 2;
+  string scene_id = 3;
+}
+
+message SceneAdmission {
+  string base_id = 1;
+  string soul_id = 2;
+  string scene_id = 3;
+  string entry_id = 4;
+}
+
 message SceneEventRequest {
   bool trigger = 1;
 }

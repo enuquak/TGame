@@ -3,7 +3,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerSoul : EntityBase, IPlayerPair
+public sealed class PlayerSoul : SceneMember, IPlayerPair
 {
     public PlayerSoul(string id, string baseId) : base(id)
     {
@@ -22,4 +22,12 @@ public sealed class PlayerSoul : EntityBase, IPlayerPair
 
     public string BaseId { get; }
     public string SoulId => Id;
+
+    internal void EnterScene(SceneInstance scene) => MoveTo(scene);
+
+    protected override Task OnDestroyAsync(CancellationToken stop)
+    {
+        MoveTo(null);
+        return Task.CompletedTask;
+    }
 }

@@ -106,6 +106,11 @@ public sealed partial class EntityManager
             HandlerState state;
             if (active.Remove(entityId, out var entity))
             {
+                if (entity is SceneMember member)
+                {
+                    member.MoveTo(null);
+                }
+
                 state = GetHandlerState(entityId);
                 state.ClosingPersistent = entity as IPersistentEntity;
                 destruction = StartAttempt(state, () => FinishDestructionAsync(entity, state));

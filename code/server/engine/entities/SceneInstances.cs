@@ -2,8 +2,12 @@ namespace TGame.Server.Engine;
 
 public sealed class SceneInstance
 {
-    internal SceneInstance(string id, SceneKind kind)
+    private readonly LogicThread logic;
+    private readonly Dictionary<string, SceneMember> members = new(StringComparer.Ordinal);
+
+    internal SceneInstance(LogicThread logic, string id, SceneKind kind)
     {
+        this.logic = logic;
         Id = id;
         Kind = kind;
     }
@@ -18,8 +22,78 @@ public sealed class SceneInstance
         internal set => entry = value;
     }
 
+    public SceneMember? FindMember(string soulId)
+    {
+        logic.VerifyAccess();
+        return members.GetValueOrDefault(soulId);
+    }
+
+    internal void AddMember(SceneMember member)
+    {
+        logic.VerifyAccess();
+        if (Entry is null)
+        {
+            throw new InvalidOperationException("The scene has no open entry.");
+        }
+
+        members.Add(member.Id, member);
+    }
+
+    internal void RemoveMember(SceneMember member)
+    {
+        logic.VerifyAccess();
+        if (ReferenceEquals(members.GetValueOrDefault(member.Id), member))
+        {
+            members.Remove(member.Id);
+        }
+    }
+
+    internal SceneMember[] SnapshotMembers()
+    {
+        logic.VerifyAccess();
+        return members.Values.ToArray();
+    }
+
     public string Id { get; }
     public SceneKind Kind { get; }
+}
+
+public abstract class SceneMember(string id) : EntityBase(id)
+{
+    // 实体工厂在逻辑线程创建成员，尚未入场时也沿用同一线程约束。
+    private readonly Thread owner = Thread.CurrentThread;
+    private SceneInstance? scene;
+
+    public SceneInstance? Scene
+    {
+        get
+        {
+            VerifyAccess();
+            return scene;
+        }
+    }
+
+    protected internal void MoveTo(SceneInstance? destination)
+    {
+        VerifyAccess();
+        if (ReferenceEquals(destination, scene))
+        {
+            return;
+        }
+
+        // 目标拒绝接收时保留原归属。两端更新之间不让出逻辑线程。
+        destination?.AddMember(this);
+        scene?.RemoveMember(this);
+        scene = destination;
+    }
+
+    private void VerifyAccess()
+    {
+        if (Thread.CurrentThread != owner)
+        {
+            throw new InvalidOperationException("Scene membership requires the owning logic thread.");
+        }
+    }
 }
 
 public sealed class SceneInstances(LogicThread logic, IdGenerator ids)
@@ -34,7 +108,7 @@ public sealed class SceneInstances(LogicThread logic, IdGenerator ids)
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported scene kind.");
         }
 
-        var instance = new SceneInstance(ids.GenId(), kind);
+        var instance = new SceneInstance(logic, ids.GenId(), kind);
         instances.Add(instance.Id, instance);
         return instance;
     }
