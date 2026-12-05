@@ -1,0 +1,67 @@
+@inject NavigationManager Navigation
+@implements IDisposable
+
+<header class="mast">
+    <span class="brand"><i class="crest" aria-hidden="true"></i>TGAME</span>
+    <span class="mast-label">林间驿站</span>
+</header>
+<main>
+@if (admission is not null)
+{
+    <section class="panel"><h1>@admission.Name</h1><p role="status">已收到角色入场凭证。</p></section>
+}
+else
+{
+    <div class="lodge">
+        <aside class="illustration" aria-label="薄暮下的林间石门">
+            <div class="cover-title"><span>TGAME</span><h1>林间驿站</h1></div>
+        </aside>
+        <section class="panel">
+            @if (roles is null)
+            {
+                <div class="tabs" aria-label="账号操作">
+                    <button aria-pressed="@(!registering)" disabled="@busy" @onclick="() => SwitchMode(false)">登录</button>
+                    <button aria-pressed="@registering" disabled="@busy" @onclick="() => SwitchMode(true)">注册</button>
+                </div>
+                <h2>@(registering ? "注册账号" : "账号登录")</h2>
+                <form @onsubmit="AuthenticateAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@busy">
+                        <label>账号<input required autocomplete="username" @bind="account" /></label>
+                        <label>密码<input required type="password" autocomplete="@(registering ? "new-password" : "current-password")" @bind="password" /></label>
+                        <button class="primary">@(registering ? "注册账号" : "登录") <span aria-hidden="true">→</span></button>
+                    </fieldset>
+                </form>
+            }
+            else
+            {
+                <h2>选择角色</h2>
+                @if (roles.Count == 0)
+                {
+                    <p>这个账号还没有角色。</p>
+                }
+                @foreach (var role in roles)
+                {
+                    <button @key="role.Id.ToString()" class="role" disabled="@busy" data-role-id="@role.Id.ToString()" @onclick="() => SelectAsync(role)">
+                        <span>@role.Name</span><span>进入 →</span>
+                    </button>
+                }
+                <form @onsubmit="CreateAsync" @onsubmit:preventDefault>
+                    <fieldset disabled="@busy">
+                        <label>新角色名<input required autocomplete="off" @bind="roleName" /></label>
+                        <button class="primary">创建角色</button>
+                    </fieldset>
+                </form>
+                <button class="plain" disabled="@busy" @onclick="SignOut">切换账号</button>
+            }
+            @if (busy || notice is not null)
+            {
+                <p class="notice" role="status">@(busy ? "正在等待 Gate 回报…" : notice)</p>
+            }
+            @if (error is not null)
+            {
+                <p class="error" role="alert">@error</p>
+            }
+        </section>
+    </div>
+}
+</main>

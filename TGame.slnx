@@ -1,4 +1,5 @@
 <Solution>
+  <Project Path="code/client/app/TGame.Client.csproj" />
   <Project Path="code/server/app/TGame.Server.csproj" />
   <Project Path="code/server/engine/TGame.Server.Engine.csproj" />
   <Project Path="code/shared/TGame.Shared.csproj" />
