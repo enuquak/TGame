@@ -2,7 +2,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerService(LogicThread logic, EntityManager entities, PropertySchema schema,
+public sealed partial class PlayerService(LogicThread logic, EntityManager entities, PropertySchema schema,
     EntityPersistence persistence, IdGenerator ids)
 {
     public Task<Player> CreateAsync(CancellationToken stop = default) =>

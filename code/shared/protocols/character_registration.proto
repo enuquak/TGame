@@ -1,0 +1,49 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "account_registration.proto";
+
+message CreateCharacter {
+  AccountSession session = 1;
+  string request_id = 2;
+}
+
+message SelectCharacter {
+  AccountSession session = 1;
+  string player_id = 2;
+}
+
+message CharacterLocation {
+  string player_id = 1;
+  string soul_id = 2;
+  string base_name = 3;
+}
+
+service LoginCharacters {
+  rpc Create(CreateCharacter) returns (CharacterLocation);
+  rpc Select(SelectCharacter) returns (CharacterLocation);
+}
+
+// 以下消息仅用于服务器间的预留、开户和关联确认。
+message ReserveCharacter {
+  string account_id = 1;
+  string request_id = 2;
+  string base_name = 3;
+}
+
+message ConfirmCharacter {
+  string account_id = 1;
+  string request_id = 2;
+  CharacterLocation character = 3;
+}
+
+message FindOwnedCharacter {
+  string account_id = 1;
+  string player_id = 2;
+}
+
+message OpenAssignedPlayer {
+  string player_id = 1;
+  bool create_if_missing = 2;
+}

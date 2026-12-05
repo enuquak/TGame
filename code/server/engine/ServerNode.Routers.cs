@@ -14,7 +14,7 @@ public partial class ServerNode : IEntityRouters
 
     public ProcessType Type => process.Type;
 
-    internal PeerIdentity[] ConnectedPeers(ProcessType type) =>
+    public PeerIdentity[] ConnectedPeers(ProcessType type) =>
         links.Values.Where(link => ServerProcess.Parse(link.Peer).Type == type)
             .Select(link => new PeerIdentity(link.Peer, link.Generation)).ToArray();
 

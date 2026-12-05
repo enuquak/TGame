@@ -15,13 +15,13 @@ internal sealed class StoredAccount
     public required int Iterations { get; init; }
 }
 
-internal interface IAccountStore
+internal partial interface IAccountStore
 {
     Task<StoredAccount?> FindAsync(string name, CancellationToken stop);
     Task<StoredAccount> InsertOrReadAsync(string name, StoredAccount candidate, CancellationToken stop);
 }
 
-internal sealed class AccountDirectory(IAccountStore store, IdGenerator ids)
+internal sealed partial class AccountDirectory(IAccountStore store, IdGenerator ids)
 {
     private const int Iterations = 600_000;
 
@@ -63,7 +63,9 @@ internal sealed class AccountDirectory(IAccountStore store, IdGenerator ids)
             throw Error(StatusCode.Unauthenticated, "Invalid account credentials.");
         }
 
-        return new AccountSummary { AccountId = saved.Id };
+        var summary = new AccountSummary { AccountId = saved.Id };
+        summary.PlayerIds.AddRange(await store.ListOwnedAsync(saved.Id, stop));
+        return summary;
     }
 
     private static string LoginName(AccountCredentials? credentials)

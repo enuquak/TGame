@@ -20,6 +20,11 @@ internal static class RegistrationServices
             services.GetRequiredService<LoginAccounts>().Bind();
         }
 
+        if (node.Type == ProcessType.BaseSvr)
+        {
+            services.GetRequiredService<PlayerService>().BindRegistration(node);
+        }
+
         if (node.Type == ProcessType.DBMgrSvr)
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
@@ -37,6 +42,21 @@ internal static class RegistrationServices
         {
             LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
             return directory.AuthenticateAsync(request, stop);
+        });
+        node.Methods.Bind<ReserveCharacter, CharacterLocation>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
+            return directory.ReserveAsync(request, stop);
+        });
+        node.Methods.Bind<ConfirmCharacter, CharacterLocation>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
+            return directory.ConfirmAsync(request, stop);
+        });
+        node.Methods.Bind<FindOwnedCharacter, CharacterLocation>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
+            return directory.FindOwnedAsync(request, stop);
         });
     }
 }

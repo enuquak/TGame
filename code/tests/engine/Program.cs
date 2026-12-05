@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--character-registration"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await CharacterRegistrationChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS character reservation, archive recovery and account ownership.");
+        return 0;
+    }
+
     if (args is ["--account-registration"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

@@ -18,6 +18,10 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         node.Methods.Bind<RegisterAccount, AccountSummary>(RegisterAsync);
         node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>(AuthenticateAsync);
         node.Methods.Bind<AccountSession, Empty>(CloseAsync);
+        node.Methods.Bind<CreateCharacter, CharacterLocation>((gate, request, stop) =>
+            GetVerified(gate, request.Session).CreateCharacterAsync(request.RequestId, stop));
+        node.Methods.Bind<SelectCharacter, CharacterLocation>((gate, request, stop) =>
+            GetVerified(gate, request.Session).SelectCharacterAsync(request.PlayerId, stop));
     }
 
     private Task<Account> CreateAsync(PeerIdentity gate, CancellationToken stop)
