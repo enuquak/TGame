@@ -1,0 +1,36 @@
+@implements IAsyncDisposable
+@inject NavigationManager Navigation
+
+<section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version">
+    <header class="hud">
+        <div><span class="overline">@(Entry.Kind == SceneSnapshot.World ? "主场景" : "副本")</span><h1>@Entry.Name</h1></div>
+        @if (snapshot is not null)
+        {
+            <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
+        }
+    </header>
+    @if (snapshot is not null)
+    {
+        <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" style="@TerrainStyle" aria-label="@snapshot.Name">
+            @foreach (var entity in snapshot.Entities)
+            {
+                var self = entity.Id == snapshot.Self.Id;
+                <div @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
+                     data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
+                     data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)">
+                    <span class="nameplate">@entity.Name</span>
+                    <img src="@Sprite(entity, self)" alt="" draggable="false" />
+                </div>
+            }
+        </div>
+    }
+    @if (sceneError is not null)
+    {
+        <div class="scene-status" role="alert">@sceneError <button @onclick="RetryAsync">重新连接</button></div>
+    }
+    else if (snapshot is null)
+    {
+        <div class="scene-status" role="status">正在连接场景，等待首帧…</div>
+    }
+    <footer class="scene-bar"><button @onclick="OnLeave">返回登录</button></footer>
+</section>
