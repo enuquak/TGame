@@ -1,0 +1,8 @@
+{
+  "available": [
+    "MainWorld / mossling",
+    "FirstDungeon / mossling"
+  ],
+  "initial": "MainWorld / mossling",
+  "saved": "FirstDungeon / mossling"
+}

@@ -7,3 +7,9 @@
 末波归零后出现编辑器写入的台词“雾沼守卫倒下，石门前的灯亮了。”玩家确认后进入聚光步骤，退出登录再选同一角色仍停在聚光。跳过剧情并再次登录，剧情保持结束。[通关台词](evidence/live-game/play-clear-story.png) · [重登续演](evidence/live-game/play-resumed-spotlight.png)
 
 本次双人验收使用共享训练副本。独立挑战的准入和断线保留另由 `--private-challenges` 对应的短测及独立模式实服记录覆盖。
+
+## 私有副本的剧情触发
+
+STORY02 在最新正式运行组中由一名新角色验收。角色进入自己的 FirstDungeon，连续两波都把 13 HP 的雾沼卫士打到 9、5、1、0。第一波死亡后剧情为空，第二波通关才出现 `reed_warden_falls`。两次致死回执属于同一个私有副本实例，页面显示编辑器写入的台词。点击一次跳过后，角色收到剧情已结束的确认。[两波生命和剧情回执](evidence/live-game/story-kill.json) · [私有副本通关画面](evidence/live-game/story-kill-clear.png)
+
+独立制作台草稿给 MainWorld 与 FirstDungeon 各放置一只出生键为 `mossling` 的怪物。浏览器在目标下拉框列出两个场景，将触发目标从主场景改为副本，保存后重新载入仍指向 FirstDungeon。服务端定向检查还验证了旧稿的唯一引用、重名时必须选场景以及过期击杀回执的处理。[编辑器读回](evidence/live-game/story-target-editor.json) · [选定副本目标](evidence/live-game/story-target-editor.png)

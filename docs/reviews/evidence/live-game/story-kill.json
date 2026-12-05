@@ -1,0 +1,46 @@
+{
+  "role": "测试story038adeb534c0",
+  "baseId": "122797001111789568",
+  "soulId": "122797001870934017",
+  "worldId": "122796672643248128",
+  "scene": "FirstDungeon",
+  "sceneId": "122797009500385280",
+  "challengeId": "122797009500385280",
+  "waves": [
+    {
+      "wave": 1,
+      "targetId": "122797010066616321",
+      "hp": [
+        13,
+        9,
+        5,
+        1,
+        0
+      ],
+      "sceneId": "122797009500385280",
+      "storyId": ""
+    },
+    {
+      "wave": 2,
+      "targetId": "122797020111974401",
+      "hp": [
+        13,
+        9,
+        5,
+        1,
+        0
+      ],
+      "sceneId": "122797009500385280",
+      "storyId": "reed_warden_falls"
+    }
+  ],
+  "completed": true,
+  "storyId": "reed_warden_falls",
+  "text": "雾沼守卫倒下，石门前的灯亮了。",
+  "choice": {
+    "action": "skip",
+    "ok": true,
+    "storyId": "",
+    "cursor": 0
+  }
+}
