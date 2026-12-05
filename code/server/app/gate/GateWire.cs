@@ -5,6 +5,19 @@ using Grpc.Core;
 
 namespace TGame.Server.Gate;
 
+internal static class GateOperation
+{
+    internal const string Register = "register";
+    internal const string Login = "login";
+    internal const string CreateRole = "createRole";
+    internal const string SelectRole = "selectRole";
+    internal const string EnterDungeon = "enterDungeon";
+    internal const string ExitDungeon = "exitDungeon";
+    internal const string Attach = "attach";
+    internal const string Snapshot = "snapshot";
+    internal const string Move = "move";
+}
+
 internal static class GateWire
 {
     private const int MaxMessageBytes = 16 * 1024;

@@ -5,6 +5,14 @@ const int ExternalTimeoutSeconds = 60;
 
 try
 {
+    if (args is ["--gate-websockets"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
+        await GateWebSocketChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS Gate WebSocket handoff, admission retry, scoped tickets, movement and cleanup.");
+        return 0;
+    }
+
     if (args is ["--yaml-configuration"])
     {
         YamlConfigurationChecks.Run();

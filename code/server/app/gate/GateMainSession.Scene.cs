@@ -1,0 +1,246 @@
+using System.Security.Cryptography;
+using Grpc.Core;
+
+namespace TGame.Server.Gate;
+
+internal sealed partial class GateMainSession
+{
+    internal sealed record Attach(string Ticket);
+    private sealed record Snapshot;
+    private sealed record Move(double Dx, double Dy, long Sequence, string Version);
+    private sealed record Change(string Version, string RequestId);
+    private sealed record Transition(Change Request, SceneKind Target);
+
+    private static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan MaxMoveInterval = TimeSpan.FromMilliseconds(250);
+    private readonly CancellationTokenSource closing = new();
+    private readonly SemaphoreSlim mutex = new(1, 1);
+    private GateSceneCall? scene;
+    private CancellationTokenSource? attached;
+    private Transition? pendingChange;
+    private Transition? lastChange;
+    private string? ticket;
+    private long issuedAt;
+    private long lastSequence;
+    private long lastMoveAt;
+
+    private async Task<object> ChangeAsync(GateWire.Request request, SceneKind target, CancellationToken stop)
+    {
+        var change = request.Read<Change>();
+        GateWire.Required(change.RequestId);
+        var transition = new Transition(change, target);
+        if (pendingChange == null && transition == lastChange)
+        {
+            return Receipt();
+        }
+
+        if (scene == null ||
+            change.Version != scene.Destination.Version ||
+            target == scene.Destination.Kind ||
+            (pendingChange != null && pendingChange != transition))
+        {
+            throw GateWire.WrongState();
+        }
+
+        pendingChange = transition;
+        RevokeSceneAccess();
+        GateDestination next;
+        try
+        {
+            next = await backend.ChangeSceneAsync(scene, target, change.RequestId, stop);
+        }
+        catch (RpcException error) when (error.StatusCode is StatusCode.InvalidArgument or StatusCode.PermissionDenied or StatusCode.FailedPrecondition)
+        {
+            // 明确拒绝且未提交时，主连接可重新取得原场景票据。
+            pendingChange = null;
+            throw;
+        }
+
+        if (next.Version == change.Version || next.Kind != target)
+        {
+            throw new InvalidOperationException("切场回执的版本或类型不一致。");
+        }
+
+        SetScene(next);
+        lastChange = transition;
+        pendingChange = null;
+        return Receipt();
+    }
+
+    private void SetScene(GateDestination destination)
+    {
+        if (string.IsNullOrEmpty(destination.Version) || destination.Version.Any(c => !char.IsAsciiDigit(c)))
+        {
+            throw new InvalidOperationException("场景版本必须是十进制字符串。");
+        }
+
+        scene = new GateSceneCall(login.SessionId, player!, destination);
+        lastMoveAt = clock.GetTimestamp();
+        lastSequence = 0;
+    }
+
+    private object Receipt()
+    {
+        if (ticket == null || clock.GetElapsedTime(issuedAt) >= TicketLifetime)
+        {
+            RemoveTicket();
+            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            if (!tickets.TryAdd(token, this))
+            {
+                throw new InvalidOperationException("场景票据冲突。");
+            }
+
+            ticket = token;
+            issuedAt = clock.GetTimestamp();
+        }
+
+        var destination = scene!.Destination;
+        return new { ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version, destination.Kind, destination.Name };
+    }
+
+    internal async Task<GateSnapshot> AttachAsync(string presented, CancellationTokenSource connection)
+    {
+        await mutex.WaitAsync(connection.Token);
+        try
+        {
+            if (closing.IsCancellationRequested ||
+                presented != ticket ||
+                clock.GetElapsedTime(issuedAt) >= TicketLifetime ||
+                scene == null)
+            {
+                throw new RpcException(new Status(StatusCode.Unauthenticated, "Invalid ticket"));
+            }
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, closing.Token);
+            var snapshot = await backend.SnapshotAsync(scene, stop.Token);
+            VerifySnapshot(snapshot);
+            if (attached != connection)
+            {
+                attached?.Cancel();
+                attached = connection;
+            }
+
+            return snapshot;
+        }
+        finally
+        {
+            mutex.Release();
+        }
+    }
+
+    internal async Task<object> SceneRequestAsync(GateWire.Request request, CancellationTokenSource connection)
+    {
+        await mutex.WaitAsync(connection.Token);
+        try
+        {
+            if (scene == null || attached != connection || closing.IsCancellationRequested)
+            {
+                throw GateWire.WrongState();
+            }
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(connection.Token, closing.Token);
+            GateSnapshot snapshot;
+            switch (request.Op)
+            {
+                case GateOperation.Snapshot:
+                    request.Read<Snapshot>();
+                    snapshot = await backend.SnapshotAsync(scene, stop.Token);
+                    break;
+                case GateOperation.Move:
+                    var move = request.Read<Move>();
+                    if (move.Version != scene.Destination.Version || move.Sequence <= lastSequence)
+                    {
+                        throw GateWire.WrongState();
+                    }
+
+                    const double unitTolerance = 0.000001;
+                    var squaredLength = move.Dx * move.Dx + move.Dy * move.Dy;
+                    if (!double.IsFinite(squaredLength) || Math.Abs(squaredLength - 1) > unitTolerance)
+                    {
+                        throw GateWire.Invalid();
+                    }
+
+                    var now = clock.GetTimestamp();
+                    var elapsed = clock.GetElapsedTime(lastMoveAt, now);
+                    if (elapsed > MaxMoveInterval)
+                    {
+                        elapsed = MaxMoveInterval;
+                    }
+
+                    // 即使 RPC 回执丢失也已消费本次序号与时间预算；重连不重置。
+                    lastSequence = move.Sequence;
+                    lastMoveAt = now;
+                    var command = new GateMove(move.Dx, move.Dy, move.Sequence, elapsed);
+                    snapshot = await backend.MoveAsync(scene, command, stop.Token);
+                    break;
+                default:
+                    throw GateWire.WrongState();
+            }
+
+            VerifySnapshot(snapshot);
+            return snapshot;
+        }
+        finally
+        {
+            mutex.Release();
+        }
+    }
+
+    private void VerifySnapshot(GateSnapshot snapshot)
+    {
+        if (snapshot.SceneId != scene!.Destination.SceneId ||
+            snapshot.Version != scene.Destination.Version ||
+            snapshot.Kind != scene.Destination.Kind ||
+            snapshot.SelfId != scene.Player.SoulId)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "Stale snapshot"));
+        }
+    }
+
+    internal async Task DetachAsync(CancellationTokenSource connection)
+    {
+        await mutex.WaitAsync();
+        try
+        {
+            if (attached == connection)
+            {
+                attached = null;
+            }
+        }
+        finally
+        {
+            mutex.Release();
+        }
+    }
+
+    internal async Task CloseAsync()
+    {
+        closing.Cancel();
+        await mutex.WaitAsync();
+        try
+        {
+            RevokeSceneAccess();
+        }
+        finally
+        {
+            mutex.Release();
+            closing.Dispose();
+        }
+    }
+
+    private void RevokeSceneAccess()
+    {
+        RemoveTicket();
+        attached?.Cancel();
+        attached = null;
+    }
+
+    private void RemoveTicket()
+    {
+        if (ticket != null)
+        {
+            tickets.TryRemove(ticket, out _);
+            ticket = null;
+        }
+    }
+}
