@@ -43,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--scene-instances"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await SceneInstanceChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS scene instance identity, kind and local lifecycle.");
+        return 0;
+    }
+
     if (args is ["--base-entity-flow"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
