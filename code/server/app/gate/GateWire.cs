@@ -1,0 +1,94 @@
+using System.Net.WebSockets;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Grpc.Core;
+
+namespace TGame.Server.Gate;
+
+internal static class GateWire
+{
+    private const int MaxMessageBytes = 16 * 1024;
+    internal static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        RespectRequiredConstructorParameters = true,
+        RespectNullableAnnotations = true,
+        AllowDuplicateProperties = false,
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    internal sealed record Request(JsonElement Id, string Op, JsonElement Data)
+    {
+        internal T Read<T>() where T : class => Data.Deserialize<T>(Json) ?? throw Invalid();
+    }
+
+    internal static RpcException Invalid() => new(new Status(StatusCode.InvalidArgument, "Invalid request"));
+    internal static RpcException WrongState() => new(new Status(StatusCode.FailedPrecondition, "Invalid session state"));
+
+    internal static string Required(string value)
+    {
+        return !string.IsNullOrWhiteSpace(value) ? value : throw Invalid();
+    }
+
+    internal static async Task RunAsync(WebSocket socket, Func<Request, CancellationToken, Task<object>> handle,
+        CancellationToken stop)
+    {
+        var buffer = new byte[MaxMessageBytes + 1];
+        while (socket.State == WebSocketState.Open)
+        {
+            var length = 0;
+            ValueWebSocketReceiveResult frame;
+            do
+            {
+                frame = await socket.ReceiveAsync(buffer.AsMemory(length), stop);
+                if (frame.MessageType == WebSocketMessageType.Close)
+                {
+                    await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, stop);
+                    return;
+                }
+
+                length += frame.Count;
+                if (frame.MessageType != WebSocketMessageType.Text || length > MaxMessageBytes)
+                {
+                    var status = length > MaxMessageBytes ? WebSocketCloseStatus.MessageTooBig : WebSocketCloseStatus.InvalidMessageType;
+                    await socket.CloseOutputAsync(status, null, stop);
+                    return;
+                }
+            }
+            while (!frame.EndOfMessage);
+
+            object reply;
+            JsonElement? id = null;
+            try
+            {
+                var request = JsonSerializer.Deserialize<Request>(buffer.AsSpan(0, length), Json) ?? throw Invalid();
+                if (request.Id.ValueKind != JsonValueKind.String &&
+                    !(request.Id.ValueKind == JsonValueKind.Number && request.Id.TryGetInt64(out _)))
+                {
+                    throw Invalid();
+                }
+
+                id = request.Id;
+                if (request.Data.ValueKind != JsonValueKind.Object)
+                {
+                    throw Invalid();
+                }
+
+                var data = await handle(request, stop);
+                reply = new { id, ok = true, data };
+            }
+            catch (JsonException)
+            {
+                reply = new { id, ok = false, error = nameof(StatusCode.InvalidArgument) };
+            }
+            catch (RpcException error)
+            {
+                reply = new { id, ok = false, error = error.StatusCode.ToString() };
+            }
+
+            var response = JsonSerializer.SerializeToUtf8Bytes(reply, Json);
+            await socket.SendAsync(response.AsMemory(), WebSocketMessageType.Text, true, stop);
+        }
+    }
+}
