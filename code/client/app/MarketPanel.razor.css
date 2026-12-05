@@ -1,4 +1,5 @@
-.market { padding: 1rem; border: 1px solid #819081; border-radius: .6rem; }
+.market { min-width: 0; padding: 1rem; color: #f2e6c8; background: #263c35; border: 1px solid #819081; border-radius: .6rem; }
+.market h2 { margin: 0; font-size: 1.1rem; }
 .market header,.market nav,.market-tools,.market fieldset { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; }
 .market header { justify-content:space-between; }
 .market fieldset { margin:1rem 0; padding:.8rem; }

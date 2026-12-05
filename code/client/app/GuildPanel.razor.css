@@ -1,0 +1,12 @@
+.guild {
+    margin-block: 1rem;
+    padding: 1rem;
+    color: #223c34;
+    background: #f3ecd8;
+    overflow-wrap: anywhere;
+}
+.guild h2 { margin: 0 0 .75rem; }
+.guild fieldset { max-width: 36rem; gap: .65rem; }
+.guild button { justify-self: start; }
+.guild ul { margin-block: .25rem; padding-inline-start: 1.4rem; }
+.guild li { margin-block: .3rem; }
