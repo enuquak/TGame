@@ -67,6 +67,8 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop);
         return new SceneAdmission
         {
+            DirectorySceneId = point.Scene.Id,
+            DirectoryEntryId = point.Id,
             BaseId = soul.BaseId,
             SoulId = soul.Id,
             SceneId = visit.SceneId,
@@ -264,7 +266,9 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
             return Result(entry, soul);
         }
 
-        await entities.DestroyAsync(soul.Id, stop);
+        stop.ThrowIfCancellationRequested();
+        entry.RetainChallenge(entry.ChallengeClock);
+        await entities.DestroyAsync(soul.Id);
         return new SceneAdmission();
     }
 

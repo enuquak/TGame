@@ -5,7 +5,7 @@ namespace TGame.Server.Logic;
 
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
     ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities,
-    TimeProvider? clock = null)
+    GameLog log, TimeProvider? clock = null)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
@@ -43,13 +43,16 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
             try
             {
                 var point = (SceneSinglePoint)scene.Entry!;
-                await point.InitializeResidentsAsync(definition, entities, stop);
-                configuration.Encounters.TryGetValue(definition.Name, out var waves);
-                if (waves is not null)
+                if (definition.Access == DungeonAccess.Private)
                 {
-                    await point.InitializeEncounterAsync(definition, waves, entities, stop);
+                    var pool = new PrivateChallenges(definition, OpenAsync, points, InitializeAsync, entities, clock ?? TimeProvider.System, log, stop);
+                    point.Challenges = pool;
+                    await using var listing = await directory.PublishAsync(definition, new SceneLocation(scene.Id, point.Id), stop);
+                    await pool.RunAsync();
+                    return;
                 }
 
+                await InitializeAsync(point, definition, stop);
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
                 await point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, stop);
@@ -68,6 +71,15 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
             // 单个实例启动失败时，收回同一宿主已发布和仍在登记的实例。
             group.Cancel();
             throw;
+        }
+    }
+
+    private async Task InitializeAsync(SceneSinglePoint point, SceneDefinition definition, CancellationToken stop)
+    {
+        await point.InitializeResidentsAsync(definition, entities, stop);
+        if (configuration.Encounters.TryGetValue(definition.Name, out var waves))
+        {
+            await point.InitializeEncounterAsync(definition, waves, entities, stop);
         }
     }
 

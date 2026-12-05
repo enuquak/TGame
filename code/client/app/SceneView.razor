@@ -120,6 +120,10 @@
     <footer class="scene-bar">
         <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
         <div class="scene-actions">
+            @if (!string.IsNullOrEmpty(snapshot?.ChallengeId))
+            {
+                <button disabled="@(!CanTravel)" @onclick="() => RestartChallengeAsync(renderedEntry)">重新挑战</button>
+            }
             <button @key="renderedEntry" class="travel" disabled="@(!CanTravel)" @onclick="() => TravelAsync(renderedEntry)">@TravelLabel</button>
             <button @onclick="OnLeave">返回登录</button>
         </div>

@@ -329,7 +329,7 @@ internal static class DistributedGateChecks
 
         using var restored = await ConnectAsync("/play/main");
         await CallAsync(restored, "login", login);
-        await CallAsync(restored, "selectRole", select);
+        var reselected = await CallAsync(restored, "selectRole", select);
         var saved = await CallAsync(restored, "inventory", new { });
         var stack = saved.GetProperty("inventory").GetProperty("items").EnumerateArray().Single(item => item.GetProperty("itemId").GetString() == "grass");
         if (stack.GetProperty("itemId").GetString() != "grass" || stack.GetProperty("quantity").GetInt64() != 1)
@@ -339,6 +339,31 @@ internal static class DistributedGateChecks
 
         var restoredQuests = await CallAsync(restored, "quests", new { });
         DistributedInteractionChecks.AssertGuide(restoredQuests, true);
+        if (TestNodes.LoadConfiguration().DefaultDungeon!.Access == DungeonAccess.Private)
+        {
+            async Task<JsonElement> Travel(string op, JsonElement from) => await CallAsync(restored, op, new
+            {
+                version = from.GetProperty("version").GetString(), requestId = Guid.NewGuid().ToString("N")
+            });
+
+            var recovered = await Travel("enterDungeon", reselected);
+            if (recovered.GetProperty("sceneId").GetString() != entered.GetProperty("sceneId").GetString())
+            {
+                throw new Exception("断线后重选同一角色未恢复原挑战。");
+            }
+            var world = await Travel("exitDungeon", recovered);
+            var fresh = await Travel("enterDungeon", world);
+            using var game = await ConnectAsync("/play/scene");
+            var freshFrame = await CallAsync(game, "attach", new { ticket = fresh.GetProperty("ticket").GetString() });
+            var challenge = freshFrame.GetProperty("encounter");
+            if (fresh.GetProperty("sceneId").GetString() == recovered.GetProperty("sceneId").GetString() ||
+                challenge.GetProperty("challengeId").GetString() != fresh.GetProperty("sceneId").GetString() ||
+                challenge.GetProperty("wave").GetInt32() != 1 ||
+                challenge.GetProperty("completed").GetBoolean())
+            {
+                throw new Exception("重新挑战未获新实例、有效票据与首波。");
+            }
+        }
         await restored.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
     }
 }

@@ -79,13 +79,24 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     internal Task<SceneVisitResult> TransferAsync(SceneSinglePoint destination, string version, string requestId,
         CancellationToken stop)
     {
-        var target = destination.Scene;
-        return Visit.TransitionAsync(version, requestId, destination.Id, _ =>
+        SceneSinglePoint? admitted = null;
+        return Visit.TransitionAsync(version, requestId, destination.Id, async token =>
         {
             var source = Scene;
-            if (source?.Entry is null || source.Kind == target.Kind || source.FindMember(Id) != this)
+            if (source?.Entry is null || source.Kind == destination.Scene.Kind || source.FindMember(Id) != this)
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "Invalid source scene membership."));
+            }
+
+            if (destination.Properties.HasChallengeId)
+            {
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "Private challenges require directory admission."));
+            }
+            admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(BaseId, token) : destination;
+            var target = admitted.Scene;
+            if (admitted != destination && admitted.Properties.ChallengeOwner != BaseId)
+            {
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "Challenge owner mismatch."));
             }
 
             if (target.Kind == SceneKind.World && target.Id != returnWorldId)
@@ -93,16 +104,31 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "The original World instance is required."));
             }
 
-            if (target.Entry != destination)
+            if (target.Entry != admitted || destination.Scene.Entry != destination)
             {
                 throw new RpcException(new Status(StatusCode.Unavailable, "The destination entry is closed."));
             }
 
-            return Task.FromResult((target.Id, destination.Id));
+            return (target.Id, admitted.Id);
         }, () =>
         {
             var previous = Scene!;
+            var target = admitted!.Scene;
+            if (target.Entry != admitted || admitted.ChallengeExpired(admitted.ChallengeClock))
+            {
+                throw new RpcException(new Status(StatusCode.Unavailable, "Challenge closed before transfer."));
+            }
+
             MoveTo(target);
+            if (admitted.Properties.HasChallengeId)
+            {
+                admitted.Properties.ReconnectUntilUnixMs = 0;
+            }
+            if (previous.Entry is SceneSinglePoint prior && prior.Properties.HasChallengeId)
+            {
+                // 主动退出后立即失去准入资格，等待宿主释放实体。
+                prior.Properties.ChallengeOwner = string.Empty;
+            }
             returnWorldId = target.Kind == SceneKind.Dungeon ? previous.Id : null;
         }, stop);
     }

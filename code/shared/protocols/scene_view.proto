@@ -45,6 +45,7 @@ message VisibilityEdge {
 message EncounterProgress {
   int32 wave = 1;
   int32 total_waves = 2;
+  string challenge_id = 4;
   bool completed = 3;
 }
 

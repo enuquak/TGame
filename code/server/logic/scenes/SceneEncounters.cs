@@ -13,6 +13,7 @@ public sealed partial class SceneSinglePoint
     {
         Wave = Properties.ActiveWave,
         TotalWaves = waves.Count,
+        ChallengeId = Properties.ChallengeId,
         Completed = Properties.EncounterCompleted
     };
 

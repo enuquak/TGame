@@ -11,6 +11,7 @@ scenes:
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
   FirstDungeon:
+    access: Private
     blockedCells: [{ x: 2, y: 2 }]
     kind: Dungeon
     host: SceneSvr1
@@ -21,6 +22,7 @@ scenes:
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
 
 sceneSpace:
+  challengeRetentionSeconds: 120
   visibleRadius: 12
   interactionRadius: 2
   historyCapacity: 128

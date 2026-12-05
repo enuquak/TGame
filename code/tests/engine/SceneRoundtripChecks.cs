@@ -60,7 +60,7 @@ internal static class SceneRoundtripChecks
         }
         var instances = new SceneInstances(sceneLogic, ids);
         var points = new SceneSinglePoints(sceneLogic, instances, sceneHost.Entities);
-        var scenes = new ConfiguredScenes(sceneLogic, points, directory, config, sceneProcess, schema, scene, sceneHost.Entities);
+        var scenes = new ConfiguredScenes(sceneLogic, points, directory, config, sceneProcess, schema, scene, sceneHost.Entities, services.Log);
         using var running = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var lifetime = scenes.RunAsync(running.Token);
         try
@@ -85,12 +85,16 @@ internal static class SceneRoundtripChecks
                 throw new Exception("已登记的场景或两个玩家的身份不独立。");
             }
 
-            CheckAdmission(a1, pair, world);
+            CheckAdmission(a1, pair, world, config.MainScene!);
             var enter = EnterRequest(a1);
             var b = await FromGateAsync(enter);
             var otherB = await FromGateAsync(EnterRequest(otherA));
-            CheckAdmission(b, pair, dungeon);
-            CheckAdmission(otherB, new PlayerPair { BaseId = second.Id, SoulId = otherA.SoulId }, dungeon);
+            if (config.DefaultDungeon!.Access == DungeonAccess.Private && b.SceneId == otherB.SceneId)
+            {
+                throw new Exception("同一目录必须返回两个独立挑战。");
+            }
+            CheckAdmission(b, pair, dungeon, config.DefaultDungeon);
+            CheckAdmission(otherB, new PlayerPair { BaseId = second.Id, SoulId = otherA.SoulId }, dungeon, config.DefaultDungeon);
             var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var delayed = new TaskCompletionSource<(int, int)>(TaskCreationOptions.RunContinuationsAsynchronously);
             // 副本已接纳位置回报，但数据在退回主场景之后才到齐。
@@ -106,7 +110,7 @@ internal static class SceneRoundtripChecks
                 BaseId = first.Id, ExitDungeon = new ExitDungeon { Version = b.Version, RequestId = ids.GenId() }
             };
             var a2 = await FromGateAsync(exit);
-            CheckAdmission(a2, pair, world);
+            CheckAdmission(a2, pair, world, config.MainScene!);
             var exitReplay = await FromGateAsync(exit);
             var enterReplay = await FromGateAsync(enter);
             if (a2.Version == a1.Version ||
@@ -124,7 +128,7 @@ internal static class SceneRoundtripChecks
                 var firstSoul = Soul(a2);
                 var secondSoul = Soul(otherB);
                 var main = instances.Find(world.SceneId)!;
-                var instance = instances.Find(dungeon.SceneId)!;
+                var instance = instances.Find(otherB.SceneId)!;
                 if (main.FindMember(pair.SoulId) != firstSoul ||
                     instance.FindMember(pair.SoulId) is not null ||
                     instance.FindMember(otherB.SoulId) != secondSoul ||
@@ -198,12 +202,11 @@ internal static class SceneRoundtripChecks
         }
     }
 
-    private static void CheckAdmission(SceneAdmission visit, PlayerPair pair, SceneLocation expected)
+    private static void CheckAdmission(SceneAdmission visit, PlayerPair pair, SceneLocation expected, SceneDefinition definition)
     {
         if (visit.BaseId != pair.BaseId ||
             visit.SoulId != pair.SoulId ||
-            visit.SceneId != expected.SceneId ||
-            visit.EntryId != expected.EntryId ||
+            !SceneAdmissionLocation.Matches(visit, expected, definition) ||
             !IdText.IsValid(visit.Version))
         {
             throw new Exception($"入场回执未保留玩家身份或未到达预期场景 {expected.SceneId}。");

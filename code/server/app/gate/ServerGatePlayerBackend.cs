@@ -174,8 +174,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         if (location == null ||
             admission.BaseId != player.BaseId ||
             admission.SoulId != player.SoulId ||
-            admission.SceneId != location.SceneId ||
-            admission.EntryId != location.EntryId ||
+            !SceneAdmissionLocation.Matches(admission, location, definition) ||
             Connected(ProcessType.SceneSvr, definition.Host) != host)
         {
             throw Unavailable("Admission no longer matches the published scene.");
@@ -233,7 +232,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             view.SelfId, actors)
         {
             LastSequence = view.LastSequence,
-            Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed) : null,
+            Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed, info.ChallengeId) : null,
             Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()
         };
     }

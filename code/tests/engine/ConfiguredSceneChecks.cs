@@ -29,7 +29,7 @@ internal static class ConfiguredSceneChecks
         var points = new SceneSinglePoints(logic, scenes, entities);
         var schema = BusinessPropertySchema.Create();
         var directory = new MemoryDirectory();
-        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers, entities);
+        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers, entities, services.Log);
         var opened = new List<SceneLocation>();
         var residentIds = new HashSet<string>();
         directory.CheckLive = (definition, location) =>
@@ -192,7 +192,7 @@ internal static class ConfiguredSceneChecks
                     throw new IOException("模拟目录发布失败。");
                 }
             };
-            var partial = new ConfiguredScenes(logic, points, failing, configuration, host, schema, routers, entities);
+            var partial = new ConfiguredScenes(logic, points, failing, configuration, host, schema, routers, entities, services.Log);
             try
             {
                 await partial.RunAsync(stop).WaitAsync(stop);
@@ -226,7 +226,7 @@ internal static class ConfiguredSceneChecks
         }
     }
 
-    private static ServerConfiguration CreateConfiguration(ServerProcess host)
+    internal static ServerConfiguration CreateConfiguration(ServerProcess host)
     {
         const string main = "CheckWorld";
         var document = ConfigurationFixture.CreateDocument();

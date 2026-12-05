@@ -1,0 +1,105 @@
+using Grpc.Core;
+using TGame;
+using TGame.Server.Engine;
+using TGame.Server.Logic;
+
+internal static class PrivateChallengeChecks
+{
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UnixEpoch.AddDays(1);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    {
+        var config = TestNodes.LoadConfiguration();
+        var ids = services.Ids;
+        var clock = new Clock();
+        await ids.InitializeAsync(stop);
+        await using var logic = new LogicThread(config);
+        logic.Start();
+        await logic.InvokeAsync(async () =>
+        {
+            var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
+            var entities = new EntityManager(logic, ids, new MemoryEntityRouters(new RouterMember(router, true)));
+            var scenes = new SceneInstances(logic, ids, config.SceneSpace);
+            var schema = BusinessPropertySchema.Create();
+            var points = new SceneSinglePoints(logic, scenes, entities);
+            var definition = config.DefaultDungeon!;
+            Task<SceneInstance> Open(SceneKind kind, CancellationToken token) =>
+                points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema), token);
+            using var closing = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var pool = new PrivateChallenges(definition, Open, points, async (point, dungeon, token) =>
+            {
+                await point.InitializeResidentsAsync(dungeon, entities, token);
+                await point.InitializeEncounterAsync(dungeon, config.Encounters[dungeon.Name], entities, token);
+            }, entities, clock, services.Log, closing.Token);
+
+            var running = pool.RunAsync();
+            var world = await Open(SceneKind.World, stop);
+            var entrance = await Open(SceneKind.Dungeon, stop);
+            var lobby = (SceneSinglePoint)entrance.Entry!;
+            lobby.Challenges = pool;
+            try
+            {
+                var a = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
+                var b = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
+                a.EnterScene(world);
+                b.EnterScene(world);
+                await a.TransferAsync(lobby, a.Visit.Version, "start-a", stop);
+                var first = (SceneSinglePoint)a.Scene!.Entry!;
+                try
+                {
+                    await b.TransferAsync(first, b.Visit.Version, "bypass", stop);
+                    throw new Exception("Another player's challenge accepted direct admission.");
+                }
+                catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
+                {
+                }
+                await b.TransferAsync(lobby, b.Visit.Version, "start-b", stop);
+                var second = (SceneSinglePoint)b.Scene!.Entry!;
+                if (first == second || first.Properties.ChallengeOwner != a.BaseId || second.Properties.ChallengeOwner != b.BaseId)
+                {
+                    throw new Exception("Roles shared a private instance.");
+                }
+
+                first.RetainChallenge(clock);
+                await entities.DestroyAsync(a.Id, stop);
+                var state = new SceneSinglePoint(first.Id, first.Scene, logic, schema);
+                state.Properties.RestoreFull(first.Properties.CaptureFull());
+                if (state.Properties.ChallengeId != first.Scene.Id ||
+                    state.Properties.ChallengeOwner != a.BaseId ||
+                    state.Properties.ActiveWave != 1 ||
+                    state.Properties.ReconnectUntilUnixMs != clock.Now.AddSeconds(config.SceneSpace.ChallengeRetentionSeconds).ToUnixTimeMilliseconds())
+                {
+                    throw new Exception("Incomplete challenge snapshot.");
+                }
+                var originalMembers = first.Scene.SnapshotMembers().Select(member => member.Id).ToArray();
+                clock.Now = clock.Now.AddSeconds(config.SceneSpace.ChallengeRetentionSeconds);
+                while (scenes.Find(first.Scene.Id) != null)
+                {
+                    await Task.Delay(10, stop);
+                }
+                if (entities.Find(first.Id) != null || originalMembers.Any(id => entities.Find(id) != null) ||
+                    second.Scene.Entry != second || b.Scene != second.Scene)
+                {
+                    throw new Exception("Expiry reclaimed incorrect entities.");
+                }
+            }
+            finally
+            {
+                closing.Cancel();
+                try
+                {
+                    await running;
+                }
+                catch (OperationCanceledException) when (closing.IsCancellationRequested)
+                {
+                }
+                await points.CloseAsync(entrance);
+                await points.CloseAsync(world);
+            }
+        }, stop);
+    }
+}

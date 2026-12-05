@@ -28,7 +28,7 @@ internal static class LocalSceneTransferChecks
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
         PlayerPairProtocol.Bind(methods);
         new SceneAdmissionService(logic, entities, new PlayerSouls(logic, entities, calls, ids)).Bind(methods);
-        var config = TestNodes.LoadConfiguration();
+        var config = ConfiguredSceneChecks.CreateConfiguration(new ServerProcess(ProcessType.SceneSvr, 1));
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         new PlayerSceneEntry(config, directory, calls).Bind(methods);
         await using var mainLease = await directory.PublishAsync(config.MainScene!, new(world.Id, world.Entry!.Id), stop);

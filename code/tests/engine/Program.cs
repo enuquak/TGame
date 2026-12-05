@@ -64,6 +64,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--private-challenges"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await PrivateChallengeChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS private admission, snapshot retention, expiry and empty scene cleanup.");
+        return 0;
+    }
+
     if (args is ["--story-progress"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

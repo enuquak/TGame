@@ -4,6 +4,7 @@ namespace TGame;
 
 public sealed class SceneSpaceOptions
 {
+    public int ChallengeRetentionSeconds { get; init; } = 120;
     public int VisibleRadius { get; init; } = 12;
 
     public int InteractionRadius { get; init; } = 2;
@@ -24,6 +25,11 @@ public sealed class SceneSpaceOptions
 
     internal void Validate()
     {
+        if (ChallengeRetentionSeconds < 1)
+        {
+            throw new InvalidDataException("challengeRetentionSeconds must be positive.");
+        }
+
         if (MonsterMaxHp <= 0 || AttackDamage <= 0)
         {
             throw new InvalidDataException("Monster HP and attack damage must be positive.");

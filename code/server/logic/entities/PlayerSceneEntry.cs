@@ -86,8 +86,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         var admission = await calls.CallAsync<SceneAdmission>(location.EntryId, createRequest(location), stop);
         if (admission.BaseId != player.BaseId ||
             admission.SoulId != player.SoulId ||
-            admission.SceneId != location.SceneId ||
-            admission.EntryId != location.EntryId ||
+            !SceneAdmissionLocation.Matches(admission, location, scene) ||
             admission.Version == previousVersion ||
             !IdText.IsValid(admission.Version))
         {

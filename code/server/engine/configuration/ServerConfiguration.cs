@@ -216,7 +216,11 @@ public sealed partial class ServerConfiguration
                 }
             }
 
-            var definition = new SceneDefinition(name, kind, scene.Host) { BlockedCells = blocked };
+            if (!Enum.IsDefined(scene.Access) || (kind != SceneKind.Dungeon && scene.Access != DungeonAccess.Shared))
+            {
+                throw new InvalidDataException($"Invalid access mode for '{name}'.");
+            }
+            var definition = new SceneDefinition(name, kind, scene.Host) { BlockedCells = blocked, Access = scene.Access };
             if (spawns.Length > 0)
             {
                 definition = definition with { Spawns = Array.AsReadOnly(spawns) };
@@ -519,6 +523,7 @@ public sealed partial class ServerConfiguration
     // 只用于一次性严格绑定 YAML，加载完成后仅保留经过校验的配置值与原始映射。
     private sealed class SceneDocument
     {
+        public DungeonAccess Access { get; init; }
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";
         public GridCell[] BlockedCells { get; init; } = Array.Empty<GridCell>();
