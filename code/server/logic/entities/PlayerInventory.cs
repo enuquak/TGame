@@ -1,10 +1,64 @@
 using Grpc.Core;
 using TGame.Business;
+using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
 public sealed partial class Player
 {
+    internal async Task<SettlementReceipt> SettleAsync(ApplyResourceSettlement request, ServerConfiguration config,
+        CancellationToken stop)
+    {
+        RequireOwner(request.BaseId);
+        stop.ThrowIfCancellationRequested();
+        if (string.IsNullOrWhiteSpace(request.SettlementId) || request.Quantity <= 0)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid settlement ID or quantity."));
+        }
+
+        if (properties.Settlements.TryGetValue(request.SettlementId, out var saved))
+        {
+            if (saved.ItemId != request.ItemId || saved.Quantity != request.Quantity)
+            {
+                throw new RpcException(new Status(StatusCode.AlreadyExists, "Conflicting resource settlement."));
+            }
+        }
+        else
+        {
+            if (!config.Items.ContainsKey(request.ItemId))
+            {
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Unknown resource item."));
+            }
+
+            properties.Inventory.TryGetValue(request.ItemId, out var balance);
+            if (balance > long.MaxValue - request.Quantity)
+            {
+                throw new RpcException(new Status(StatusCode.OutOfRange, "Inventory balance overflow."));
+            }
+
+            saved = new SavedSettlementState(logic, schema)
+            {
+                ItemId = request.ItemId,
+                Quantity = request.Quantity,
+                BalanceAfter = balance + request.Quantity
+            };
+            // 两次修改间不让出逻辑线程，同一实体写入同时包含库存与收据。
+            properties.Settlements.Add(request.SettlementId, saved);
+            properties.Inventory[request.ItemId] = saved.BalanceAfter;
+        }
+
+        // 重投也等待保存。上次可能已经修改内存，但数据库确认仍未知。
+        await Archive.SaveAsync(stop);
+        return new SettlementReceipt
+        {
+            SettlementId = request.SettlementId,
+            BaseId = Id,
+            ItemId = saved.ItemId,
+            Quantity = saved.Quantity,
+            BalanceAfter = saved.BalanceAfter
+        };
+    }
+
     private void RequireOwner(string baseId)
     {
         if (baseId != Id)

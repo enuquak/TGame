@@ -8,6 +8,13 @@ message PlayerAttributes {
   option (property_root) = true;
   optional string soul_id = 1 [(persistent) = true];
   map<string, int64> inventory = 2 [(persistent) = true, (visibility) = OWNER];
+  map<string, SavedSettlement> settlements = 3 [(persistent) = true];
+}
+
+message SavedSettlement {
+  optional string item_id = 1;
+  optional int64 quantity = 2;
+  optional int64 balance_after = 3;
 }
 
 message SceneAttributes {

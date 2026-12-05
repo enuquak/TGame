@@ -8,12 +8,16 @@ public sealed partial class Player : EntityBase, IPersistentEntity, IPlayerPair
     public const string ArchiveType = "tgame.player";
 
     private readonly IdGenerator ids;
+    private readonly LogicThread logic;
+    private readonly PropertySchema schema;
     private readonly PlayerAttributesState properties;
 
     public Player(string id, LogicThread logic, PropertySchema schema, EntityPersistence persistence, IdGenerator ids)
         : base(id)
     {
         this.ids = ids;
+        this.logic = logic;
+        this.schema = schema;
         properties = new PlayerAttributesState(logic, schema);
         Archive = persistence.Open(id, ArchiveType, properties);
     }

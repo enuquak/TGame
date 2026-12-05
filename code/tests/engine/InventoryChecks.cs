@@ -7,6 +7,18 @@ using TGame.Server.Logic;
 
 internal static class InventoryChecks
 {
+    private static async Task RejectAsync(Task call, StatusCode expected)
+    {
+        try
+        {
+            await call;
+            throw new Exception($"预期 RPC 拒绝 {expected}。");
+        }
+        catch (RpcException error) when (error.StatusCode == expected)
+        {
+        }
+    }
+
     internal static async Task RunAsync(TestServices services, CancellationToken stop)
     {
         var config = TestNodes.LoadConfiguration();
@@ -15,7 +27,23 @@ internal static class InventoryChecks
         var router = new PeerIdentity(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), 1);
         var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        var written = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var loseAck = false;
+        var collection = new EntityStorageOptions().CollectionName;
+        using var store = new MongoEntityArchiveStore(collection, async (command, token) =>
+        {
+            var result = await mongo.ExecuteAsync(command, token);
+            if (loseAck && command.GetValue("findAndModify", "").AsString == collection)
+            {
+                loseAck = false;
+                written.SetResult();
+                await release.Task.WaitAsync(token);
+                throw new RpcException(new Status(StatusCode.Unavailable, "模拟写入后的确认丢失"));
+            }
+
+            return result;
+        });
         var persistence = new EntityPersistence(logic, services.Ids, store);
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
         var methods = new EntityMethods();
@@ -62,6 +90,55 @@ internal static class InventoryChecks
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
         {
+        }
+
+        var grant = new ApplyResourceSettlement
+        {
+            SettlementId = services.Ids.GenId(), BaseId = archivedId, ItemId = stack.ItemId, Quantity = 3
+        };
+        Task<SettlementReceipt> Deliver(ApplyResourceSettlement value) =>
+            calls.CallAsync<SettlementReceipt>(archivedId, value, stop);
+
+        loseAck = true;
+        var first = Deliver(grant);
+        await written.Task.WaitAsync(stop);
+        var retry = Deliver(grant);
+        try
+        {
+            await logic.InvokeAsync(() => Task.CompletedTask, stop);
+            if (first.IsCompleted || retry.IsCompleted)
+            {
+                throw new Exception("写入待确认时已返回结算成功。");
+            }
+        }
+        finally
+        {
+            release.TrySetResult();
+        }
+
+        await RejectAsync(first, StatusCode.Unavailable);
+        var receipt = await retry;
+        if (receipt.BalanceAfter != 10 || receipt.SettlementId != grant.SettlementId || receipt.Quantity != grant.Quantity)
+        {
+            throw new Exception("重投返回了错误的结算记录。");
+        }
+
+        var invalid = grant.Clone();
+        invalid.Quantity++;
+        await RejectAsync(Deliver(invalid), StatusCode.AlreadyExists);
+        invalid.BaseId = player.Id;
+        await RejectAsync(Deliver(invalid), StatusCode.PermissionDenied);
+        invalid.BaseId = archivedId;
+        invalid.SettlementId = services.Ids.GenId();
+        invalid.ItemId = "unknown";
+        await RejectAsync(Deliver(invalid), StatusCode.InvalidArgument);
+        await entities.DestroyAsync(archivedId, stop);
+        await players.LoadAsync(archivedId, stop);
+        var replay = await Deliver(grant);
+        var restored = await calls.CallAsync<InventorySnapshot>(archivedId, query, stop);
+        if (!receipt.Equals(replay) || restored.Items.Single().Quantity != 10)
+        {
+            throw new Exception("角色恢复后没有同时恢复原始收据和库存。");
         }
     }
 }

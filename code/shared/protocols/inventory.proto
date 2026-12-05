@@ -2,6 +2,21 @@ syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
 
+// 仅在服务端 Scene 确认资源产出后通过 Entity RPC 投递。
+message ApplyResourceSettlement {
+  string settlement_id = 1;
+  string base_id = 2;
+  string item_id = 3;
+  int64 quantity = 4;
+}
+message SettlementReceipt {
+  string settlement_id = 1;
+  string base_id = 2;
+  string item_id = 3;
+  int64 quantity = 4;
+  int64 balance_after = 5;
+}
+
 message GetInventory {
   // 服务端入口从已绑定角色取得该值。
   string owner_base_id = 1;
