@@ -160,16 +160,54 @@ internal sealed partial class GuildStore(IMongoCollection<BsonDocument> guilds)
 
     private static void Apply(BsonDocument row, string actor, GuildCommand cmd)
     {
-        if (cmd.Operation != GuildOperation.Join)
+        var members = row["members"].AsBsonArray;
+        if (cmd.Operation == GuildOperation.Join)
+        {
+            if (members.Contains(actor))
+            {
+                throw Error(StatusCode.AlreadyExists, "Already a member.");
+            }
+            members.Add(actor);
+            return;
+        }
+        if (!members.Contains(actor))
+        {
+            throw Error(StatusCode.PermissionDenied, "Current guild membership required.");
+        }
+        bool leader = row["leader"] == actor;
+        if (cmd.Operation == GuildOperation.Leave)
+        {
+            if (leader && members.Count > 1)
+            {
+                throw Error(StatusCode.FailedPrecondition, "Transfer leadership before leaving.");
+            }
+            members.Remove(actor);
+            if (members.Count == 0)
+            {
+                row["active"] = false;
+                row["leader"] = "";
+            }
+            return;
+        }
+        if (cmd.Operation is not (GuildOperation.Remove or GuildOperation.Transfer))
         {
             throw Error(StatusCode.InvalidArgument, "Unknown guild operation.");
         }
-        var members = row["members"].AsBsonArray;
-        if (members.Contains(actor))
+        if (!leader)
         {
-            throw Error(StatusCode.AlreadyExists, "Already a member.");
+            throw Error(StatusCode.PermissionDenied, "Current leader required.");
         }
-        members.Add(actor);
+        RequireRole(cmd.Target);
+        if (actor == cmd.Target || !members.Contains(cmd.Target))
+        {
+            throw Error(StatusCode.FailedPrecondition, "Choose another current member.");
+        }
+        if (cmd.Operation == GuildOperation.Transfer)
+        {
+            row["leader"] = cmd.Target;
+            return;
+        }
+        members.Remove(cmd.Target);
     }
 
     private static GuildResult View(BsonDocument? row, string actor)

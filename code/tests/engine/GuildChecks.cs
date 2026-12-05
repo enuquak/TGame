@@ -43,6 +43,21 @@ internal static class GuildChecks
             var observer = await store.ExecuteAsync("104", Command(GuildOperation.Find, name: "River"), stop.Token);
             Check(observer.GuildId == river && observer.Members.Count == 0 && observer.Leader.Length == 0);
             Console.WriteLine("PASS Mongo guild unique name, racing admissions, durable retry and private roster.");
+            var leader = wins[0] ? "101" : "103";
+            var id = winningJoin.GuildId;
+            await Reject(StatusCode.FailedPrecondition, () => store.ExecuteAsync(leader, Command(GuildOperation.Leave, id), stop.Token));
+            await Reject(StatusCode.PermissionDenied, () => store.ExecuteAsync("104", Command(GuildOperation.Remove, id, target: "102"), stop.Token));
+            await store.ExecuteAsync(leader, Command(GuildOperation.Transfer, id, target: "102"), stop.Token);
+            await Reject(StatusCode.PermissionDenied, () => store.ExecuteAsync(leader, Command(GuildOperation.Remove, id, target: "102"), stop.Token));
+            var kick = Command(GuildOperation.Remove, id, target: leader);
+            await store.ExecuteAsync("102", kick, stop.Token);
+            await second.ExecuteAsync("102", kick, stop.Token);
+            Check(await second.FindGuildIdAsync(leader, stop.Token) == null);
+            await second.ExecuteAsync("102", Command(GuildOperation.Leave, id), stop.Token);
+            Check(await store.FindGuildIdAsync("102", stop.Token) == null);
+            await Reject(StatusCode.NotFound, () => store.ExecuteAsync("104", Command(GuildOperation.Join, id), stop.Token));
+            await store.ExecuteAsync("104", Command(GuildOperation.Create, name: wins[0] ? "River" : "Hill"), stop.Token);
+            Console.WriteLine("PASS transfer, lost privileges, removal, last-member dissolution and name reuse.");
         }
         finally
         {
