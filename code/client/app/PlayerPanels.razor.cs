@@ -11,14 +11,17 @@ public partial class PlayerPanels
     [Parameter, EditorRequired] public string Owner { get; set; } = "";
     [Parameter] public CancellationToken Stop { get; set; }
     private List<Stock>? stock;
+    private ActivityPanel? activity;
     private bool loading;
     private string? error;
 
     internal string? ItemName(string id) => stock?.FirstOrDefault(item => item.Id == id)?.Name;
 
-    protected override Task OnInitializedAsync() => RefreshAsync();
+    protected override Task OnInitializedAsync() => LoadAsync(false);
 
-    internal async Task RefreshAsync()
+    internal Task RefreshAsync() => LoadAsync(true);
+
+    private async Task LoadAsync(bool refreshActivity)
     {
         loading = true;
         error = null;
@@ -37,6 +40,10 @@ public partial class PlayerPanels
             stock = catalog.Select(item => new Stock(item.Key, item.Value!.GetValue<string>(),
                 quantities.GetValueOrDefault(item.Key))).ToList();
             await ReadQuestsAsync();
+            if (refreshActivity && activity is not null)
+            {
+                await activity.RefreshAsync();
+            }
         }
         catch (OperationCanceledException) when (Stop.IsCancellationRequested)
         {

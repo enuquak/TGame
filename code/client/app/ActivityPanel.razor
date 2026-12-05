@@ -1,0 +1,63 @@
+<section class="activity-panel" aria-label="活动排行榜">
+    <header>
+        <h2>活动排行榜</h2>
+        <button disabled="@busy" @onclick="RefreshAsync">刷新榜单</button>
+    </header>
+    @if (error is not null)
+    {
+        <p role="alert">@error</p>
+    }
+    @if (view is null && busy)
+    {
+        <p role="status">读取活动中…</p>
+    }
+    else if (view?.Seasons.Length == 0)
+    {
+        <p>暂无活动</p>
+    }
+    else if (view is not null && Current is { } season)
+    {
+        <label>活动期号
+            <select value="@season.Key" disabled="@busy" @onchange="SwitchAsync">
+                @foreach (var choice in view.Seasons)
+                {
+                    <option @key="choice.Key" value="@choice.Key">@choice.Name · @choice.Key</option>
+                }
+            </select>
+        </label>
+        <p>@Phase(season.Phase) · 每采集 1 份 @Item(season.ItemId) 得 @season.PointsPerUnit 分</p>
+        <p class="dates">@Utc(season.Start) 至 @Utc(season.End) UTC</p>
+        @foreach (var gift in season.Rewards)
+        {
+            <span class="gift">前 @gift.ThroughRank 名 · @Item(gift.ItemId) × @gift.Quantity</span>
+        }
+        @if (view.Mine is { } mine)
+        {
+            <p class="mine">我的积分 @mine.Score · 第 @mine.Rank 名 · @Reward(mine.Reward)</p>
+        }
+        else
+        {
+            <p class="mine">我的积分 0 · 暂未上榜</p>
+        }
+        @if (view.Rows.Length == 0)
+        {
+            <p>本期暂无采集积分。</p>
+        }
+        else
+        {
+            <table>
+                <thead><tr><th>名次</th><th>角色</th><th>积分</th></tr></thead>
+                <tbody>
+                    @foreach (var row in view.Rows)
+                    {
+                        <tr @key="row.Player" data-player="@row.Player"><td>@row.Rank</td><td>@row.Name</td><td>@row.Score</td></tr>
+                    }
+                </tbody>
+            </table>
+            @if (view.NextCursor.Length > 0)
+            {
+                <button disabled="@busy" @onclick="NextAsync">下一页</button>
+            }
+        }
+    }
+</section>

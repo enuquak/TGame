@@ -60,6 +60,8 @@ internal sealed partial class GateMainSession(IGatePlayerBackend backend, GateLo
                 return await ChatAsync(request, stop);
             case GateOperation.Market when player != null:
                 return await MarketAsync(request, stop);
+            case GateOperation.Activities when player != null:
+                return await ActivitiesAsync(request, stop);
             case GateOperation.Mailbox when player != null:
                 return await MailAsync(request, stop);
             case GateOperation.Guild when player != null:

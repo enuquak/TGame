@@ -6,8 +6,8 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using TGame;
-using TGame.Server.Engine;
 using TGame.Business;
+using TGame.Server.Engine;
 using TGame.Server.Gate;
 
 internal static class GateWebSocketChecks
@@ -50,6 +50,7 @@ internal static class GateWebSocketChecks
 
         using var main = await Connect("main");
         using var scene = await Connect("scene");
+        await Reject(main, GateOperation.Activities, new { }, StatusCode.FailedPrecondition);
         await Reject(scene, "snapshot", new { }, StatusCode.FailedPrecondition);
         await Reject(scene, "attach", new { ticket = "invalid" }, StatusCode.Unauthenticated);
         await Reject(main, "friends", new { action = "list" }, StatusCode.FailedPrecondition);
@@ -75,6 +76,11 @@ internal static class GateWebSocketChecks
         {
             await Ok(main, "friends", new { action, otherId = "20", applicationId = "original", applyToken = "closed" });
         }
+        var board = await Ok(main, GateOperation.Activities, new { season = "gather/trial" });
+        Check(board.GetProperty("owner").GetString() == world.GetProperty("baseId").GetString(), "activity owner");
+        Check(board.GetProperty("seasons")[0].GetProperty("phase").GetString() == "Open", "activity phase");
+        await Reject(main, GateOperation.Activities, new { score = 500 }, StatusCode.InvalidArgument);
+        await Reject(main, GateOperation.Activities, new { owner = "other" }, StatusCode.InvalidArgument);
         var firstTicket = world.GetProperty("ticket").GetString();
         Check(backend.Handoffs == 2 && backend.Entries == 2, "handoff retry");
         Check(world.GetProperty("version").GetString() == WorldVersion && world.GetProperty("kind").GetString() == "World", "world receipt");
@@ -186,7 +192,7 @@ internal static class GateWebSocketChecks
         internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref ticks, elapsed.Ticks);
     }
 
-    private sealed class ControlledBackend : IGatePlayerBackend, IGateFriends
+    private sealed class ControlledBackend : IGatePlayerBackend, IGateFriends, IGateActivities
     {
         private static readonly PeerIdentity LoginHost = new(new ServerProcess(ProcessType.LoginSvr, 1).Name, 1);
         private static readonly PeerIdentity BaseHost = new(new ServerProcess(ProcessType.BaseSvr, 1).Name, 1);
@@ -245,6 +251,14 @@ internal static class GateWebSocketChecks
             }
 
             return Task.FromResult(player);
+        }
+
+        public Task<ActivityPage> ActivitiesAsync(Guid sessionId, GatePlayer target, ActivityQuery query, CancellationToken stop)
+        {
+            Check(sessionId == session && target == player, "activity control");
+            var page = new ActivityPage { Season = query.Season, Owner = target.BaseId };
+            page.Seasons.Add(new ActivitySeason { Key = query.Season, Phase = ActivityPhase.Open });
+            return Task.FromResult(page);
         }
 
         public Task<GateDestination> EnterWorldAsync(Guid sessionId, GatePlayer target, CancellationToken stop)

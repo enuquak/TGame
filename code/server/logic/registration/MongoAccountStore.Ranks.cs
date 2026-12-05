@@ -98,6 +98,10 @@ internal sealed partial class MongoAccountStore
         if (now >= Millis(selected, "end"))
         {
             await FreezeAsync(tables, selected, stop);
+            if (cutoff < latest)
+            {
+                throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Period closed. Refresh the final ranking.");
+            }
         }
         else
         {

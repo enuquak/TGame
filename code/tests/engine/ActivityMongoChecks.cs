@@ -2,10 +2,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using Google.Protobuf.WellKnownTypes;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using TGame;
 using TGame.Business;
+using TGame.Server;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 using YamlDotNet.Serialization;
@@ -46,12 +48,16 @@ internal static class ActivityMongoChecks
                 authenticationDatabase = db.DatabaseNamespace.DatabaseName, userName = "rank_test",
                 serverSelectionTimeoutSeconds = 3, passwordVariables = new { dbmgr = secretKey } };
             var end = DateTimeOffset.UtcNow.AddSeconds(6);
-            document["activities"] = new { gather = new { trial = new { name = "采集试验", itemId = "fish",
-                startUtc = Stamp(end.AddMinutes(-1)), endUtc = Stamp(end), pointsPerUnit = 10,
-                rewards = new[] { new { throughRank = 1, itemId = "wood", quantity = 5 } } } } };
+            object Rules(int rate, int quantity) => new { gather = new { trial = new { name = "采集试验", itemId = "fish",
+                startUtc = Stamp(end.AddMinutes(-1)), endUtc = Stamp(end), pointsPerUnit = rate,
+                rewards = new[] { new { throughRank = 1, itemId = "wood", quantity } } } } };
+            document["activities"] = Rules(10, 5);
             var path = Path.Combine(temp.FullName, "test.yaml");
             File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
-            await CheckAsync(services, new ServerConfiguration(path), end, db, stop);
+            var original = new ServerConfiguration(path);
+            document["activities"] = Rules(99, 88);
+            File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
+            await CheckAsync(services, original, new ServerConfiguration(path), end, db, stop);
         }
         finally
         {
@@ -78,7 +84,8 @@ internal static class ActivityMongoChecks
 
     private static string Stamp(DateTimeOffset value) => value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static async Task CheckAsync(TestServices services, ServerConfiguration config, DateTimeOffset end, IMongoDatabase db, CancellationToken stop)
+    private static async Task CheckAsync(TestServices services, ServerConfiguration config,
+        ServerConfiguration changed, DateTimeOffset end, IMongoDatabase db, CancellationToken stop)
     {
         await using var logic = new LogicThread(config);
         logic.Start();
@@ -101,6 +108,7 @@ internal static class ActivityMongoChecks
             Owner = a.Id, Query = new ActivityQuery { Season = "gather/trial", Limit = limit, Cursor = cursor }
         }, stop);
 
+        string liveCursor;
         using (var live = new MongoAccountStore(config, options))
         {
             await live.MaintainPeriodsAsync(stop);
@@ -114,7 +122,8 @@ internal static class ActivityMongoChecks
                 throw new Exception("同分顺序、重投积分或本人名次错误。");
             }
             await Harvest(c, "fourth", 3);
-            var next = await Read(live, first.NextCursor);
+            liveCursor = first.NextCursor;
+            var next = await Read(live, liveCursor);
             if (!next.Rows.Select(r => r.Player).SequenceEqual(new[] { a.Id, c.Id }) || next.Rows[1].Score != "10")
             {
                 throw new Exception("翻页受新的积分写入影响。");
@@ -127,9 +136,17 @@ internal static class ActivityMongoChecks
         {
             await Task.Delay(wait, stop);
         }
-        using var resumed = new MongoAccountStore(config, options);
+        using var resumed = new MongoAccountStore(changed, options);
         await Harvest(a, "second", 2);
         await Harvest(a, "outside", 100);
+        try
+        {
+            await Read(resumed, liveCursor);
+            throw new Exception("封榜后仍然可以读取旧的活动榜页。");
+        }
+        catch (Grpc.Core.RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.FailedPrecondition)
+        {
+        }
         var final = await Read(resumed);
         if (!final.Frozen || !final.Rows.Select(r => r.Player).SequenceEqual(new[] { c.Id, b.Id, a.Id }) ||
             final.Rows[0].Score != "40" || final.Mine.Score != "20" || final.Mine.Rank != 3)
@@ -160,7 +177,7 @@ internal static class ActivityMongoChecks
             Builders<BsonDocument>.Update.Set("sent", false), cancellationToken: stop);
         await db.GetCollection<BsonDocument>(prefix + "periods").UpdateOneAsync(new BsonDocument("_id", "gather/trial"),
             Builders<BsonDocument>.Update.Set("awarded", false), cancellationToken: stop);
-        using var recovery = new MongoAccountStore(config, options);
+        using var recovery = new MongoAccountStore(changed, options);
         await recovery.MaintainPeriodsAsync(stop);
         var letters = await Mail(recovery, MailOperation.List);
         var bag = await calls.CallAsync<InventorySnapshot>(c.Id, new GetInventory { OwnerBaseId = c.Id }, stop);
@@ -172,6 +189,41 @@ internal static class ActivityMongoChecks
             board.Mine.Reward != RankReward.NoReward)
         {
             throw new Exception("邮件确认丢失后的补发改变了领取状态、数量或排名。");
+        }
+
+        var topology = TestNodes.LoadConfiguration();
+        var gate = services.CreateNode(new ServerProcess(ProcessType.GateSvr, 1), topology);
+        var host = services.CreateNode(new ServerProcess(ProcessType.BaseSvr, 1), topology);
+        var database = services.CreateNode(new ServerProcess(ProcessType.DBMgrSvr, 1), topology);
+        players.BindGate(host, calls, calls, config, new ConfiguredSceneChecks.MemoryDirectory(), methods);
+        RegistrationServices.BindStorage(database, recovery);
+        await using var toBase = new MemoryPeerConnection(gate, 1, host, 2, services.Ids.GenId(), stop);
+        await using var toDatabase = new MemoryPeerConnection(host, 2, database, 3, services.Ids.GenId(), stop);
+        while (!gate.ConnectedPeers(ProcessType.BaseSvr).Any() || !host.ConnectedPeers(ProcessType.DBMgrSvr).Any())
+        {
+            await Task.Delay(5, stop);
+        }
+
+        var control = new PlayerControl
+        {
+            SessionId = Guid.NewGuid().ToString("N"), PlayerId = c.Id,
+            SoulId = await logic.InvokeAsync(() => Task.FromResult(c.SoulId), stop)
+        };
+        await gate.CallPeerAsync<Empty>(host.Name, new ClaimGatePlayer { Control = control }, stop);
+        var query = new GateActivity { Control = control, Query = new ActivityQuery { Season = "gather/trial" } };
+        var owned = await gate.CallPeerAsync<ActivityPage>(host.Name, query, stop);
+        if (owned.Owner != c.Id || owned.Mine.Reward != RankReward.Mailed || owned.Mine.Rank != 1)
+        {
+            throw new Exception("Gate、Base、DBMgr 实际路由没有返回所控角色的结榜结果。");
+        }
+        control.SessionId = Guid.NewGuid().ToString("N");
+        try
+        {
+            await gate.CallPeerAsync<ActivityPage>(host.Name, query, stop);
+            throw new Exception("未绑定的会话可以读取角色活动。");
+        }
+        catch (Grpc.Core.RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.PermissionDenied)
+        {
         }
     }
 }

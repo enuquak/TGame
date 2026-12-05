@@ -44,7 +44,10 @@ internal sealed partial class MongoAccountStore
         }
         var season = period["_id"];
         var cutoff = Millis(period, "end");
-        await ProjectHarvestAsync(tables, period, cutoff, stop);
+        // 结榜时从开窗位置完整核对一次，不依赖在线查询推进的临时水位。
+        var entireWindow = period.DeepClone().AsBsonDocument;
+        entireWindow["until"] = period["start"];
+        await ProjectHarvestAsync(tables, entireWindow, cutoff, stop);
         var pipeline = RankPipeline(season, cutoff);
         var bands = new BsonArray();
         foreach (var value in period["rewards"].AsBsonArray)

@@ -70,6 +70,13 @@ public sealed partial class PlayerService
         BindGuilds(node);
         BindChat(node, routes);
         BindMarket(node);
+        node.Methods.Bind<GateActivity, ActivityPage>((peer, request, stop) =>
+            ReadOwnedAsync(peer, request.Control, id =>
+            {
+                var db = node.ConnectedPeers(ProcessType.DBMgrSvr).MinBy(candidate => candidate.Name, StringComparer.Ordinal)
+                    ?? throw AccountDirectory.Error(StatusCode.Unavailable, "Activity storage is offline.");
+                return node.CallPeerAsync<ActivityPage>(db.Name, new StoredActivity { Owner = id, Query = request.Query }, stop);
+            }, stop), queueOnReceive: true);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);

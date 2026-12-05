@@ -34,34 +34,38 @@ internal static class RegistrationServices
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
             services.GetRequiredService<MarketService>().Bind();
-            var storage = services.GetRequiredService<MongoAccountStore>();
-            node.Methods.Bind<StoredActivity, ActivityPage>((peer, request, stop) =>
-            {
-                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                return storage.RanksAsync(request, stop);
-            });
-            node.Methods.Bind<StoreChat, ChatPage>((peer, request, stop) =>
-            {
-                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                return storage.ChatAsync(request, stop);
-            });
+            BindStorage(node, services.GetRequiredService<MongoAccountStore>());
             var guilds = services.GetRequiredService<IGuildCommands>();
             node.Methods.Bind<StoredGuildRequest, GuildResult>((peer, request, stop) =>
             {
                 LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
                 return guilds.GuildAsync(request, stop);
             });
-            node.Methods.Bind<StoredFriends, FriendResult>((peer, request, stop) =>
-            {
-                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                return storage.FriendsAsync(request, stop);
-            });
-            node.Methods.Bind<StoredMailboxRequest, MailboxResult>((peer, request, stop) =>
-            {
-                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                return storage.MailAsync(request, stop);
-            });
         }
+    }
+
+    internal static void BindStorage(ServerNode node, MongoAccountStore storage)
+    {
+        node.Methods.Bind<StoredActivity, ActivityPage>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            return storage.RanksAsync(request, stop);
+        });
+        node.Methods.Bind<StoreChat, ChatPage>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            return storage.ChatAsync(request, stop);
+        });
+        node.Methods.Bind<StoredFriends, FriendResult>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            return storage.FriendsAsync(request, stop);
+        });
+        node.Methods.Bind<StoredMailboxRequest, MailboxResult>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            return storage.MailAsync(request, stop);
+        });
     }
 
     internal static void BindDirectory(ServerNode node, AccountDirectory directory)

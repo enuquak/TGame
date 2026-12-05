@@ -19,6 +19,7 @@
             <p role="status">正在读取背包…</p>
         }
     </section>
+    <ActivityPanel @ref="activity" Main="Main" Owner="@Owner" Stop="Stop" ItemName="ItemName" />
     <section aria-label="任务">
         <header><h2>任务</h2></header>
         @if (quests is { Count: 0 })
