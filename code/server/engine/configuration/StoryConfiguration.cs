@@ -13,7 +13,7 @@ public sealed record StoryStep
     public string? Cue { get; init; }
 }
 
-public sealed record StoryDefinition(string Target, IReadOnlyList<StoryStep> Steps);
+public sealed record StoryDefinition(string Scene, string Target, IReadOnlyList<StoryStep> Steps);
 
 public sealed partial class ServerConfiguration
 {
@@ -26,24 +26,42 @@ public sealed partial class ServerConfiguration
     private sealed class StoryDocument
     {
         public string Trigger { get; init; } = "";
+        public string? Scene { get; init; }
         public string Target { get; init; } = "";
         public List<StoryStep> Steps { get; init; } = [];
     }
 
-    private static IReadOnlyDictionary<string, StoryDefinition> ParseStories(Dictionary<string, StoryDocument> documents,
-        IEnumerable<SceneSpawn> spawns)
+    private IReadOnlyDictionary<string, StoryDefinition> ParseStories(Dictionary<string, StoryDocument> documents)
     {
-        var monsters = spawns.Where(spawn => spawn.Kind == SpawnKind.Monster)
-            .Select(spawn => spawn.Key).ToHashSet(StringComparer.Ordinal);
+        var staticTargets = from scene in Scenes.Values
+                            from spawn in scene.Spawns
+                            where spawn.Kind == SpawnKind.Monster
+                            select (scene.Name, spawn.Key);
+        var waveTargets = from encounter in Encounters
+                          from wave in encounter.Value
+                          from spawn in wave.Spawns
+                          select (Name: encounter.Key, spawn.Key);
+        var monsters = staticTargets.Concat(waveTargets).ToLookup(target => target.Key, target => target.Name);
         var stories = new Dictionary<string, StoryDefinition>(StringComparer.Ordinal);
         foreach (var (id, story) in documents ?? throw new InvalidDataException("stories must be a mapping."))
         {
             if (string.IsNullOrWhiteSpace(id) ||
                 story?.Trigger != DeathTrigger ||
-                !monsters.Contains(story.Target) ||
+                string.IsNullOrWhiteSpace(story.Target) ||
                 story.Steps is not { Count: > 0 })
             {
                 throw new InvalidDataException($"Invalid story '{id}' or monster spawn key.");
+            }
+
+            var candidates = monsters[story.Target].ToArray();
+            if (story.Scene == null && candidates.Length > 1)
+            {
+                throw new InvalidDataException($"Story '{id}': ambiguous monster '{story.Target}' in {string.Join(", ", candidates)}; specify scene.");
+            }
+            var scene = story.Scene ?? candidates.FirstOrDefault();
+            if (scene == null || !candidates.Contains(scene))
+            {
+                throw new InvalidDataException($"Story '{id}': unknown monster '{story.Target}' in scene '{scene}'.");
             }
 
             foreach (var step in story.Steps)
@@ -60,7 +78,7 @@ public sealed partial class ServerConfiguration
                 }
             }
 
-            stories.Add(id, new StoryDefinition(story.Target, story.Steps.AsReadOnly()));
+            stories.Add(id, new StoryDefinition(scene, story.Target, story.Steps.AsReadOnly()));
         }
 
         return new ReadOnlyDictionary<string, StoryDefinition>(stories);

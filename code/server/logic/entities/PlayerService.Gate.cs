@@ -58,12 +58,15 @@ public sealed partial class PlayerService
         node.Methods.Bind<GateStory, StoryFrame>((peer, request, stop) =>
             ReadOwnedAsync(peer, request.Control, id =>
             {
-                if (owners[id].Version != request.Version || !IdText.IsValid(request.Version) || entities.Find(id) is not Player player)
+                if (owners[id].Admission is not { } admission ||
+                    admission.Version != request.Version ||
+                    !IdText.IsValid(request.Version) ||
+                    entities.Find(id) is not Player player)
                 {
                     throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Stale story visit.");
                 }
 
-                return player.StoryAsync(request, configuration, stop);
+                return player.StoryAsync(request, admission, configuration, stop);
             }, stop), queueOnReceive: true);
         BindMailbox(node, configuration);
         BindFriends(node);

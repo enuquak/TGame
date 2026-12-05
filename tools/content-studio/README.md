@@ -10,7 +10,7 @@ dotnet run --project tools/content-studio -- --config ./code/server/config/serve
 
 ## 编辑模块
 
-在 `wwwroot/story.js` 导出 `mount(root, ctx)`；剧情导航会自动加载该文件。固定分区名为 monsters、encounters、levels、stories。GET `/api/sections/{分区}` 返回 `{data,version,refs}`，data 是根字段内部的映射，refs 提供 dungeons（场景名数组）、templates（模板映射）。编辑原记录时保留其余属性；调用 `ctx.changed()` 标记草稿，可设 `ctx.validate` 在保存前检查并抛出可读错误。宿主保存按钮或 `await ctx.save()` 发送 PUT 到同一路径，正文为 `{version,data}`，成功返回新快照。409 表示磁盘版本变化，422 表示校验失败。
+在 `wwwroot/story.js` 导出 `mount(root, ctx)`；剧情导航会自动加载该文件。死亡剧情通过 `scene`（配置场景名）和 `target`（静态怪物或编排波次的生成点键）选定目标。旧稿省略 `scene` 时，目标键须在所有场景中唯一。下拉列表显示“场景 / 生成点”。固定分区名为 monsters、encounters、levels、stories。GET `/api/sections/{分区}` 返回 `{data,version,refs}`，data 是根字段内部的映射，refs 提供 dungeons（场景名数组）、templates（模板映射）。编辑原记录时保留其余属性；调用 `ctx.changed()` 标记草稿，可设 `ctx.validate` 在保存前检查并抛出可读错误。宿主保存按钮或 `await ctx.save()` 发送 PUT 到同一路径，正文为 `{version,data}`，成功返回新快照。409 表示磁盘版本变化，422 表示校验失败。
 
 保存前从同目录 YAML 建立候选工作区，经 ServerConfiguration 完整加载后只原子替换选中分区文件。版本覆盖整个工作区，引用文件被外部修改同样返回 409。已支持的标量修改保留原文；行式任务步骤调序保留对应行尾注释。更复杂的结构变化可能重新排版并丢失注释，可先检查保存差异。
 

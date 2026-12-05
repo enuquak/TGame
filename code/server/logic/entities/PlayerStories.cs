@@ -7,14 +7,18 @@ public sealed partial class Player
 {
     private const int StoryFinished = -1;
 
-    internal async Task<StoryFrame> StoryAsync(GateStory request, ServerConfiguration config, CancellationToken stop)
+    internal async Task<StoryFrame> StoryAsync(GateStory request, SceneAdmission admission, ServerConfiguration config, CancellationToken stop)
     {
         var cursors = properties.StoryCursors;
         if (request.HasKilledSpawn)
         {
+            if (request.KilledSceneId != admission.SceneId)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "Stale kill receipt."));
+            }
             foreach (var (id, story) in config.Stories)
             {
-                if (story.Target == request.KilledSpawn && !cursors.ContainsKey(id))
+                if (story.Scene == admission.SceneName && story.Target == request.KilledSpawn && !cursors.ContainsKey(id))
                 {
                     cursors.Add(id, 0);
                 }

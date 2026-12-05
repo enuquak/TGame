@@ -18,12 +18,12 @@ public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
 
         if (receipt.Accepted && receipt.Hit && receipt.Dead)
         {
-            if (string.IsNullOrEmpty(receipt.KilledSpawn))
+            if (string.IsNullOrEmpty(receipt.KilledSpawn) || receipt.KilledSceneId != scene.Destination.SceneId)
             {
-                throw new InvalidDataException("Scene omitted the killed spawn key.");
+                throw new InvalidDataException("Invalid Scene identity or spawn key in lethal receipt.");
             }
 
-            await SendStoryAsync(scene, new GateStory { KilledSpawn = receipt.KilledSpawn }, stop);
+            await SendStoryAsync(scene, new GateStory { KilledSpawn = receipt.KilledSpawn, KilledSceneId = receipt.KilledSceneId }, stop);
         }
 
         return receipt;

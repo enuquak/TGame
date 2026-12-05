@@ -7,6 +7,7 @@ import "scene.proto";
 message GateStory {
   PlayerControl control = 1;
   string version = 2;
+  string killed_scene_id = 5;
   oneof action {
     string killed_spawn = 3;
     StoryChoice choice = 4;

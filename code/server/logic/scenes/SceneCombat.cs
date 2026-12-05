@@ -72,6 +72,7 @@ public sealed partial class SceneVisit
             result.Dead = result.Hp == 0;
             if (result.Dead)
             {
+                result.KilledSceneId = scene.Id;
                 result.KilledSpawn = monster.Spawn.Key;
             }
             result.Reason = result.Dead ? "killed" : "hit";

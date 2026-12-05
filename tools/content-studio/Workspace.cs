@@ -127,13 +127,14 @@ sealed class Workspace
         }
         var templates = YamlData.Mapping(files, "monsters.yaml", Sections["monsters"]);
         var scenes = YamlData.Mapping(files, "scene.yaml", "scenes");
+        var encounters = YamlData.Mapping(files, "encounters.yaml", Sections["encounters"]);
         var dungeons = scenes.Where(pair => (string?)pair.Value?["kind"] == "Dungeon")
             .Select(pair => pair.Key).ToArray();
         var items = YamlData.Mapping(files, "items.yaml", "items");
         var quests = YamlData.Mapping(files, "quests.yaml", "quests");
         var sceneSpace = YamlData.Mapping(files, "scene.yaml", "sceneSpace");
         sceneSpace["halfExtent"] ??= new SceneSpaceOptions().HalfExtent;
-        return new { data, version = Version(files), refs = new { dungeons, templates, scenes, items, quests, sceneSpace, levels } };
+        return new { data, version = Version(files), refs = new { dungeons, templates, scenes, encounters, items, quests, sceneSpace, levels } };
     }
 
     private static void Prepare(string key, SectionUpdate update, SortedDictionary<string, byte[]> files)

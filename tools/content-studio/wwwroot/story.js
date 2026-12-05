@@ -1,6 +1,21 @@
 import { el, button, field, group, orderTools, unique } from './ui.js';
 
+function monsterTargets(refs) {
+  const targets = [];
+  for (const [scene, definition] of Object.entries(refs.scenes)) {
+    for (const spawn of definition.spawns ?? []) {
+      if (spawn.kind === 'Monster') { targets.push({scene, target:spawn.key}); }
+    }
+    for (const wave of refs.encounters[scene]?.waves ?? []) {
+      for (const spawn of wave.spawns) { targets.push({scene, target:spawn.key}); }
+    }
+  }
+  return targets;
+}
+
 export function mount(root, ctx) {
+  const targets = monsterTargets(ctx.refs);
+  const matches = story => targets.filter(t => t.target === story.target && (story.scene == null || t.scene === story.scene));
   const stories = new Map(Object.entries(ctx.data));
   let selected = stories.keys().next().value;
   let previewIndex = null;
@@ -20,15 +35,29 @@ export function mount(root, ctx) {
     }, ids);
     const add = button('新增剧情', () => {
       selected = unique('story_', ids);
-      stories.set(selected, {trigger:'monsterDeath', target:'mossling', steps:[{kind:'text', text:''}]});
+      stories.set(selected, {trigger:'monsterDeath', ...(targets[0] ?? {target:''}), steps:[{kind:'text', text:''}]});
       redraw();
     });
     root.replaceChildren(group('panel', group('bar', el('h2', '剧情'), add), picker));
     const story = stories.get(selected);
     if (!story) { return; }
 
-    root.append(group('panel', el('h3', '怪物死亡'),
-      field('怪物生成点键', story.target, value => { story.target = value; ctx.changed(); })));
+    const label = el('label', '死亡触发目标（场景 / 怪物生成点）');
+    const select = el('select');
+    const candidates = matches(story);
+    const placeholder = new Option(candidates.length > 1 ? '同名怪物，请指定场景' : '请选择目标', '');
+    placeholder.disabled = true;
+    select.add(placeholder);
+    for (const [index, t] of targets.entries()) {
+      select.add(new Option(t.scene + ' / ' + t.target, String(index)));
+    }
+    select.value = candidates.length === 1 ? String(targets.indexOf(candidates[0])) : '';
+    select.onchange = () => {
+      Object.assign(story, targets[select.value]);
+      ctx.changed();
+    };
+    label.append(select);
+    root.append(group('panel', el('h3', '怪物死亡'), label));
     const addStep = kind => {
       story.steps.push(kind === 'text' ? {kind, text:''} : {kind, cue:'spotlight'});
       redraw();
@@ -75,6 +104,7 @@ export function mount(root, ctx) {
       if (!id.trim() || story.trigger !== 'monsterDeath' || !story.target.trim() || !story.steps.length) {
         throw Error(id + ' 需要死亡触发、怪物生成点键和至少一个步骤。');
       }
+      if (matches(story).length !== 1) { throw Error(id + ' 请指定有效的场景和怪物生成点。'); }
       for (const [index, step] of story.steps.entries()) {
         const text = step.kind === 'text' && step.text?.trim() && step.cue === undefined;
         const cue = step.kind === 'cue' && step.cue === 'spotlight' && step.text === undefined;

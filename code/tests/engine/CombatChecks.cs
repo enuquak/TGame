@@ -64,6 +64,7 @@ internal static class CombatChecks
         var ended = await View(methods, witness, initial.Revision);
         var edge = ended.Changes.Single(change => change.ActorId == monster.Id);
         if (!terminal[0].Equals(terminal[1]) ||
+            terminal[0].KilledSceneId != scene.Id ||
             terminal[0].KilledSpawn != monster.Spawn.Key ||
             !terminal[0].Dead ||
             terminal[0].Hp != 0 ||

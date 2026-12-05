@@ -1,12 +1,14 @@
 stories:
   mossling_intro:
     trigger: monsterDeath
+    scene: MainWorld
     target: mossling
     steps:
       - { kind: text, text: "苔灵倒下了。" }
       - { kind: cue, cue: spotlight }
   reed_warden_falls:
     trigger: monsterDeath
+    scene: FirstDungeon
     target: reed-warden
     steps:
       - { kind: text, text: "守卫放下了武器，苇丛间露出返程的小路。" }
