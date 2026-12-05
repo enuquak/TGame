@@ -34,6 +34,7 @@ message QuestProgress {
   int32 count = 7;
   int32 required = 8;
   bool completed = 9;
+  string target_name = 10;
 }
 
 message QuestEventResult {

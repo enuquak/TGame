@@ -29,6 +29,14 @@ internal static class QuestChecks
         var query = new GetQuests { OwnerBaseId = id };
         Task<QuestSnapshot> Read() => calls.CallAsync<QuestSnapshot>(id, query, stop);
         var initial = await Read();
+        var initialGuide = initial.Quests.Single(quest => quest.TargetId == "guide");
+        var initialWood = initial.Quests.Single(quest => quest.TargetId == "wood");
+        var npc = config.MainScene!.Spawns.Single(spawn => spawn.Kind == SpawnKind.Npc && spawn.Key == initialGuide.TargetId);
+        if (initialGuide.TargetName != npc.Name || initialWood.TargetName != config.Items[initialWood.TargetId])
+        {
+            throw new Exception("任务目标名称应与场景 NPC 或物品目录一致。");
+        }
+
         if (initial.BaseId != id || initial.Quests.Any(quest => quest.Count != 0 || quest.Completed))
         {
             throw new Exception("初始任务快照错误。");

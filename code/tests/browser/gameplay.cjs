@@ -10,7 +10,7 @@ function readReply(row, data) {
     if (row.entities) {
         row.deaths = data.deaths || [];
         for (const [i, actor] of data.entities.entries()) {
-            if (actor.kind === 'monster' || actor.kind === 'fish') {
+            if (['monster', 'fish', 'npc'].includes(actor.kind)) {
                 row.entities[i].name = actor.name;
             }
             if (actor.kind === 'monster') {
@@ -36,7 +36,7 @@ function readReply(row, data) {
     }
     if (row.op === 'quests' && data.quests) {
         row.quests = data.quests.map(quest => pick(quest,
-            ['questId', 'stepNumber', 'totalSteps', 'source', 'targetId', 'count', 'required', 'completed']));
+            ['questId', 'stepNumber', 'totalSteps', 'source', 'targetId', 'targetName', 'count', 'required', 'completed']));
     }
     if (row.op === 'attack') {
         Object.assign(row, pick(data, ['requestId', 'targetId', 'sequence', 'hit', 'accepted', 'hp', 'maxHp', 'dead', 'reason']));
@@ -95,6 +95,11 @@ async function gameplay(player, world) {
     const before = await until(() => player.replies.find(row => row.op === 'inventory' && row.items), 'initial stock');
     const initialQuests = await until(() => player.replies.find(row => row.quests && row.baseId === player.roleId),
         'initial quest objectives');
+    const talkStep = initialQuests.quests.find(quest => quest.source === 'Talk');
+    const guide = await until(() => latestView(player).entities.find(actor =>
+        actor.kind === 'npc' && actor.name === talkStep.targetName), 'named quest NPC on the map');
+    const objective = player.page.locator('[data-quest-id="' + talkStep.questId + '"] p');
+    await until(async () => (await objective.textContent()).includes('与 ' + guide.name + ' 交谈'), 'rendered NPC objective');
     await picture('02-world-targets', [player]);
     const gather = await action(player, 'tree', '采集', 'interact');
     assert.equal(gather.pending, false);

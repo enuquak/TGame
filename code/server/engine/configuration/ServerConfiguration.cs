@@ -103,8 +103,8 @@ public sealed partial class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
-        Quests = ParseQuests(document.Quests, Items);
         Scenes = ParseScenes(document.Scenes);
+        Quests = ParseQuests(document.Quests, Items, Scenes.Values);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
             if (document.MainScene is null ||

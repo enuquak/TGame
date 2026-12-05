@@ -19,10 +19,11 @@ public partial class PlayerPanels
         foreach (var quest in reply["quests"]?.AsArray() ?? throw Wire.Missing("quests"))
         {
             var target = Wire.Text(quest, "targetId");
+            var name = quest?["targetName"]?.GetValue<string>();
             var objective = Wire.Text(quest, "source") switch
             {
-                "Gather" => $"采集 {ItemName(target) ?? target}",
-                "Talk" => $"与 {target} 交谈",
+                "Gather" => $"采集 {name ?? ItemName(target) ?? target}",
+                "Talk" => $"与 {name ?? target} 交谈",
                 _ => target
             };
             rows.Add(new QuestRow(Wire.Text(quest, "questId"), Wire.Text(quest, "displayName"), objective,

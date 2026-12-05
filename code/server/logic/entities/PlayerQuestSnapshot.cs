@@ -57,6 +57,7 @@ public sealed partial class Player
                 TotalSteps = definition.Steps.Count,
                 Source = step.Source.ToString(),
                 TargetId = step.Target,
+                TargetName = step.TargetName,
                 Count = count,
                 Required = step.Required,
                 Completed = completed
