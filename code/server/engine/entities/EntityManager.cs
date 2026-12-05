@@ -1,5 +1,8 @@
 namespace TGame.Server.Engine;
 
+public sealed class EntityIdInUseException(string id)
+    : InvalidOperationException($"Entity {id} already has a live lifecycle in this process.");
+
 public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IEntityRouters routers)
 {
     private readonly Dictionary<string, EntityBase> creating = new(StringComparer.Ordinal);
@@ -34,7 +37,7 @@ public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IE
 
         if (creating.ContainsKey(id) || active.ContainsKey(id) || handlers.ContainsKey(id))
         {
-            throw new InvalidOperationException($"Entity {id} already has a live lifecycle in this process.");
+            throw new EntityIdInUseException(id);
         }
 
         var entity = factory(id);

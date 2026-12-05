@@ -49,7 +49,8 @@ try
         await services.Ids.InitializeAsync(timeout.Token);
         await PlayerIdentityChecks.RunAsync(services, timeout.Token);
         await AssignedEntityChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS stable player identity and all-router activation with a preallocated entity ID.");
+        await PlayerPairChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS fixed player identity, assigned IDs and bidirectional player/Soul RPC binding.");
         return 0;
     }
 

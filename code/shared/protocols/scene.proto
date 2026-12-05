@@ -2,6 +2,13 @@ syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
 
+message GetPlayerPair {}
+
+message PlayerPair {
+  string base_id = 1;
+  string soul_id = 2;
+}
+
 message SceneEventRequest {
   bool trigger = 1;
 }

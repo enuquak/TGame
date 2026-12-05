@@ -3,7 +3,7 @@ using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
-public sealed class Player : EntityBase, IPersistentEntity
+public sealed class Player : EntityBase, IPersistentEntity, IPlayerPair
 {
     public const string ArchiveType = "tgame.player";
 
@@ -18,6 +18,7 @@ public sealed class Player : EntityBase, IPersistentEntity
         Archive = persistence.Open(id, ArchiveType, properties);
     }
 
+    public string BaseId => Id;
     public string SoulId => properties.SoulId;
     public EntityArchiveSession Archive { get; }
 

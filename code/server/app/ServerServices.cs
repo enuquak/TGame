@@ -27,12 +27,14 @@ internal static class ServerServices
         services.AddSingleton<SceneInstances>();
         services.AddSingleton<SceneSinglePoints>();
         services.AddSingleton<ConfiguredScenes>();
+        services.AddSingleton<PlayerSouls>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {
             var methods = new EntityMethods();
             BaseEntityProtocol.Bind(methods);
             SceneProtocol.Bind(methods);
+            PlayerPairProtocol.Bind(methods);
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();
