@@ -13,7 +13,8 @@ public sealed partial class PlayerService
         public string Controller => PlayerControlIdentity.ControllerId(Gate, Control);
         public bool EnteredOrPending;
         public bool Closing;
-        public string Version = "";
+        public SceneAdmission? Admission;
+        public string Version => Admission?.Version ?? "";
     }
 
     // 档案探测、认领、准入及最终回收对同一 Player 串行。锁数量与历史角色数无关。
@@ -67,6 +68,7 @@ public sealed partial class PlayerService
         BindMailbox(node, configuration);
         BindFriends(node);
         BindGuilds(node);
+        BindChat(node, routes);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
@@ -121,7 +123,7 @@ public sealed partial class PlayerService
 
                 owner.EnteredOrPending = true;
                 var admission = await local.CallAsync<SceneAdmission>(request.BaseId, operation, stop);
-                owner.Version = admission.Version;
+                owner.Admission = admission;
                 return admission;
             }, stop);
         }, queueOnReceive: true);

@@ -83,6 +83,7 @@ message SceneAdmission {
   string scene_id = 3;
   string entry_id = 4;
   string version = 5;
+  string scene_name = 8;
 }
 
 // Base 将请求发送到目标场景入口，SceneSvr 只移交本机已绑定的 Soul。

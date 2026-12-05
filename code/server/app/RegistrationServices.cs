@@ -31,6 +31,11 @@ internal static class RegistrationServices
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
             var storage = services.GetRequiredService<MongoAccountStore>();
+            node.Methods.Bind<StoreChat, ChatPage>((peer, request, stop) =>
+            {
+                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                return storage.ChatAsync(request, stop);
+            });
             var guilds = services.GetRequiredService<IGuildCommands>();
             node.Methods.Bind<StoredGuildRequest, GuildResult>((peer, request, stop) =>
             {

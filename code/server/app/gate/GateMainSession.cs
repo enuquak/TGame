@@ -56,6 +56,8 @@ internal sealed partial class GateMainSession(IGatePlayerBackend backend, GateLo
                 return await SelectAsync(GateWire.Required(role.Id), stop);
             case GateOperation.Friends when player != null:
                 return await FriendsAsync(request, stop);
+            case GateOperation.Chat when player != null:
+                return await ChatAsync(request, stop);
             case GateOperation.Mailbox when player != null:
                 return await MailAsync(request, stop);
             case GateOperation.Guild when player != null:

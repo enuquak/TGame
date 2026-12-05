@@ -33,9 +33,10 @@ internal static class DistributedGateChecks
             inner.WithdrawAsync(router, entityId, registrationId, stop);
     }
 
-    internal static async Task RunAsync(TestServices test, CancellationToken stop, GuildStore? guilds = null)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop,
+        ServerConfiguration? configuration = null, Func<Uri, Task>? scenario = null, GuildStore? guilds = null)
     {
-        var config = TestNodes.LoadConfiguration();
+        var config = configuration ?? TestNodes.LoadConfiguration();
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         var nodes = new Dictionary<ProcessType, ServerNode>();
         var roots = new Dictionary<ProcessType, ServiceProvider>();
@@ -60,7 +61,10 @@ internal static class DistributedGateChecks
                 services.AddSingleton(test.ZooKeeper);
                 services.AddSingleton<ISceneDirectory>(directory);
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult<long?>(generations[name])));
-                services.AddSingleton<IAccountStore>(new MemoryAccountStore());
+                if (configuration == null)
+                {
+                    services.AddSingleton<IAccountStore>(new MemoryAccountStore());
+                }
                 services.AddSingleton(archives);
                 if (guilds != null && type == ProcessType.DBMgrSvr)
                 {
@@ -89,7 +93,7 @@ internal static class DistributedGateChecks
                     if (config.Dials(type, targetType))
                     {
                         links.Push(new MemoryPeerConnection(node, generations[node.Name], target, generations[target.Name],
-                            test.Ids.GenId(), stop));
+                            test.Ids.GenId(), CancellationToken.None));
                     }
                 }
             }
@@ -108,21 +112,25 @@ internal static class DistributedGateChecks
             roots[ProcessType.GateSvr].GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
             await app.StartAsync(stop);
             var address = new Uri(app.Urls.Single());
-            if (guilds != null)
+            if (scenario != null)
+            {
+                await scenario(address);
+            }
+            else if (guilds != null)
             {
                 await GuildGateChecks.RunAsync(address, guilds, stop);
             }
             else
             {
-                await CheckBrowserAsync(address, nodes[ProcessType.GateSvr],
-                    roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(), roots[ProcessType.LoginSvr], registrations, stop);
+                await CheckBrowserAsync(address, nodes[ProcessType.GateSvr], roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(),
+                    roots[ProcessType.LoginSvr], registrations, stop);
             }
             await app.StopAsync(stop);
         }
         finally
         {
             sceneStop.Cancel();
-            await sceneHost;
+            await sceneHost.WaitAsync(TimeSpan.FromSeconds(4));
             while (links.TryPop(out var link))
             {
                 await link.DisposeAsync();

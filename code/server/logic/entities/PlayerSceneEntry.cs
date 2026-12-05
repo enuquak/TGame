@@ -101,6 +101,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         }
 
         stop.ThrowIfCancellationRequested();
+        admission.SceneName = scene.Name;
         return admission;
     }
 }

@@ -77,6 +77,12 @@ try
         return 0;
     }
 
+    if (args is ["--chat-mongo", var chatPort] && ushort.TryParse(chatPort, out var localPort) && localPort > 0)
+    {
+        await ChatChecks.RunAsync(localPort);
+        return 0;
+    }
+
     await using var services = new TestServices();
     if (args is ["--world-handoff"])
     {

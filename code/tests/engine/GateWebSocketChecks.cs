@@ -140,17 +140,18 @@ internal static class GateWebSocketChecks
         await socket.SendAsync(bytes.AsMemory(0, 3), WebSocketMessageType.Text, false, stop);
         await socket.SendAsync(bytes.AsMemory(3), WebSocketMessageType.Text, true, stop);
         var buffer = new byte[4096];
-        var count = 0;
+        using var response = new MemoryStream();
         ValueWebSocketReceiveResult frame;
         do
         {
-            frame = await socket.ReceiveAsync(buffer.AsMemory(count), stop);
+            frame = await socket.ReceiveAsync(buffer.AsMemory(), stop);
             Check(frame.MessageType == WebSocketMessageType.Text, "text reply");
-            count += frame.Count;
+            Check(response.Length + frame.Count <= 1024 * 1024, "bounded response");
+            response.Write(buffer.AsSpan(0, frame.Count));
         }
         while (!frame.EndOfMessage);
 
-        using var document = JsonDocument.Parse(buffer.AsMemory(0, count));
+        using var document = JsonDocument.Parse(response.ToArray());
         var reply = document.RootElement;
         Check(reply.GetProperty("id").GetString() == id, "reply correlation");
         return reply.Clone();

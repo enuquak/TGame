@@ -11,6 +11,7 @@ internal sealed partial class MongoAccountStore(ServerConfiguration config, Enti
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
         IMongoCollection<BsonDocument> Characters)
     {
+        internal ChatStore Chat { get; } = new(Characters);
         internal GuildStore Guilds { get; } = new(Characters.Database.GetCollection<BsonDocument>(GuildStore.CollectionName));
         internal IMongoCollection<BsonDocument> Mail => Characters.Database.GetCollection<BsonDocument>(
             Characters.CollectionNamespace.CollectionName + "_mail");

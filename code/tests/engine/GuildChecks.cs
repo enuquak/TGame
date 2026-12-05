@@ -60,7 +60,7 @@ internal static class GuildChecks
             Console.WriteLine("PASS transfer, lost privileges, removal, last-member dissolution and name reuse.");
             await using var services = new TestServices();
             await services.Ids.InitializeAsync(stop.Token);
-            await DistributedGateChecks.RunAsync(services, stop.Token, store);
+            await DistributedGateChecks.RunAsync(services, stop.Token, guilds: store);
         }
         finally
         {
