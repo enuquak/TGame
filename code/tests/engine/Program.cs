@@ -64,6 +64,12 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--world-partitions"])
+    {
+        await WorldPartitionChecks.RunAsync(services);
+        return 0;
+    }
+
     if (args is ["--private-challenges"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

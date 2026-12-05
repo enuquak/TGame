@@ -2,6 +2,7 @@ namespace TGame;
 
 public static class ServerLogEvents
 {
+    public const string WorldPartitionChanged = "WORLD_PARTITION_CHANGED";
     public const string InitStepCompleted = "INIT_STEP_COMPLETED";
     public const string Listen = "LISTEN";
     public const string BrowserListen = "BROWSER_LISTEN";

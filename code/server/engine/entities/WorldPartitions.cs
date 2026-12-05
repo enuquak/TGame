@@ -97,6 +97,16 @@ public sealed class WorldPartitions
         }
     }
 
+    public async Task RunSamplingAsync(TimeProvider clock, CancellationToken stop)
+    {
+        logic.VerifyAccess();
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(options.SampleMilliseconds), clock);
+        while (await timer.WaitForNextTickAsync(stop))
+        {
+            Sample();
+        }
+    }
+
     internal void Sample()
     {
         logic.VerifyAccess();

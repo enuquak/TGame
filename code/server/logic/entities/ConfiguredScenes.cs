@@ -52,6 +52,17 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                     return;
                 }
 
+                if (scene.Partitions is { } topology)
+                {
+                    topology.Changed += change =>
+                    {
+                        var removed = string.Join(",", change.Removed.Select(block => block.Id));
+                        var added = string.Join(",", change.Added.Select(block => block.Id));
+                        log.Info(ServerLogEvents.WorldPartitionChanged, host.Role,
+                            detail: $"host={host.Name} scene={definition.Name} world={scene.Id} revision={change.Revision} removed={removed} added={added} blocks={topology.Blocks.Count}");
+                    };
+                }
+
                 await InitializeAsync(point, definition, stop);
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);

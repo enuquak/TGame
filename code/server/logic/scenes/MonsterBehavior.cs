@@ -115,9 +115,14 @@ public sealed partial class SceneSinglePoint
         var refills = RunRefillsAsync(definition, lifetime.Token);
         var monsters = RunMonstersAsync(clock, lifetime.Token);
         var waves = RunWavesAsync(entities, lifetime.Token);
-        await Task.WhenAny(refills, monsters, waves);
+        var workers = new List<Task> { refills, monsters, waves };
+        if (Scene.Partitions is { } partitions)
+        {
+            workers.Add(partitions.RunSamplingAsync(clock, lifetime.Token));
+        }
+        await Task.WhenAny(workers);
         lifetime.Cancel();
-        await Task.WhenAll(refills, monsters, waves);
+        await Task.WhenAll(workers);
     }
 
     private async Task RunMonstersAsync(TimeProvider clock, CancellationToken stop)
