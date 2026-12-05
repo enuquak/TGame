@@ -4,7 +4,7 @@ using TGame.Server.Engine;
 namespace TGame.Server.Logic;
 
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
-    ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers)
+    ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
@@ -41,7 +41,9 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
             var scene = await OpenAsync(definition.Kind, stop);
             try
             {
-                var location = new SceneLocation(scene.Id, scene.Entry!.Id);
+                var point = (SceneSinglePoint)scene.Entry!;
+                await point.InitializeResidentsAsync(definition, entities, stop);
+                var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
                 await Task.Delay(Timeout.InfiniteTimeSpan, stop);
             }

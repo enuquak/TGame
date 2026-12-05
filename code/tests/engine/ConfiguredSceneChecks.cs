@@ -29,8 +29,9 @@ internal static class ConfiguredSceneChecks
         var points = new SceneSinglePoints(logic, scenes, entities);
         var schema = BusinessPropertySchema.Create();
         var directory = new MemoryDirectory();
-        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers);
+        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers, entities);
         var opened = new List<SceneLocation>();
+        var residentIds = new HashSet<string>();
         directory.CheckLive = (definition, location) =>
         {
             logic.VerifyAccess();
@@ -90,6 +91,23 @@ internal static class ConfiguredSceneChecks
                         throw new Exception("场景重复发布或复用了旧入口。");
                     }
                     opened.Add(location);
+                    var instance = scenes.Find(location.SceneId)!;
+                    var point = (SceneSinglePoint)instance.Entry!;
+                    await point.InitializeResidentsAsync(definition, entities, stop);
+                    var residents = instance.SnapshotMembers().OfType<SpawnedResident>().ToArray();
+                    if (residents.Length != definition.Spawns.Count)
+                    {
+                        throw new Exception("重复初始化改变了居民数量。");
+                    }
+                    foreach (var resident in residents)
+                    {
+                        if (!residentIds.Add(resident.Id) ||
+                            !routers.Contains(peer, resident.Id) ||
+                            !definition.Spawns.Contains(resident.Spawn))
+                        {
+                            throw new Exception("生成点必须具有独立 ID、配置和 Router 登记。");
+                        }
+                    }
                 }
             }
 
@@ -128,7 +146,7 @@ internal static class ConfiguredSceneChecks
                     throw new IOException("模拟目录发布失败。");
                 }
             };
-            var partial = new ConfiguredScenes(logic, points, failing, configuration, host, schema, routers);
+            var partial = new ConfiguredScenes(logic, points, failing, configuration, host, schema, routers, entities);
             try
             {
                 await partial.RunAsync(stop).WaitAsync(stop);
@@ -155,6 +173,7 @@ internal static class ConfiguredSceneChecks
 
         if (await directory.ResolveAsync(main, stop) is not null ||
             directory.LeaseCount != 0 ||
+            residentIds.Any(id => entities.Find(id) is not null || routers.Contains(peer, id)) ||
             opened.Any(location => scenes.Find(location.SceneId) is not null || routers.Contains(peer, location.EntryId)))
         {
             throw new Exception("停机后残留了目录租约、场景或 Router 登记。");
@@ -169,7 +188,8 @@ internal static class ConfiguredSceneChecks
         document["mainScene"] = main;
         document["scenes"] = new Dictionary<string, object>
         {
-            [main] = new { kind = nameof(SceneKind.World), host = host.Name },
+            [main] = new { kind = nameof(SceneKind.World), host = host.Name,
+                spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };

@@ -3,6 +3,8 @@ scenes:
   MainWorld:
     kind: World
     host: SceneSvr1
+    spawns:
+      - { key: guide, kind: Npc, name: 守桥人, x: -3, y: -2 }
   FirstDungeon:
     kind: Dungeon
     host: SceneSvr1

@@ -60,7 +60,7 @@ internal static class SceneRoundtripChecks
         }
         var instances = new SceneInstances(sceneLogic, ids);
         var points = new SceneSinglePoints(sceneLogic, instances, sceneHost.Entities);
-        var scenes = new ConfiguredScenes(sceneLogic, points, directory, config, sceneProcess, schema, scene);
+        var scenes = new ConfiguredScenes(sceneLogic, points, directory, config, sceneProcess, schema, scene, sceneHost.Entities);
         using var running = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var lifetime = scenes.RunAsync(running.Token);
         try

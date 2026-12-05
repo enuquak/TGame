@@ -157,7 +157,23 @@ public sealed class ServerConfiguration
                 throw new InvalidDataException($"Scene '{name}' requires a canonical {nameof(ProcessType.SceneSvr)} host.");
             }
 
-            scenes.Add(name, new SceneDefinition(name, kind, scene.Host));
+            var spawns = scene.Spawns ?? throw new InvalidDataException($"Invalid spawns in scene '{name}'.");
+            var keys = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var spawn in spawns)
+            {
+                if (spawn is null)
+                {
+                    throw new InvalidDataException($"Empty spawn in scene '{name}'.");
+                }
+                spawn.Validate(name, keys);
+            }
+
+            var definition = new SceneDefinition(name, kind, scene.Host);
+            if (spawns.Length > 0)
+            {
+                definition = definition with { Spawns = Array.AsReadOnly(spawns) };
+            }
+            scenes.Add(name, definition);
         }
 
         return new ReadOnlyDictionary<string, SceneDefinition>(scenes);
@@ -451,6 +467,7 @@ public sealed class ServerConfiguration
     {
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";
+        public SceneSpawn[] Spawns { get; init; } = Array.Empty<SceneSpawn>();
     }
 
     private sealed class ConfigurationDocument

@@ -4,7 +4,7 @@ using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
-public sealed class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema)
+public sealed partial class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema)
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;
