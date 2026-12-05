@@ -17,7 +17,7 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
     public string Kind => "npc";
 }
 
-public sealed class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
+public sealed partial class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
 {
     public string Kind => "monster";
 }

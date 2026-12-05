@@ -104,6 +104,12 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
             X = visible.X,
             Y = visible.Y
         };
+        if (member is SceneMonster monster)
+        {
+            actor.Behavior = monster.Intent.ToString();
+            actor.BehaviorStatus = monster.Status.ToString();
+        }
+
         if (member is ISceneVisibleProperties source)
         {
             foreach (var (number, value) in source.Properties.CaptureVisible(owner).Fields)

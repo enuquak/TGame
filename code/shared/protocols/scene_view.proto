@@ -27,6 +27,8 @@ message VisibleActor {
   sint32 y = 5;
   // 属性字段号映射到该字段的 UTF-8 JSON，含嵌套字段时同样使用字段号。
   map<int32, bytes> properties = 6;
+  string behavior = 7;
+  string behavior_status = 8;
 }
 
 message VisibilityEdge {

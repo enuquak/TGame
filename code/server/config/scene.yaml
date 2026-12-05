@@ -25,3 +25,5 @@ sceneSpace:
   halfExtent: 100
   stepSize: 1
   moveIntervalMilliseconds: 100
+  monsterTickMilliseconds: 500
+  monsterSenseRadius: 8

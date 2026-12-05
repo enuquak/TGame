@@ -57,6 +57,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--monster-decision"])
+    {
+        await MonsterChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine($"PASS {args[0]}");
+        return 0;
+    }
+
     if (args is ["--quests"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

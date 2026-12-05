@@ -13,8 +13,16 @@ public sealed class SceneSpaceOptions
     public int StepSize { get; init; } = 1;
     public int MoveIntervalMilliseconds { get; init; } = 100;
 
+    public int MonsterTickMilliseconds { get; init; } = 500;
+    public int MonsterSenseRadius { get; init; } = 8;
+
     internal void Validate()
     {
+        if (MonsterTickMilliseconds <= 0 || MonsterSenseRadius < 0)
+        {
+            throw new InvalidDataException("Invalid monster tick interval or sense radius.");
+        }
+
         if (StepSize <= 0 ||
             HalfExtent < StepSize ||
             StepSize > VisibleRadius ||
