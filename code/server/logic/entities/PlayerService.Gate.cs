@@ -66,6 +66,7 @@ public sealed partial class PlayerService
             }, stop), queueOnReceive: true);
         BindMailbox(node, configuration);
         BindFriends(node);
+        BindGuilds(node);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);

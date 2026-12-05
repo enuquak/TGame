@@ -58,6 +58,8 @@ internal sealed partial class GateMainSession(IGatePlayerBackend backend, GateLo
                 return await FriendsAsync(request, stop);
             case GateOperation.Mailbox when player != null:
                 return await MailAsync(request, stop);
+            case GateOperation.Guild when player != null:
+                return await GuildAsync(request, stop);
             case GateOperation.Quests when player != null:
                 request.Read<ReadPanel>();
                 return await Actions.ReadQuestsAsync(login.SessionId, player, stop);

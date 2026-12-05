@@ -6,8 +6,16 @@ using TGame.Business;
 
 namespace TGame.Server.Logic;
 
-internal sealed partial class GuildStore(IMongoCollection<BsonDocument> guilds)
+internal interface IGuildCommands
 {
+    Task<GuildResult> GuildAsync(StoredGuildRequest request, CancellationToken stop);
+}
+
+internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuildCommands
+{
+    public Task<GuildResult> GuildAsync(StoredGuildRequest request, CancellationToken stop) =>
+        ExecuteAsync(request.Actor, request.Command, stop);
+
     internal const string CollectionName = "guilds";
     private const int MaxNameLength = 40;
     private readonly SemaphoreSlim initializing = new(1);

@@ -6,7 +6,7 @@ using TGame.Server.Storage;
 
 namespace TGame.Server.Logic;
 
-internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IDisposable
+internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IGuildCommands, IDisposable
 {
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
         IMongoCollection<BsonDocument> Characters)
@@ -20,7 +20,7 @@ internal sealed partial class MongoAccountStore(ServerConfiguration config, Enti
     internal Task<string?> FindGuildIdAsync(string baseId, CancellationToken stop) =>
         ConfirmAsync(storage => storage.Guilds.FindGuildIdAsync(baseId, stop));
 
-    internal Task<TGame.Business.GuildResult> GuildAsync(TGame.Business.StoredGuildRequest request, CancellationToken stop) =>
+    public Task<TGame.Business.GuildResult> GuildAsync(TGame.Business.StoredGuildRequest request, CancellationToken stop) =>
         ConfirmAsync(storage => storage.Guilds.ExecuteAsync(request.Actor, request.Command, stop));
     private Collections? collections;
     private int active;

@@ -1,0 +1,58 @@
+<section aria-label="公会">
+    <h2>公会</h2>
+    <fieldset disabled="@busy">
+        <button @onclick="RefreshAsync">刷新我的公会</button>
+        @if (mine is not null && Id(mine).Length == 0)
+        {
+            <label>公会名称 <input maxlength="40" @bind="name" /></label>
+            <button @onclick='() => ActAsync("find")'>查找</button>
+            <button @onclick='() => ActAsync("create")'>建会</button>
+            @if (found is not null)
+            {
+                @if (Id(found).Length > 0)
+                {
+                    <p>@found["name"] <button @onclick='() => ActAsync("join", Id(found))'>加入</button></p>
+                }
+                else
+                {
+                    <p>未找到公会</p>
+                }
+            }
+        }
+        else if (mine is not null)
+        {
+            <h3>@mine["name"]</h3>
+            <ul>
+                @foreach (var member in mine["members"]!.AsArray())
+                {
+                    var id = member!.ToString();
+                    <li @key="id">
+                        @id @(id == Leader ? "（会长）" : "")
+                        @if (Owner == Leader && id != Owner)
+                        {
+                            <button @onclick='() => ActAsync("transfer", Id(mine), id)'>移交会长</button>
+                            <button @onclick='() => ActAsync("remove", Id(mine), id)'>移除成员</button>
+                        }
+                    </li>
+                }
+            </ul>
+            <button @onclick='() => ActAsync("leave", Id(mine))'>离会</button>
+            <button @onclick='() => ChannelAsync(false)'>读取公会频道</button>
+            @if (scope.Length > 0)
+            {
+                <ul>
+                    @foreach (var message in messages)
+                    {
+                        <li>@(message?["senderName"]?.ToString())　@(message?["text"]?.ToString())</li>
+                    }
+                </ul>
+                <label>公会消息 <input @bind="draft" /></label>
+                <button @onclick='() => ChannelAsync(true)'>发送</button>
+            }
+        }
+    </fieldset>
+    @if (error != null)
+    {
+        <p role="alert">@error</p>
+    }
+</section>

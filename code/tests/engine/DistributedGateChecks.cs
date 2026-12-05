@@ -33,7 +33,7 @@ internal static class DistributedGateChecks
             inner.WithdrawAsync(router, entityId, registrationId, stop);
     }
 
-    internal static async Task RunAsync(TestServices test, CancellationToken stop)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop, GuildStore? guilds = null)
     {
         var config = TestNodes.LoadConfiguration();
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
@@ -62,6 +62,10 @@ internal static class DistributedGateChecks
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult<long?>(generations[name])));
                 services.AddSingleton<IAccountStore>(new MemoryAccountStore());
                 services.AddSingleton(archives);
+                if (guilds != null && type == ProcessType.DBMgrSvr)
+                {
+                    services.AddSingleton<IGuildCommands>(guilds);
+                }
                 if (type == ProcessType.LoginSvr)
                 {
                     services.AddSingleton<IEntityRouters>(p => new ObservedRouters(p.GetRequiredService<ServerNode>(), registrations));
@@ -103,8 +107,16 @@ internal static class DistributedGateChecks
             app.UseWebSockets();
             roots[ProcessType.GateSvr].GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
             await app.StartAsync(stop);
-            await CheckBrowserAsync(new Uri(app.Urls.Single()), nodes[ProcessType.GateSvr],
-                roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(), roots[ProcessType.LoginSvr], registrations, stop);
+            var address = new Uri(app.Urls.Single());
+            if (guilds != null)
+            {
+                await GuildGateChecks.RunAsync(address, guilds, stop);
+            }
+            else
+            {
+                await CheckBrowserAsync(address, nodes[ProcessType.GateSvr],
+                    roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(), roots[ProcessType.LoginSvr], registrations, stop);
+            }
             await app.StopAsync(stop);
         }
         finally

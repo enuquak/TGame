@@ -10,6 +10,7 @@ internal static class RegistrationServices
     {
         services.AddSingleton<LoginAccounts>();
         services.AddSingleton<MongoAccountStore>();
+        services.AddSingleton<IGuildCommands>(provider => provider.GetRequiredService<MongoAccountStore>());
         services.AddSingleton<IAccountStore>(provider => provider.GetRequiredService<MongoAccountStore>());
         services.AddSingleton<AccountDirectory>();
     }
@@ -30,6 +31,12 @@ internal static class RegistrationServices
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
             var storage = services.GetRequiredService<MongoAccountStore>();
+            var guilds = services.GetRequiredService<IGuildCommands>();
+            node.Methods.Bind<StoredGuildRequest, GuildResult>((peer, request, stop) =>
+            {
+                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                return guilds.GuildAsync(request, stop);
+            });
             node.Methods.Bind<StoredFriends, FriendResult>((peer, request, stop) =>
             {
                 LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);

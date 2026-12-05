@@ -58,6 +58,9 @@ internal static class GuildChecks
             await Reject(StatusCode.NotFound, () => store.ExecuteAsync("104", Command(GuildOperation.Join, id), stop.Token));
             await store.ExecuteAsync("104", Command(GuildOperation.Create, name: wins[0] ? "River" : "Hill"), stop.Token);
             Console.WriteLine("PASS transfer, lost privileges, removal, last-member dissolution and name reuse.");
+            await using var services = new TestServices();
+            await services.Ids.InitializeAsync(stop.Token);
+            await DistributedGateChecks.RunAsync(services, stop.Token, store);
         }
         finally
         {

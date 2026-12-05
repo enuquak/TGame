@@ -19,6 +19,7 @@ internal static class GateOperation
     internal const string Inventory = "inventory";
     internal const string Friends = "friends";
     internal const string Mailbox = "mailbox";
+    internal const string Guild = "guild";
     internal const string Quests = "quests";
     internal const string Interact = "interact";
     internal const string Story = "story";
