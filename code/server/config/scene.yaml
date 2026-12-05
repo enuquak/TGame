@@ -1,0 +1,8 @@
+mainScene: MainWorld
+scenes:
+  MainWorld:
+    kind: World
+    host: SceneSvr1
+  FirstDungeon:
+    kind: Dungeon
+    host: SceneSvr1

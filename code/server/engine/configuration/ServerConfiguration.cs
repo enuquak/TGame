@@ -33,6 +33,8 @@ public sealed class ServerConfiguration
     public ZooKeeperOptions ZooKeeperOptions { get; }
     public IdGeneratorOptions Identifiers { get; }
     public ServerGroup Group { get; }
+    public IReadOnlyDictionary<string, SceneDefinition> Scenes { get; }
+    public SceneDefinition? MainScene { get; }
 
     public static string ConfigurationPath => Path.Combine("code", "server", "config", FileName);
     public string SourcePath { get; }
@@ -88,6 +90,55 @@ public sealed class ServerConfiguration
 
         Group = new ServerGroup(document.Processes);
         targets = ValidateTargets(ParseTargets(document.Connections));
+        Scenes = ParseScenes(document.Scenes);
+        if (Scenes.Count > 0 || document.MainScene is not null)
+        {
+            if (document.MainScene is null ||
+                !Scenes.TryGetValue(document.MainScene, out var mainScene) ||
+                mainScene.Kind != SceneKind.World)
+            {
+                throw new InvalidDataException("mainScene must name a configured World scene.");
+            }
+
+            MainScene = mainScene;
+        }
+    }
+
+    private static IReadOnlyDictionary<string, SceneDefinition> ParseScenes(Dictionary<string, SceneDocument?> configured)
+    {
+        if (configured is null)
+        {
+            throw new InvalidDataException("scenes must be a mapping.");
+        }
+
+        var scenes = new Dictionary<string, SceneDefinition>(StringComparer.Ordinal);
+        foreach (var (name, scene) in configured)
+        {
+            if (string.IsNullOrEmpty(name) ||
+                char.IsWhiteSpace(name[0]) ||
+                char.IsWhiteSpace(name[^1]) ||
+                name.Any(char.IsControl))
+            {
+                throw new InvalidDataException($"Invalid scene name '{name}'.");
+            }
+
+            if (scene is null ||
+                !Enum.TryParse<SceneKind>(scene.Kind, out var kind) ||
+                !Enum.IsDefined(kind) ||
+                kind.ToString() != scene.Kind)
+            {
+                throw new InvalidDataException($"Invalid or missing kind for scene '{name}'.");
+            }
+
+            if (!ServerProcess.TryParse(scene.Host, out var host) || host.Type != ProcessType.SceneSvr)
+            {
+                throw new InvalidDataException($"Scene '{name}' requires a canonical {nameof(ProcessType.SceneSvr)} host.");
+            }
+
+            scenes.Add(name, new SceneDefinition(name, kind, scene.Host));
+        }
+
+        return new ReadOnlyDictionary<string, SceneDefinition>(scenes);
     }
 
     private static ConfigurationDocument Bind(YamlMappingNode root, string path)
@@ -374,6 +425,12 @@ public sealed class ServerConfiguration
     }
 
     // 只用于一次性严格绑定 YAML，加载完成后仅保留经过校验的配置值与原始映射。
+    private sealed class SceneDocument
+    {
+        public string Kind { get; init; } = "";
+        public string Host { get; init; } = "";
+    }
+
     private sealed class ConfigurationDocument
     {
         public ConfigurationDocument()
@@ -389,6 +446,8 @@ public sealed class ServerConfiguration
         public EntitySaveOptions? EntitySave { get; init; }
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
+        public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
+        public string? MainScene { get; init; }
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
         public MongoStorageSettings? Mongo { get; init; }
         public RedisStorageSettings? Redis { get; init; }

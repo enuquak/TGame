@@ -48,7 +48,9 @@ try
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await SceneInstanceChecks.RunAsync(services, timeout.Token);
         await SceneSinglePointChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS scene instances, single point registration, state and shutdown.");
+        SceneConfigurationChecks.Run();
+        await ConfiguredSceneChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS scene instances, routed entries, configured hosts and publication lifecycle.");
         return 0;
     }
 

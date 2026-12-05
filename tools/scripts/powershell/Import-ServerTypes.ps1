@@ -20,7 +20,8 @@ if (!(Test-Path -LiteralPath $yamlAssembly))
 }
 Add-Type -Path $yamlAssembly
 $sources = @('ProcessType.cs', 'ServerGroup.cs', 'ServerRunFiles.cs', 'ServerConfiguration.cs', 'EngineEnvironment.cs',
-    'MongoStorageSettings.cs', 'RedisStorageSettings.cs', 'EntityStorageOptions.cs', 'EntitySaveOptions.cs' | ForEach-Object {
+    'SceneKind.cs', 'SceneDefinition.cs', 'MongoStorageSettings.cs', 'RedisStorageSettings.cs',
+    'EntityStorageOptions.cs', 'EntitySaveOptions.cs' | ForEach-Object {
     Join-Path $engineDirectory "configuration/$_"
 })
 $sources += Join-Path $engineDirectory 'identifiers/IdText.cs'

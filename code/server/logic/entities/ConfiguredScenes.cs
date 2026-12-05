@@ -1,0 +1,92 @@
+using Grpc.Core;
+using TGame.Server.Engine;
+
+namespace TGame.Server.Logic;
+
+public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
+    ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers)
+{
+    private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
+    private readonly Lock gate = new();
+    private Task? lifetime;
+
+    public Task RunAsync(CancellationToken stop)
+    {
+        lock (gate)
+        {
+            return lifetime ??= logic.InvokeAsync(() => RunHostedAsync(stop), stop);
+        }
+    }
+
+    private async Task RunHostedAsync(CancellationToken stop)
+    {
+        using var group = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var running = new List<Task>();
+        foreach (var definition in configuration.Scenes.Values)
+        {
+            if (definition.Host == host.Name)
+            {
+                running.Add(RunSceneAsync(definition, group));
+            }
+        }
+
+        await Task.WhenAll(running);
+    }
+
+    private async Task RunSceneAsync(SceneDefinition definition, CancellationTokenSource group)
+    {
+        var stop = group.Token;
+        try
+        {
+            var scene = await OpenAsync(definition.Kind, stop);
+            try
+            {
+                var location = new SceneLocation(scene.Id, scene.Entry!.Id);
+                await using var lease = await directory.PublishAsync(definition, location, stop);
+                await Task.Delay(Timeout.InfiniteTimeSpan, stop);
+            }
+            finally
+            {
+                await points.CloseAsync(scene);
+            }
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            // 已接纳的根任务持有清理过程，停机时无需重新入队。
+        }
+        catch
+        {
+            // 单个实例启动失败时，收回同一宿主已发布和仍在登记的实例。
+            group.Cancel();
+            throw;
+        }
+    }
+
+    private async Task<SceneInstance> OpenAsync(SceneKind kind, CancellationToken stop)
+    {
+        while (true)
+        {
+            stop.ThrowIfCancellationRequested();
+            var snapshot = routers.Snapshot;
+            if (snapshot.Members.Count == 0)
+            {
+                await snapshot.Changed.WaitAsync(stop);
+                continue;
+            }
+
+            try
+            {
+                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema), stop);
+            }
+            catch (InvalidOperationException) when (snapshot.Changed.IsCompleted)
+            {
+                // 从读取快照到实体开始登记期间，最后一个 Router 可能已经离开。
+            }
+            catch (Exception error) when (error is IOException or TimeoutException ||
+                error is RpcException { StatusCode: StatusCode.Unavailable or StatusCode.DeadlineExceeded })
+            {
+                await Task.WhenAny(snapshot.Changed, Task.Delay(RegistrationRetry, stop));
+            }
+        }
+    }
+}

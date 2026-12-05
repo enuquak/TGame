@@ -100,6 +100,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     using var closeLogicThread = stop.Register(() => { _ = logicThread.StopAsync(); });
     var workers = new List<Task>();
     Task singlePoint = Task.CompletedTask;
+    Task sceneHosts = Task.CompletedTask;
     Task finalSaves = Task.CompletedTask;
     try
     {
@@ -131,6 +132,12 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
         var points = app.Services.GetRequiredService<ProcessSinglePoints>();
         singlePoint = SuperviseAsync(points.RunAsync(stop), lifetime);
+        if (process.Type == ProcessType.SceneSvr && configuration.Scenes.Count > 0)
+        {
+            var scenes = app.Services.GetRequiredService<ConfiguredScenes>();
+            sceneHosts = SuperviseAsync(scenes.RunAsync(stop), lifetime);
+        }
+
         if (process.Type == ProcessType.BaseSvr && configuration.EntitySave is not null)
         {
             var schedule = app.Services.GetRequiredService<EntitySaveScheduler>();
@@ -150,7 +157,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
             // 持久实体拿到 DB 确认后才关闭连接；故障期间保留冻结数据并重试。
             await finalSaves;
             connections.CancelAfter(TimeSpan.FromSeconds(ShutdownTimeoutSeconds));
-            await singlePoint;
+            await Task.WhenAll(singlePoint, sceneHosts);
         }
         finally
         {

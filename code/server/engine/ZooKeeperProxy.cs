@@ -7,7 +7,7 @@ using org.apache.zookeeper;
 
 namespace TGame.Server.Engine;
 
-public sealed class ZooKeeperProxy : IAsyncDisposable
+public sealed partial class ZooKeeperProxy : IAsyncDisposable
 {
     private const string NodePrefix = "server-";
     private const int WorkerReuseWaitMilliseconds = 1;

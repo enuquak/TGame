@@ -16,6 +16,7 @@ internal static class ServerServices
         // 日志先于配置和容器创建，仍由 App 在所有资源退出后释放。
         services.AddSingleton(log);
         services.AddSingleton<ZooKeeperProxy>();
+        services.AddSingleton<ISceneDirectory>(provider => provider.GetRequiredService<ZooKeeperProxy>());
         services.AddSingleton<IdGenerator>();
         services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
         services.AddSingleton<ServerNode>();
@@ -25,6 +26,7 @@ internal static class ServerServices
         services.AddSingleton<EntityManager>();
         services.AddSingleton<SceneInstances>();
         services.AddSingleton<SceneSinglePoints>();
+        services.AddSingleton<ConfiguredScenes>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {

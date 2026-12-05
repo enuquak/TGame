@@ -1,0 +1,84 @@
+using TGame;
+using YamlDotNet.Serialization;
+
+internal static class SceneConfigurationChecks
+{
+    public static void Run()
+    {
+        var defaults = new ServerConfiguration(Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName));
+        var firstHost = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
+        if (defaults.MainScene?.Kind != SceneKind.World ||
+            defaults.Scenes.Count != 2 ||
+            defaults.Scenes.Values.Count(scene => scene.Kind == SceneKind.Dungeon) != 1 ||
+            defaults.Scenes.Values.Any(scene => scene.Host != firstHost))
+        {
+            throw new Exception("Default scene configuration must place the main world and one dungeon on the first host.");
+        }
+
+        var path = Path.GetTempFileName();
+        try
+        {
+            var core = new SerializerBuilder().Build().Serialize(ConfigurationFixture.CreateDocument());
+            ServerConfiguration Parse(string yaml)
+            {
+                File.WriteAllText(path, core + "\n" + yaml);
+                return new ServerConfiguration(path);
+            }
+
+            var legacy = Parse("");
+            if (legacy.Scenes.Count != 0 || legacy.MainScene is not null)
+            {
+                throw new Exception("Legacy configuration unexpectedly created a scene.");
+            }
+
+            const string scenes = """
+                scenes:
+                  起始城: {kind: World, host: SceneSvr1}
+                  Ice-cave: {kind: Dungeon, host: SceneSvr2}
+                """;
+            var split = Parse(scenes + "\nmainScene: 起始城");
+            if (split.MainScene != new SceneDefinition("起始城", SceneKind.World, firstHost) ||
+                !ReferenceEquals(split.MainScene, split.Scenes["起始城"]) ||
+                split.Scenes["Ice-cave"] != new SceneDefinition("Ice-cave", SceneKind.Dungeon, "SceneSvr2"))
+            {
+                throw new Exception("Custom scene names, kinds or host assignments changed during parsing.");
+            }
+
+            void Reject(string yaml)
+            {
+                try
+                {
+                    Parse(yaml);
+                }
+                catch (InvalidDataException)
+                {
+                    return;
+                }
+
+                throw new Exception($"Expected invalid scene configuration: {yaml}");
+            }
+
+            Reject(scenes);
+            Reject(scenes + "\nmainScene: 未配置");
+            Reject(scenes + "\nmainScene: Ice-cave");
+            Reject("mainScene: Missing");
+            // 双引号 YAML 标量中的转义在解析后成为内部控制字符。
+            foreach (var name in new[] { "", " ", " Home", "Home ", @"Ho\tme" })
+            {
+                Reject($"mainScene: \"{name}\"\nscenes:\n  \"{name}\": {{kind: World, host: SceneSvr1}}");
+            }
+
+            foreach (var entry in new[] { "{host: SceneSvr1}", "{kind: World}", "{kind: World, host: SceneSvr1, extra: 1}",
+                "{kind: 0, host: SceneSvr1}", "{kind: world, host: SceneSvr1}", "{kind: Other, host: SceneSvr1}",
+                "{kind: Dungeon, host: BaseSvr1}", "{kind: Dungeon, host: SceneSvr}", "{kind: Dungeon, host: SceneSvr0}",
+                "{kind: Dungeon, host: SceneSvr01}" })
+            {
+                Reject(scenes + $"\n  Added: {entry}\nmainScene: 起始城");
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+}
