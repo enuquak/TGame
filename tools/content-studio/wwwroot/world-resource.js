@@ -1,6 +1,7 @@
 import { el, button, group } from './ui.js';
 import { kinds, id, resource, definition, problems, simulate, gatherUses, brush } from './world-model.js';
 import { mapView } from './world-map.js';
+import { manifest, sourceOf } from './world-manifest.js';
 
 function input(label,value,change,type='text') {
   const box=el('label',label), control=el('input');
@@ -23,7 +24,7 @@ export function mount(root,ctx) {
   const ui={name:names.find(k=>ctx.data[k].kind==='World') ?? names[0],selected:'',template:'',
     mode:'select',cx:0,cy:0,scale:25,candidates:[],invalid:new Set(),scene:()=>ctx.data[ui.name]};
   const undo=[], redo=[];
-  let timeline=[], time=0, contenders=2, seed=1, density=6, spacing=2, note='';
+  let timeline=[], time=0, contenders=2, seed=1, density=6, spacing=2, dx=1, dy=0, note='';
   let saved=clone(ctx.data), version=ctx.version;
   const localKey='tgame.world-layout/'+location.pathname;
   const point=()=>ui.scene().spawns?.find(p=>p.key===ui.selected && resource(p));
@@ -114,7 +115,16 @@ export function mount(root,ctx) {
           k=>change(()=>{if(k){placement.areaId=k;}else{delete placement.areaId;}})));
       if (placement.resourceTemplate) {
         inspector.append(select('资源模板',placement.resourceTemplate,pairs(templates),k=>change(()=>{placement.resourceTemplate=k;})));
-      } else {editTemplate(inspector,placement);}
+      } else {
+        editTemplate(inspector,placement);
+        inspector.append(button('提取为可复用模板',()=>change(()=>{
+          const key=id('template'), template={};
+          for (const prop of ['kind','name','itemId','capacity','refillSeconds','yieldQuantity']) {
+            if (Object.hasOwn(placement,prop)) {template[prop]=placement[prop];delete placement[prop];}
+          }
+          (scene.resourceTemplates ??={})[key]=template;placement.resourceTemplate=key;ui.template=key;
+        })));
+      }
       const uses=gatherUses(ctx.refs.quests,t?.itemId);
       inspector.append(el('small','采集任务 · '+(uses.join('、') || '无')));
       inspector.append(group('wr-tools',button('复制放置点',()=>change(()=>{
@@ -127,6 +137,30 @@ export function mount(root,ctx) {
       }
       const users=choices.filter(([k])=>scene.spawns.find(s=>s.key===k).areaId===ui.selected);
       inspector.append(el('small','区域引用 · '+(users.map(([k])=>k).join('、') || '无')));
+      const members=(scene.spawns ?? []).filter(p=>p.areaId===ui.selected);
+      inspector.append(group('wr-fields',input('平移 X',dx,v=>{dx=Math.trunc(v)||0;},'number'),
+        input('平移 Y',dy,v=>{dy=Math.trunc(v)||0;},'number')),
+        group('wr-tools',button('平移区域及绑定点',()=>change(()=>{
+          for (const p of [area.min,area.max,...members]) {p.x+=dx;p.y+=dy;}
+        })),button('旋转 90°',()=>change(()=>{
+          const width=area.max.x-area.min.x, height=area.max.y-area.min.y;
+          for (const p of members) {
+            const x=p.x-area.min.x, y=p.y-area.min.y;
+            p.x=area.min.x+height-y;p.y=area.min.y+x;
+          }
+          area.max={x:area.min.x+height,y:area.min.y+width};
+        }))));
+      if (members.length && ui.template) {
+        inspector.append(button('将绑定点替换为当前模板',()=>{
+          if (!confirm('替换 '+members.length+' 个资源的模板？')) {return;}
+          change(()=>{
+            for (const p of members) {
+              for (const key of ['kind','name','itemId','capacity','refillSeconds','yieldQuantity']) {delete p[key];}
+              p.resourceTemplate=ui.template;
+            }
+          });
+        }));
+      }
       const del=remove('删除区域',()=>{delete areas[ui.selected];ui.selected='';});del.disabled=users.length>0;inspector.append(del);
     } else {inspector.append(el('small','选择地图上的资源查看属性。拖动放置点可跨格移动，选中区域后可拖动角点。'));}
     function editTemplate(parent,t) {
@@ -198,7 +232,49 @@ export function mount(root,ctx) {
     }),button('校验并发布配置',async()=>{
       if (await ctx.save()) {note='已发布。新启动的场景进程将读取此版本。';render();}
     },'primary')));
+    const archive=el('input');archive.type='file';archive.accept='.json';archive.hidden=true;
+    archive.onchange=async()=>{
+      try {
+        const file=archive.files[0];
+        if (!file) {return;}
+        const old=JSON.parse(await file.text());
+        if (old.schema!==1 || old.scene!==ui.name || !old.source.points.every(resource)) {
+          throw Error('请选择当前场景的资源布局归档。');
+        }
+        const checked=await manifest(old.scene,old.source);
+        if (scene!==ui.scene()) {throw Error('场景已切换，请重新载入归档。');}
+        if (old.digest!==checked.digest) {throw Error('归档摘要不匹配。');}
+        const layout=old.source, restored=new Map(layout.points.map(p=>[p.key,p]));
+        if (restored.size!==layout.points.length) {throw Error('归档有重复放置 key。');}
+        const points=[];
+        for (const p of scene.spawns ?? []) {
+          if (!resource(p)) {points.push(p);continue;}
+          if (restored.has(p.key)) {points.push(restored.get(p.key));restored.delete(p.key);}
+        }
+        change(()=>{
+          scene.spawns=points.concat([...restored.values()]);
+          scene.resourceTemplates=layout.templates;scene.resourceAreas=layout.areas;ui.selected='';
+        });
+        note='已载入 '+old.digest.slice(0,12)+' 供比较；可撤销或校验后发布。';render();
+      } catch(error){note=error.message;render();}
+    };
+    review.append(archive,group('wr-tools',button('导出已发布版本',async()=>{
+      try {
+        const sceneName=ui.name;
+        if (version!==ctx.version) {version=ctx.version;saved=clone(ctx.data);}
+        const release=await manifest(sceneName,sourceOf(saved[sceneName]));
+        const link=el('a'), blob=new Blob([JSON.stringify(release,null,2)],{type:'application/json'});
+        link.href=URL.createObjectURL(blob);link.download=release.scene+'-'+release.digest.slice(0,12)+'.json';
+        link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+      } catch(error){note=error.message;render();}
+    }),button('载入旧版对照',()=>archive.click())));
     for (const name of changed) {
+      for (const [key,label] of [['resourceAreas','区域'],['resourceTemplates','模板']]) {
+        const a=saved[name]?.[key] ?? {}, b=ctx.data[name][key] ?? {};
+        for (const k of new Set([...Object.keys(a),...Object.keys(b)])) {
+          if (JSON.stringify(a[k])!==JSON.stringify(b[k])) {review.append(el('small',name+' / '+label+' '+(b[k]?.name ?? a[k]?.name)+' · '+k));}
+        }
+      }
       const before=new Map((saved[name]?.spawns ?? []).filter(resource).map(p=>[p.key,p]));
       const after=new Map((ctx.data[name].spawns ?? []).filter(resource).map(p=>[p.key,p]));
       for (const key of new Set([...before.keys(),...after.keys()])) {

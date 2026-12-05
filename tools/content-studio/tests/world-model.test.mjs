@@ -1,3 +1,4 @@
+import {manifest,sourceOf} from '../wwwroot/world-manifest.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {brush, gatherUses, gridOf, problems, simulate} from '../wwwroot/world-model.js';
@@ -40,4 +41,17 @@ test('同种子候选可重复，与阻挡、间距及 Gather 引用一致',()=>
     assert.ok([...list.slice(0,i),shoal].every(c=>Math.hypot(c.x-p.x,c.y-p.y)>=2));
   }
   assert.deepEqual(gatherUses({q:{steps:[{source:'Talk',target:'fish'},{source:'Gather',target:'fish'}]}},'fish'),['q · q · 步骤 2']);
+});
+
+test('已发布版本导出摘要可重复，移动只改变对应格且保留原归档',async()=>{
+  const first=await manifest('MainWorld',sourceOf(scene));
+  const repeat=await manifest('MainWorld',sourceOf(structuredClone(scene)));
+  assert.equal(repeat.digest,first.digest);
+  const moved=structuredClone(scene);
+  moved.spawns[0].x=-1;
+  const next=await manifest('MainWorld',sourceOf(moved));
+  assert.notEqual(next.digest,first.digest);
+  assert.equal(next.cells['-1,0'][0].key,first.cells['0,0'][0].key);
+  assert.equal(first.source.points[0].x,5);
+  assert.deepEqual(next.areaCells.bank,[-1,-1,0,0]);
 });

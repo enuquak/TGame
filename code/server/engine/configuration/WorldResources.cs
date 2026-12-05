@@ -52,6 +52,7 @@ public sealed partial class ServerConfiguration
                 template is null ||
                 template.Kind is not (SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish) ||
                 string.IsNullOrWhiteSpace(template.Name) ||
+                string.IsNullOrWhiteSpace(template.ItemId) ||
                 !Items.ContainsKey(template.ItemId) ||
                 template.YieldQuantity <= 0 ||
                 template.Capacity <= 0 ||
@@ -88,7 +89,7 @@ public sealed partial class ServerConfiguration
         {
             throw new InvalidDataException($"Invalid area for {name}/{spawn.Key} ({spawn.X},{spawn.Y}).");
         }
-        if (spawn.IsResource && (!Items.ContainsKey(spawn.ItemId) ||
+        if (spawn.IsResource && (string.IsNullOrWhiteSpace(spawn.ItemId) || !Items.ContainsKey(spawn.ItemId) ||
             scene.ResourceAreas.Values.Any(region => region.Excluded && region.Contains(spawn.X, spawn.Y))))
         {
             throw new InvalidDataException($"Invalid item or forbidden position for {name}/{spawn.Key} ({spawn.X},{spawn.Y}).");

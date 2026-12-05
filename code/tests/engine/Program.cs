@@ -88,6 +88,15 @@ try
         return 0;
     }
 
+    if (args is ["--world-resource-qa", var publishedPath])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await WorldResourceChecks.RunAsync(services, publishedPath, timeout.Token);
+        Console.WriteLine("PASS published placements, scene isolation and authoritative refill.");
+        return 0;
+    }
+
     if (args is ["--monster-decision" or "--monster-path" or "--attack-target" or "--attack-damage" or "--monster-death"])
     {
         await MonsterChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
