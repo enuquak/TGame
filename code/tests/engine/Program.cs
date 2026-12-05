@@ -57,6 +57,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--quests"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await QuestChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS player quest triggers.");
+        return 0;
+    }
+
     if (args is ["--inventory"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

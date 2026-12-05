@@ -12,7 +12,7 @@ using YamlDotNet.Serialization.NamingConventions;
 namespace TGame;
 
 /// <summary>统一加载、校验并持有服务器配置及连接规则，由宿主注册为 IoC 单例。</summary>
-public sealed class ServerConfiguration
+public sealed partial class ServerConfiguration
 {
     public const string FileName = "server.yaml";
     public const string IncludeKey = "include";
@@ -102,6 +102,7 @@ public sealed class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
+        Quests = ParseQuests(document.Quests, Items);
         Scenes = ParseScenes(document.Scenes);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
@@ -495,6 +496,7 @@ public sealed class ServerConfiguration
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
         public SceneSpaceOptions SceneSpace { get; init; } = new();
+        public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
         public Dictionary<string, string> Items { get; init; } = new(StringComparer.Ordinal);

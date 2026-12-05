@@ -1,0 +1,9 @@
+quests:
+  gather_wood:
+    displayName: 收集原木
+    steps:
+      - { source: Gather, target: wood, required: 2 }
+  meet_guide:
+    displayName: 拜访向导
+    steps:
+      - { source: Talk, target: guide, required: 1 }

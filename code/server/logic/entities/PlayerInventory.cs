@@ -49,6 +49,7 @@ public sealed partial class Player
 
         // 重投也等待保存。上次可能已经修改内存，但数据库确认仍未知。
         await Archive.SaveAsync(stop);
+        await ApplyQuestEventAsync(Id, request.SettlementId, QuestEventSource.Gather, saved.ItemId, config, stop);
         return new SettlementReceipt
         {
             SettlementId = request.SettlementId,

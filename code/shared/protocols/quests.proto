@@ -1,0 +1,24 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+// Scene 交谈确认后投递，重试保留原事件 ID 和 NPC 配置标识。
+message ConfirmedNpcTalk {
+  string event_id = 1;
+  string base_id = 2;
+  string npc_id = 3;
+}
+
+// 重投已入包的采集事件时，从角色收据读取实际目标。
+message ConfirmedGather {
+  string settlement_id = 1;
+  string base_id = 2;
+}
+
+message QuestEventResult {
+  string event_id = 1;
+  string source = 2;
+  string target_id = 3;
+  // 任务实例标识 -> 命中步骤（从 1 开始）。
+  map<string, int32> matched_steps = 4;
+}
