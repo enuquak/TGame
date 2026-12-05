@@ -19,11 +19,8 @@ if (!(Test-Path -LiteralPath $yamlAssembly))
     throw '缺少 YAML 依赖，请先运行 dotnet restore code/server/engine/TGame.Server.Engine.csproj。'
 }
 Add-Type -Path $yamlAssembly
-$sources = @('ProcessType.cs', 'ServerGroup.cs', 'ServerRunFiles.cs', 'ServerConfiguration.cs', 'EngineEnvironment.cs',
-    'SceneSpaceOptions.cs', 'SceneKind.cs', 'SceneDefinition.cs', 'MongoStorageSettings.cs', 'RedisStorageSettings.cs',
-    'EntityStorageOptions.cs', 'EntitySaveOptions.cs' | ForEach-Object {
-    Join-Path $engineDirectory "configuration/$_"
-})
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $engineDirectory 'configuration') -Filter '*.cs' -File |
+    ForEach-Object FullName)
 $sources += Join-Path $engineDirectory 'identifiers/IdText.cs'
 $sources += Join-Path $engineDirectory 'identifiers/IdGeneratorOptions.cs'
 $sources += Join-Path $engineDirectory 'ZooKeeperOptions.cs'
