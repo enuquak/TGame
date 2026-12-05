@@ -21,6 +21,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
     public void Bind(EntityMethods methods)
     {
         methods.BindRequest<SceneSinglePoint, AdmitPlayer, SceneAdmission>(AdmitAsync);
+        methods.BindRequest<SceneSinglePoint, TransferPlayer, SceneAdmission>(TransferAsync);
         methods.BindRequest<PlayerSoul, GetSoulLocation, SoulLocation>((soul, _, stop) =>
         {
             stop.ThrowIfCancellationRequested();
@@ -39,6 +40,36 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
                 Y = soul.Visit.Y
             });
         });
+    }
+
+    private async Task<SceneAdmission> TransferAsync(SceneSinglePoint point, TransferPlayer request, CancellationToken stop)
+    {
+        var kind = request.Destination switch
+        {
+            TransferPlayer.Types.Destination.World => SceneKind.World,
+            TransferPlayer.Types.Destination.Dungeon => SceneKind.Dungeon,
+            _ => throw new RpcException(new Status(StatusCode.InvalidArgument, "A destination kind is required."))
+        };
+
+        if (point.Scene.Id != request.SceneId || point.Scene.Kind != kind)
+        {
+            throw Conflict("The destination entry does not match the requested scene.");
+        }
+
+        if (entities.Find(request.SoulId) is not PlayerSoul soul || soul.BaseId != request.BaseId)
+        {
+            throw Conflict("No matching active PlayerSoul on the destination host.");
+        }
+
+        var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop);
+        return new SceneAdmission
+        {
+            BaseId = soul.BaseId,
+            SoulId = soul.Id,
+            SceneId = visit.SceneId,
+            EntryId = visit.EntryId,
+            Version = visit.Version
+        };
     }
 
     private async Task<SceneAdmission> AdmitAsync(SceneSinglePoint point, AdmitPlayer request, CancellationToken stop)

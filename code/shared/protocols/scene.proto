@@ -25,6 +25,21 @@ message SceneAdmission {
   string version = 5;
 }
 
+// Base 将请求发送到目标场景入口，SceneSvr 只移交本机已绑定的 Soul。
+message TransferPlayer {
+  string base_id = 1;
+  string soul_id = 2;
+  string scene_id = 3;
+  string version = 4;
+  string request_id = 5;
+  enum Destination {
+    UNSPECIFIED = 0;
+    WORLD = 1;
+    DUNGEON = 2;
+  }
+  Destination destination = 6;
+}
+
 message GetSoulLocation {}
 
 message SoulLocation {

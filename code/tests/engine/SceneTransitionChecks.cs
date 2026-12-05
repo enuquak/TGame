@@ -13,6 +13,7 @@ internal static class SceneTransitionChecks
         await logic.InvokeAsync(async () =>
         {
             await CheckReplayAndPositionAsync(logic, services.Ids, deadline.Token);
+            await LocalSceneTransferChecks.RunAsync(services, logic, deadline.Token);
             await CheckCompetitionAsync(logic, services.Ids, deadline.Token);
             await CheckFailureAndCloseAsync(logic, services.Ids, deadline.Token);
         }, deadline.Token);

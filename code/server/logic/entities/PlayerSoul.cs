@@ -45,6 +45,27 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair
         }
     }
 
+    internal Task<SceneVisitResult> TransferAsync(SceneSinglePoint destination, string version, string requestId,
+        CancellationToken stop)
+    {
+        var target = destination.Scene;
+        return Visit.TransitionAsync(version, requestId, destination.Id, _ =>
+        {
+            var source = Scene;
+            if (source?.Entry is null || source.Kind == target.Kind || source.FindMember(Id) != this)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "Invalid source scene membership."));
+            }
+
+            if (target.Entry != destination)
+            {
+                throw new RpcException(new Status(StatusCode.Unavailable, "The destination entry is closed."));
+            }
+
+            return Task.FromResult((target.Id, destination.Id));
+        }, () => MoveTo(target), stop);
+    }
+
     protected override Task OnDestroyAsync(CancellationToken stop)
     {
         Visit.Close();
