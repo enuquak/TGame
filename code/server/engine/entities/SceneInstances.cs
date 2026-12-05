@@ -92,10 +92,12 @@ public abstract class SceneMember(string id) : EntityBase(id)
 
     protected internal virtual bool IsVisibleInScene => true;
 
-    protected void RefreshVisibility()
+    protected void RefreshVisibility() => RefreshVisibility(false);
+
+    protected void RefreshVisibility(bool terminal)
     {
         VerifyAccess();
-        scene?.RefreshVisible(this);
+        scene?.RefreshVisible(this, terminal);
     }
 
     private void VerifyAccess()

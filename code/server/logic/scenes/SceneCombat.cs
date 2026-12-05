@@ -38,19 +38,21 @@ public sealed partial class SceneVisit
         var scene = player.Scene!;
         var rules = scene.Space;
         long now = clock.GetTimestamp();
-        if (scene.FindMember(request.TargetId) is not SceneMonster monster ||
-            monster.Scene != scene ||
-            !scene.VisibleTo(player.Id).Contains(monster))
+        if (scene.FindMember(request.TargetId) is not SceneMonster monster || monster.Scene != scene)
         {
             result.Reason = "target_unavailable";
         }
-        else if (monster.State.Hp == 0)
+        else if (monster.Hp == 0 && InReach(player, monster, rules))
         {
             result.Reason = "dead";
             result.Dead = true;
             result.MaxHp = rules.MonsterMaxHp;
         }
-        else if (Math.Abs((long)player.X - monster.X) + Math.Abs((long)player.Y - monster.Y) > rules.AttackRange)
+        else if (!scene.VisibleTo(player.Id).Contains(monster))
+        {
+            result.Reason = "target_unavailable";
+        }
+        else if (!InReach(player, monster, rules))
         {
             result.Reason = "out_of_range";
         }
@@ -64,15 +66,38 @@ public sealed partial class SceneVisit
             lastAttack = now;
             result.Accepted = true;
             result.Hit = true;
-            monster.State.Hp = Math.Max(0, monster.State.Hp - rules.AttackDamage);
-            result.Hp = monster.State.Hp;
+            monster.TakeHit(rules.AttackDamage);
+            result.Hp = monster.Hp;
             result.MaxHp = rules.MonsterMaxHp;
             result.Dead = result.Hp == 0;
-            result.Reason = "hit";
+            result.Reason = result.Dead ? "killed" : "hit";
         }
 
         attackSequence = request.Sequence;
         receipts.Add(request.Sequence, result);
         return result;
+    }
+
+    private static bool InReach(PlayerSoul player, SceneMonster monster, SceneSpaceOptions rules) =>
+        Math.Abs((long)player.X - monster.X) + Math.Abs((long)player.Y - monster.Y) <= rules.AttackRange;
+}
+
+public sealed partial class SceneMonster
+{
+    internal void TakeHit(int damage)
+    {
+        if (Scene == null || Hp <= 0)
+        {
+            return;
+        }
+
+        State.Hp = Math.Max(0, Hp - damage);
+        if (Hp == 0)
+        {
+            Target = null;
+            Intent = MonsterIntent.Wait;
+            Status = NodeStatus.Success;
+            RefreshVisibility(terminal: true);
+        }
     }
 }

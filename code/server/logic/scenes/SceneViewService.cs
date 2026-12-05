@@ -86,12 +86,18 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
 
         foreach (var change in edges)
         {
-            view.Changes.Add(new VisibilityEdge
+            var edge = new VisibilityEdge
             {
                 Revision = change.Revision,
                 ActorId = change.ActorId,
                 Entered = change.Entered
-            });
+            };
+            if (change.Terminal)
+            {
+                edge.Dead = true;
+                edge.Hp = 0;
+            }
+            view.Changes.Add(edge);
         }
 
         return view;
@@ -110,7 +116,7 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
         };
         if (member is SceneMonster monster)
         {
-            actor.Hp = monster.State.Hp;
+            actor.Hp = monster.Hp;
             actor.MaxHp = monster.Scene!.Space.MonsterMaxHp;
             actor.Behavior = monster.Intent.ToString();
             actor.BehaviorStatus = monster.Status.ToString();

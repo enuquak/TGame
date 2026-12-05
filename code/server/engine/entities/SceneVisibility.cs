@@ -9,7 +9,7 @@ public interface ISceneVisible
     int Y { get; }
 }
 
-public sealed record SceneVisibilityChange(long Revision, string ActorId, bool Entered);
+public sealed record SceneVisibilityChange(long Revision, string ActorId, bool Entered, bool Terminal = false);
 
 public sealed partial class SceneInstance
 {
@@ -19,7 +19,7 @@ public sealed partial class SceneInstance
         internal readonly Queue<SceneVisibilityChange> History = [];
         internal long Revision { get; private set; }
 
-        internal void Set(SceneMember member, bool visible)
+        internal void Set(SceneMember member, bool visible, bool terminal = false)
         {
             bool changed = visible ? Members.Add(member) : Members.Remove(member);
             if (!changed)
@@ -27,7 +27,7 @@ public sealed partial class SceneInstance
                 return;
             }
 
-            History.Enqueue(new SceneVisibilityChange(++Revision, member.Id, visible));
+            History.Enqueue(new SceneVisibilityChange(++Revision, member.Id, visible, terminal));
             if (History.Count > historyCapacity)
             {
                 History.Dequeue();
@@ -55,12 +55,12 @@ public sealed partial class SceneInstance
         return reset ? [] : view.History.Where(change => change.Revision > after).ToArray();
     }
 
-    internal void RefreshVisible(SceneMember member)
+    internal void RefreshVisible(SceneMember member, bool terminal)
     {
         logic.VerifyAccess();
         if (member is not ISceneVisible actor || !member.IsVisibleInScene)
         {
-            RemoveVisible(member);
+            RemoveVisible(member, terminal);
             return;
         }
 
@@ -88,7 +88,7 @@ public sealed partial class SceneInstance
         }
     }
 
-    private void RemoveVisible(SceneMember member)
+    private void RemoveVisible(SceneMember member, bool terminal = false)
     {
         if (!views.Remove(member.Id, out var view))
         {
@@ -97,7 +97,7 @@ public sealed partial class SceneInstance
 
         foreach (var other in view.Members)
         {
-            views[other.Id].Set(member, false);
+            views[other.Id].Set(member, false, terminal);
         }
     }
 }

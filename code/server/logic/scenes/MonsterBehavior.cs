@@ -56,7 +56,7 @@ public sealed partial class SceneMonster
 
     internal void Tick(SceneInstance scene)
     {
-        if (Scene != scene || scene.Entry is null)
+        if (Scene != scene || scene.Entry is null || Hp <= 0)
         {
             return;
         }

@@ -37,6 +37,9 @@ message VisibilityEdge {
   int64 revision = 1;
   string actor_id = 2;
   bool entered = 3;
+  // 终态离开时携带死亡标识与零生命，沿视野游标重放。
+  bool dead = 4;
+  optional int32 hp = 5;
 }
 
 message SceneView {

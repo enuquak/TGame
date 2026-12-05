@@ -17,9 +17,11 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
     public string Kind => "npc";
 }
 
-public sealed partial class SceneMonster(string id, SceneSpawn spawn, MonsterStateState state) : SpawnedResident(id, spawn), ISceneVisible
+public sealed partial class SceneMonster(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
-    internal MonsterStateState State { get; } = state;
+    private MonsterStateState State => point.Properties.Monsters[Spawn.Key];
+    internal int Hp => State.Hp;
+    protected override bool IsVisibleInScene => Hp > 0;
     public override int X => State.X;
     public override int Y => State.Y;
     public string Kind => "monster";

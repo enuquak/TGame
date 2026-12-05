@@ -40,6 +40,57 @@ internal static class CombatChecks
         return Call<SceneView>(methods, request);
     }
 
+    internal static async Task DeathAsync(LogicThread logic, EntityManager entities, PlayerSoul player,
+        PlayerSoul witness, SceneMonster monster)
+    {
+        var clock = new Clock();
+        var methods = new PeerRpcMethods();
+        new SceneViewService(logic, entities, clock).Bind(methods);
+        var request = Target(player, monster);
+        var scene = player.Scene!;
+        var rules = scene.Space;
+        await player.Visit.ReportPositionAsync(request.Version, _ => Task.FromResult((monster.X, monster.Y)));
+        var initial = await View(methods, witness);
+        while (monster.Hp > rules.AttackDamage)
+        {
+            await Call<AttackResult>(methods, request);
+            clock.Milliseconds += rules.AttackIntervalMilliseconds;
+            request.Sequence++;
+        }
+
+        var terminal = await Task.WhenAll(Call<AttackResult>(methods, request), Call<AttackResult>(methods, request));
+        var location = (monster.X, monster.Y);
+        monster.Tick(scene);
+        var ended = await View(methods, witness, initial.Revision);
+        var edge = ended.Changes.Single(change => change.ActorId == monster.Id);
+        if (!terminal[0].Equals(terminal[1]) ||
+            !terminal[0].Dead ||
+            terminal[0].Hp != 0 ||
+            ended.Entities.Any(actor => actor.Id == monster.Id) ||
+            edge.Entered || !edge.Dead || !edge.HasHp || edge.Hp != 0 ||
+            (monster.X, monster.Y) != location)
+        {
+            throw new Exception("Lethal replay must produce one terminal edge and no living actor.");
+        }
+
+        request.Sequence++;
+        clock.Milliseconds += rules.AttackIntervalMilliseconds;
+        var dead = await Call<AttackResult>(methods, request);
+        var after = await View(methods, witness, ended.Revision);
+        if (dead.Accepted || !dead.Dead || dead.Reason != "dead" || after.Changes.Count != 0)
+        {
+            throw new Exception("A dead monster cannot accept another hit or publish another edge.");
+        }
+
+        await entities.DestroyAsync(monster.Id);
+        request.Sequence++;
+        if ((await Call<AttackResult>(methods, request)).Reason != "target_unavailable" ||
+            (await View(methods, witness, after.Revision)).Changes.Count != 0)
+        {
+            throw new Exception("Removing a dead target must preserve its final AOI state.");
+        }
+    }
+
     internal static async Task DamageAsync(LogicThread logic, EntityManager entities, PlayerSoul player,
         PlayerSoul witness, SceneMonster monster)
     {

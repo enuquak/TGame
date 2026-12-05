@@ -18,7 +18,7 @@ public sealed partial class SceneSinglePoint
         {
             state.Hp = Scene.Space.MonsterMaxHp;
         }
-        return new SceneMonster(id, spawn, state);
+        return new SceneMonster(id, spawn, this);
     }
 
     internal bool CanWalkStraight(GridCell from, GridCell to)
