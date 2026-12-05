@@ -57,6 +57,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--inventory"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await InventoryChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS player inventory.");
+        return 0;
+    }
+
     if (args is ["--gate-distributed"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

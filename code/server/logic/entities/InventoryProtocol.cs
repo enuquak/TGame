@@ -1,0 +1,22 @@
+using TGame.Business;
+using TGame.Server.Engine;
+
+namespace TGame.Server.Logic;
+
+public static class InventoryProtocol
+{
+    public static void Bind(EntityMethods methods, ServerConfiguration configuration)
+    {
+        methods.BindRequest<Player, GetItemCatalog, ItemCatalog>((_, _, stop) =>
+        {
+            stop.ThrowIfCancellationRequested();
+            var catalog = new ItemCatalog();
+            foreach (var (id, name) in configuration.Items)
+            {
+                catalog.Names.Add(id, name);
+            }
+
+            return Task.FromResult(catalog);
+        });
+    }
+}

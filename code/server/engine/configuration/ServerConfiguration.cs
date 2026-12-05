@@ -37,6 +37,7 @@ public sealed class ServerConfiguration
     public SceneSpaceOptions SceneSpace { get; }
     public SceneDefinition? MainScene { get; }
     public SceneDefinition? DefaultDungeon { get; }
+    public IReadOnlyDictionary<string, string> Items { get; }
 
     public static string ConfigurationPath => Path.Combine("code", "server", "config", FileName);
     public string SourcePath { get; }
@@ -94,6 +95,13 @@ public sealed class ServerConfiguration
         targets = ValidateTargets(ParseTargets(document.Connections));
         SceneSpace = document.SceneSpace ?? throw new InvalidDataException("sceneSpace cannot be null.");
         SceneSpace.Validate();
+        if (document.Items is null || document.Items.Any(item =>
+            string.IsNullOrWhiteSpace(item.Key) || item.Key.Trim() != item.Key || string.IsNullOrWhiteSpace(item.Value)))
+        {
+            throw new InvalidDataException("Each item requires an exact ID and a display name.");
+        }
+
+        Items = new ReadOnlyDictionary<string, string>(document.Items);
         Scenes = ParseScenes(document.Scenes);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
@@ -489,6 +497,7 @@ public sealed class ServerConfiguration
         public SceneSpaceOptions SceneSpace { get; init; } = new();
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
+        public Dictionary<string, string> Items { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
         public MongoStorageSettings? Mongo { get; init; }
         public RedisStorageSettings? Redis { get; init; }

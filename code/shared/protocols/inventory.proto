@@ -1,0 +1,8 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message GetItemCatalog {}
+message ItemCatalog {
+  map<string, string> names = 1;
+}

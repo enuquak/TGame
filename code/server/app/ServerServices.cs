@@ -88,6 +88,7 @@ internal static class ServerServices
             BaseEntityProtocol.Bind(methods);
             SceneProtocol.Bind(methods);
             PlayerPairProtocol.Bind(methods);
+            InventoryProtocol.Bind(methods, configuration);
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();
