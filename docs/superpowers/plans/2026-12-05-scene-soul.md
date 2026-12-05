@@ -51,3 +51,11 @@
 给 `EntityManager` 增加在宿主内部按既有 ID 创建运行时实体的入口。复用 `BeginWithId` 和 `CreateRegisteredAsync` 的冲突检查、登记屏障与失败清理，使 Soul 能使用 Base 已分配的 ID，无须读取一份独立的 Soul 存档。
 
 **定向验收**　预分配 ID 的实体只在全部当前 Router 确认后可见。同时用相同 ID 创建两次最多激活一份，登记失败会清理占位，随后可重试。 检查入口为 `--player-soul`。
+
+## S06 玩家 Base 与 Soul 的双向绑定
+
+**前置**　S04、S05。
+
+玩家实体用对方的 ID 建立关系。Base 返回已分配的 `SoulId`。Soul 激活时接收并保留 `BaseId`。已有配对的重复请求返回同一关系，冲突配对在修改前拒绝。通过实体 RPC 按 ID 回查，释放运行时 Soul 后 Base 仍持有持久身份。
+
+**定向验收**　从 Base 查到 Soul，再从 Soul 查回原 Base。重复同一绑定不会增加实体。尝试将同一 Soul 绑定到另一 Base 时，原关联仍可双向查询。 检查入口为 `--player-soul`。
