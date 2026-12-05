@@ -36,10 +36,27 @@ input{width:100%;padding:11px;border:1px solid #9baf98;border-radius:2px;backgro
 .hud{background:#203d36;color:#fff0cd;border-bottom:3px solid #102e28}
 .overline{font-size:12px;letter-spacing:.15em;color:#d5c28b}.hud h1{margin:3px 0 0;font-size:clamp(22px,3vw,34px)}
 .position{text-align:right;display:grid;gap:4px}.position span{font:13px Consolas,monospace;color:#d6dec5}
-.field{--unit:clamp(10px,1.75vw,19px);position:relative;isolation:isolate;overflow:hidden;height:clamp(300px,58vh,580px);image-rendering:pixelated;background-repeat:repeat;background-size:calc(var(--unit)*40) calc(var(--unit)*40);background-position:calc(50% + var(--unit)*var(--camera-x)) calc(50% + var(--unit)*var(--camera-y))}
+.field {
+    --unit: clamp(23px, min(5.8vw, 6.5vh), 52px);
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    height: clamp(300px, 58vh, 580px);
+    image-rendering: pixelated;
+    background-repeat: repeat;
+    background-size: calc(var(--unit) * 16) calc(var(--unit) * 16);
+    background-position: calc(50% + var(--unit) * var(--camera-x)) calc(50% + var(--unit) * var(--camera-y));
+}
 .world{background-color:#849b5c;background-image:url('meadow.png')}.dungeon{background-color:#48465a;background-image:url('vault.png')}
 .actor{position:absolute;left:calc(50% + var(--unit)*var(--offset-x));top:calc(50% + var(--unit)*var(--offset-y));display:grid;justify-items:center;align-content:end;transform:translate(-50%,-100%);pointer-events:none}
-.actor img{display:block;height:calc(var(--unit)*2.8);width:auto;image-rendering:pixelated;filter:drop-shadow(2px 3px 0 #193a383d)}
+.actor img {
+    display: block;
+    height: clamp(32px, min(5vw, 7.5vh), 52px);
+    width: auto;
+    image-rendering: pixelated;
+    filter: drop-shadow(2px 3px 0 #193a383d);
+}
+.actor:focus-within { z-index: 2; }
 .nameplate{color:white;background:#203b34e0;font-weight:600;font-size:12px;white-space:nowrap;padding:2px 6px;border:1px solid #cfdec399;margin-bottom:3px}
 .actor.self{z-index:1}.self .nameplate{background:#ffe49f;color:#342e25;border-color:#584a32}.self:after{content:"";position:absolute;z-index:-1;bottom:-3px;width:65%;height:6px;background:#f9cc78;border:2px solid #514f3b;border-radius:50%}
 .scene-status{padding:26px;background:#f1e7cc}.scene-bar{border-top:2px solid #bcbca4;min-height:46px;padding-block:10px}

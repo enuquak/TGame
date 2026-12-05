@@ -32,8 +32,8 @@ public partial class SceneView
     private bool CanTravel => keyboard is not null && !transferring && pendingTravelId is null;
     private bool InWorld => activeEntry.Kind == SceneSnapshot.World;
     private string TravelLabel => InWorld ? "入口 · 进入副本" : "出口 · 返回主场景";
-    private double CameraX => Math.Round(snapshot!.Self.X / 12) * 12;
-    private double CameraY => Math.Round(snapshot!.Self.Y / 10) * 10;
+    private double CameraX => Math.Round(snapshot!.Self.X / 6) * 6;
+    private double CameraY => Math.Round(snapshot!.Self.Y / 4) * 4;
     private string TerrainStyle => FormattableString.Invariant($"--camera-x:{-CameraX};--camera-y:{CameraY}");
     private static string Coord(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
