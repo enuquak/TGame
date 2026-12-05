@@ -231,6 +231,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         return new GateSnapshot(view.SceneId, view.Version, current.Destination.Kind, current.Destination.Name,
             view.SelfId, actors)
         {
+            BlockId = view.BlockId, BlockEpoch = view.BlockEpoch, BlockHost = view.BlockHost,
             LastSequence = view.LastSequence,
             Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed, info.ChallengeId) : null,
             Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()

@@ -5,7 +5,7 @@ namespace TGame.Server.Logic;
 
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
     ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities,
-    GameLog log, TimeProvider? clock = null)
+    GameLog log, TimeProvider? clock = null, WorldBlockTransport? worldTransport = null)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
@@ -66,7 +66,20 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 await InitializeAsync(point, definition, stop);
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
-                await point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, stop);
+                if (scene.Partitions != null && worldTransport != null && configuration.Group.GetStartupMinimum(ProcessType.SceneSvr) > 1)
+                {
+                    point.Hosting = new WorldBlockHosting(point, definition, configuration, worldTransport);
+                    using var simulation = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                    var hosting = point.Hosting.RunAsync(simulation.Token);
+                    var ticking = point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, simulation.Token);
+                    await Task.WhenAny(hosting, ticking);
+                    simulation.Cancel();
+                    await Task.WhenAll(hosting, ticking);
+                }
+                else
+                {
+                    await point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, stop);
+                }
             }
             finally
             {

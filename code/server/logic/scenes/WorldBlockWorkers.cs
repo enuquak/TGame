@@ -44,6 +44,10 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         var id = (key.SceneId, key.Block);
         lock (gate)
         {
+            if (call.HasProbe)
+            {
+                return new WorldBlockReply { Key = key.Clone(), RemainingCapacity = config.SceneSpace.WorldHostCapacity - slots.Count };
+            }
             slots.TryGetValue(id, out var slot);
             if (call.Install != null)
             {
@@ -87,6 +91,9 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
                     slots.Remove(id);
                     retired[id] = key.Epoch;
                     break;
+                case WorldBlockCall.OperationOneofCase.Move when !slot.Frozen:
+                    reply.Moved = Move(slot, definition, call.Move);
+                    break;
                 case WorldBlockCall.OperationOneofCase.Gather when !slot.Frozen:
                     reply.Grant = Gather(slot, definition, call.Gather);
                     reply.Image = new WorldBlockImage();
@@ -120,6 +127,52 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
             }
             return reply;
         }
+    }
+
+    private WorldMoved Move(Slot slot, SceneDefinition definition, WorldMove request)
+    {
+        var space = config.SceneSpace;
+        if (!IdText.IsValid(request.Soul) ||
+            !IdText.IsValid(request.Visit) ||
+            request.Sequence <= 0 ||
+            !SceneVisit.IsCardinal(request.Dx, request.Dy))
+        {
+            throw Error(StatusCode.InvalidArgument, "Invalid World movement.");
+        }
+
+        var key = $"{request.Soul}/{request.Visit}";
+        slot.Image.Movements.TryGetValue(key, out var prior);
+        if (prior != null && request.Sequence <= prior.Request.Sequence)
+        {
+            if (prior.Request.Equals(request))
+            {
+                return prior.Clone();
+            }
+            throw Error(StatusCode.FailedPrecondition, "Stale World movement.");
+        }
+
+        long now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var result = new WorldMoved { Request = request.Clone(), X = request.X, Y = request.Y };
+        if (prior != null)
+        {
+            result.LastStepMs = prior.LastStepMs;
+        }
+
+        if (!request.Cooling && (prior == null || now - prior.LastStepMs >= space.MoveIntervalMilliseconds))
+        {
+            var from = new GridCell(request.X, request.Y);
+            var next = SceneVisit.NextCell(from, request.Dx, request.Dy, space);
+            if (SceneSinglePoint.CanWalkStraight(definition.BlockedCells, from, next))
+            {
+                result.X = next.X;
+                result.Y = next.Y;
+            }
+            result.TookStep = true;
+            result.LastStepMs = now;
+        }
+
+        slot.Image.Movements[key] = result;
+        return result.Clone();
     }
 
     private WorldGrant Gather(Slot slot, SceneDefinition definition, WorldGather request)

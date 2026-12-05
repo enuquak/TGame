@@ -54,6 +54,12 @@ public sealed partial class SceneInstance
         }
     }
 
+    public IReadOnlyList<SceneMember> VisibleMembers()
+    {
+        logic.VerifyAccess();
+        return members.Values.Where(member => member is ISceneVisible && member.IsVisibleInScene).ToArray();
+    }
+
     public SceneMember[] SnapshotMembers()
     {
         logic.VerifyAccess();

@@ -22,8 +22,11 @@ public sealed partial class SceneSinglePoint
     }
 
     internal bool CanWalkStraight(GridCell from, GridCell to)
+        => CanWalkStraight(BlockedCells, from, to);
+
+    internal static bool CanWalkStraight(IReadOnlySet<GridCell> blocked, GridCell from, GridCell to)
     {
-        foreach (var cell in BlockedCells)
+        foreach (var cell in blocked)
         {
             if (cell.X >= Math.Min(from.X, to.X) && cell.X <= Math.Max(from.X, to.X) &&
                 cell.Y >= Math.Min(from.Y, to.Y) && cell.Y <= Math.Max(from.Y, to.Y))

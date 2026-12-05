@@ -15,22 +15,30 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
     {
         methods.Bind<GetSceneView, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
-                soul => Read(soul, request.HasAfterRevision ? request.AfterRevision : null), stop));
+                soul => ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop), stop));
 
         methods.Bind<MoveScenePlayer, SceneView>((peer, request, stop) =>
-            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, soul =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, async soul =>
             {
-                soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock, soul.Scene.Entry as SceneSinglePoint);
-                return Read(soul, request.HasAfterRevision ? request.AfterRevision : null);
+                var point = soul.Scene!.Entry as SceneSinglePoint;
+                if (point?.Hosting is { } hosting)
+                {
+                    await hosting.MoveAsync(soul, request, clock, stop);
+                }
+                else
+                {
+                    soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock, point);
+                }
+                return await ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop);
             }, stop));
 
         methods.Bind<AttackTarget, AttackResult>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
-                soul => soul.Visit.Attack(soul, request, clock), stop));
+                soul => Task.FromResult(soul.Visit.Attack(soul, request, clock)), stop));
     }
 
     private Task<TResult> OnSceneAsync<TResult>(PeerIdentity peer, string soulId, string sceneId, string version,
-        Func<PlayerSoul, TResult> action, CancellationToken stop)
+        Func<PlayerSoul, Task<TResult>> action, CancellationToken stop)
     {
         if (!ServerProcess.TryParse(peer.Name, out var process) || process.Type != ProcessType.GateSvr)
         {
@@ -60,11 +68,11 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "This Gate generation does not control the Soul."));
             }
 
-            return Task.FromResult(action(soul));
+            return action(soul);
         }, stop);
     }
 
-    private static SceneView Read(PlayerSoul soul, long? after)
+    private static Task<SceneView> ReadAsync(PlayerSoul soul, long? after, CancellationToken stop)
     {
         var scene = soul.Scene!;
         var edges = scene.ReadVisibilityChanges(soul.Id, after, out long revision, out bool reset);
@@ -101,7 +109,8 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
             view.Changes.Add(edge);
         }
 
-        return view;
+        var hosting = (scene.Entry as SceneSinglePoint)?.Hosting;
+        return hosting?.ReadAsync(soul, view, stop) ?? Task.FromResult(view);
     }
 
     internal static VisibleActor Capture(SceneMember member, bool owner)

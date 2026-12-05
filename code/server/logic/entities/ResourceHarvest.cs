@@ -37,6 +37,10 @@ public sealed partial class SceneSinglePoint
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Role and resource must be in this scene."));
         }
 
+        if (Hosting?.Routed(target.X, target.Y) == true)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "Resource belongs to a fenced World block."));
+        }
         var key = HarvestKey(actor.BaseId, requestId);
         if (Properties.HarvestRecords.TryGetValue(key, out var saved))
         {

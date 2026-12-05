@@ -38,6 +38,26 @@ message WorldBlockImage {
   map<string, WorldStock> stocks = 1;
   map<string, WorldGrant> grants = 2;
   repeated VisibleActor actors = 3;
+  map<string, WorldMoved> movements = 4;
+}
+
+message WorldMove {
+  string soul = 1;
+  string visit = 2;
+  int64 sequence = 3;
+  sint32 x = 4;
+  sint32 y = 5;
+  sint32 dx = 6;
+  sint32 dy = 7;
+  bool cooling = 8;
+}
+
+message WorldMoved {
+  WorldMove request = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  bool took_step = 4;
+  int64 last_step_ms = 5;
 }
 
 message WorldObserve {
@@ -55,6 +75,8 @@ message WorldBlockCall {
     bool drop = 6;
     WorldActors mirror = 7;
     bool read = 8;
+    WorldMove move = 9;
+    bool probe = 10;
   }
 }
 message WorldActors {
@@ -67,6 +89,8 @@ message WorldBlockReply {
   WorldGrant grant = 3;
   repeated VisibleActor actors = 4;
   int64 generation = 5;
+  WorldMoved moved = 6;
+  int32 remaining_capacity = 7;
 }
 // Scene 间沿已有 Router 链路转发。Router 从已握手链路填写来源。
 message RouteWorldBlock {

@@ -61,4 +61,7 @@ message SceneView {
   repeated VisibilityEdge changes = 7;
   // 当前入场版本已处理的最大输入序号，含被节流的合法输入。
   int64 last_sequence = 8;
+  int64 block_id = 10;
+  int64 block_epoch = 11;
+  string block_host = 12;
 }

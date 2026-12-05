@@ -69,7 +69,21 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
             throw new RpcException(new Status(StatusCode.AlreadyExists, "Request already used for dialogue."));
         }
 
-        var harvest = point.ReserveHarvest(actor, resource, request.RequestId);
+        var prior = point.FindHarvest(actor.BaseId, request.RequestId);
+        if (prior != null && prior.ResourceId != resource.Id)
+        {
+            throw new RpcException(new Status(StatusCode.AlreadyExists, "Request belongs to another resource."));
+        }
+
+        ResourceHarvest harvest;
+        if (point.Hosting is { } hosting && hosting.Routed(resource.X, resource.Y))
+        {
+            harvest = await hosting.GatherAsync(actor, resource, request.RequestId, stop);
+        }
+        else
+        {
+            harvest = point.ReserveHarvest(actor, resource, request.RequestId);
+        }
         if (!harvest.Accepted)
         {
             throw new RpcException(new Status(StatusCode.ResourceExhausted, "Resource depleted."));

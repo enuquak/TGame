@@ -18,6 +18,9 @@ public sealed record GateSceneEntity(string Id, string Kind, string Name, double
 public sealed partial record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
     IReadOnlyList<GateSceneEntity> Entities)
 {
+    public long BlockId { get; init; }
+    public long BlockEpoch { get; init; }
+    public string? BlockHost { get; init; }
     public long LastSequence { get; init; }
     public IReadOnlyList<string> Deaths { get; init; } = [];
 }

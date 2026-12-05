@@ -16,13 +16,42 @@ public sealed partial class SceneVisit
         receipts.Clear();
     }
 
+    internal static bool IsCardinal(int dx, int dy) => (dx is -1 or 1 && dy == 0) || (dy is -1 or 1 && dx == 0);
+
+    internal static GridCell NextCell(GridCell from, int dx, int dy, SceneSpaceOptions space)
+    {
+        int Clamp(int coordinate, int direction)
+        {
+            long next = coordinate + (long)direction * space.StepSize;
+            return (int)Math.Clamp(next, -space.HalfExtent, space.HalfExtent);
+        }
+        return new GridCell(Clamp(from.X, dx), Clamp(from.Y, dy));
+    }
+
+    internal bool Cooling(TimeProvider clock, SceneSpaceOptions space) => lastStep is { } previous &&
+        clock.GetElapsedTime(previous) < TimeSpan.FromMilliseconds(space.MoveIntervalMilliseconds);
+
+    internal void ApplyMovement(TGame.Business.WorldMoved result, TimeProvider clock)
+    {
+        logic.VerifyAccess();
+        if (Version != result.Request.Visit || result.Request.Sequence <= LastSequence)
+        {
+            return;
+        }
+        LastSequence = result.Request.Sequence;
+        if (result.TookStep)
+        {
+            lastStep = clock.GetTimestamp();
+        }
+        position = (result.X, result.Y);
+        Changed?.Invoke();
+    }
+
     internal void Move(int dx, int dy, long sequence, SceneSpaceOptions space, TimeProvider clock,
         SceneSinglePoint? point = null)
     {
         logic.VerifyAccess();
-        bool horizontal = dx is -1 or 1 && dy == 0;
-        bool vertical = dy is -1 or 1 && dx == 0;
-        if (sequence <= 0 || !(horizontal || vertical))
+        if (sequence <= 0 || !IsCardinal(dx, dy))
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Expected a positive sequence and one cardinal unit direction."));
         }
@@ -42,13 +71,7 @@ public sealed partial class SceneVisit
         }
 
         lastStep = now;
-        int Clamp(int coordinate, int direction)
-        {
-            long next = coordinate + (long)direction * space.StepSize;
-            return (int)Math.Clamp(next, -space.HalfExtent, space.HalfExtent);
-        }
-
-        var next = new GridCell(Clamp(position.X, dx), Clamp(position.Y, dy));
+        var next = NextCell(new GridCell(position.X, position.Y), dx, dy, space);
         if (point != null && !point.CanWalkStraight(new GridCell(position.X, position.Y), next))
         {
             return;

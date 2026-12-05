@@ -22,7 +22,7 @@ public sealed partial class SceneSinglePoint
     internal bool TryConsume(SceneResource resource, long round, DateTimeOffset now)
     {
         logic.VerifyAccess();
-        if (Scene.Entry != this || resource.Scene != Scene)
+        if (Scene.Entry != this || resource.Scene != Scene || Hosting?.Routed(resource.X, resource.Y) == true)
         {
             return false;
         }
@@ -53,6 +53,10 @@ public sealed partial class SceneSinglePoint
             long earliest = long.MaxValue;
             foreach (var spawn in resources)
             {
+                if (Hosting?.Routed(spawn.X, spawn.Y) == true)
+                {
+                    continue;
+                }
                 var stock = Properties.ResourceStocks[spawn.Key];
                 RefillIfDue(spawn, stock, now);
                 if (stock.Remaining == 0)
