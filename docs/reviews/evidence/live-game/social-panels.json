@@ -1,0 +1,117 @@
+{
+  "market": {
+    "desktop": {
+      "viewportWidth": 1280,
+      "viewportHeight": 800,
+      "panelWidth": 360,
+      "left": 460,
+      "right": 820,
+      "clientWidth": 358,
+      "scrollWidth": 358,
+      "colors": [
+        {
+          "foreground": [
+            242,
+            230,
+            200
+          ],
+          "background": [
+            38,
+            60,
+            53
+          ],
+          "ratio": 9.509340773998066,
+          "nodes": 17
+        }
+      ],
+      "image": "market-panel-desktop.png"
+    },
+    "mobile": {
+      "viewportWidth": 390,
+      "viewportHeight": 844,
+      "panelWidth": 351,
+      "left": 19.5,
+      "right": 370.5,
+      "clientWidth": 349,
+      "scrollWidth": 349,
+      "colors": [
+        {
+          "foreground": [
+            242,
+            230,
+            200
+          ],
+          "background": [
+            38,
+            60,
+            53
+          ],
+          "ratio": 9.509340773998066,
+          "nodes": 17
+        }
+      ],
+      "order": {
+        "linesAt390": 2,
+        "fitsAt390": true,
+        "probeWidth": 93.796875,
+        "probeLines": 5,
+        "probeFits": true
+      },
+      "image": "market-panel-mobile.png"
+    }
+  },
+  "guild": {
+    "desktop": {
+      "viewportWidth": 1280,
+      "viewportHeight": 800,
+      "panelWidth": 1112,
+      "left": 84,
+      "right": 1196,
+      "clientWidth": 1112,
+      "scrollWidth": 1112,
+      "colors": [
+        {
+          "foreground": [
+            34,
+            60,
+            52
+          ],
+          "background": [
+            243,
+            236,
+            216
+          ],
+          "ratio": 10.091401908356525,
+          "nodes": 6
+        }
+      ],
+      "image": "guild-panel-desktop.png"
+    },
+    "mobile": {
+      "viewportWidth": 390,
+      "viewportHeight": 844,
+      "panelWidth": 351,
+      "left": 19.5,
+      "right": 370.5,
+      "clientWidth": 351,
+      "scrollWidth": 351,
+      "colors": [
+        {
+          "foreground": [
+            34,
+            60,
+            52
+          ],
+          "background": [
+            243,
+            236,
+            216
+          ],
+          "ratio": 10.091401908356525,
+          "nodes": 6
+        }
+      ],
+      "image": "guild-panel-mobile.png"
+    }
+  }
+}

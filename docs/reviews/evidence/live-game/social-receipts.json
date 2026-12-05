@@ -1,0 +1,135 @@
+{
+  "mail": {
+    "recipient": "122792948587847680",
+    "sender": "122792934222356480",
+    "offlineDelivered": true,
+    "gift": {
+      "item": "coin",
+      "quantity": 100,
+      "before": 0,
+      "after": 100,
+      "duplicateConfirmed": true
+    }
+  },
+  "friends": {
+    "accepted": [
+      "122792934222356480",
+      "122792948587847680"
+    ],
+    "unrelated": "122792961829265408"
+  },
+  "guild": {
+    "guildId": "122792934222356480_99ffc69bc3f44f048f7e49d7e7d462a0",
+    "members": [
+      "122792934222356480",
+      "122792948587847680"
+    ],
+    "firstLeader": "122792934222356480",
+    "transferredTo": "122792948587847680",
+    "messageSeenBy": "122792948587847680",
+    "outsider": "122792961829265408"
+  },
+  "chat": {
+    "world": "122792880518475776",
+    "dungeon": "122793824207515648",
+    "returned": "122792880518475776",
+    "sceneMessage": "122793791257075712/6a90b5d1f35d432bbb385f2e7b4590ab",
+    "privateMessage": "122793791257075712/65ca3d58676149c4bb5497ba34a60686",
+    "publicReader": "122793803374419968",
+    "privateReader": "122793817584721920",
+    "scopesIsolated": true
+  },
+  "ranking": {
+    "season": "river-harvest/launch",
+    "settlementId": "6178b427662640d28d37133cce9b7c26",
+    "item": "fish",
+    "gathered": 1,
+    "pointsPerUnit": 10,
+    "before": 0,
+    "score": 10,
+    "rank": 1,
+    "player": "122793128263442432",
+    "reader": "122793140095574016",
+    "endUtc": "2026-12-05T20:18:25.000Z",
+    "award": {
+      "frozen": true,
+      "waitedMs": 134581,
+      "finalRank": 1,
+      "finalScore": 10,
+      "mailId": "activity/river-harvest/launch/122793128263442432",
+      "itemId": "wood",
+      "quantity": 5,
+      "before": 0,
+      "after": 5,
+      "claimedAfterRefresh": true
+    }
+  },
+  "market": {
+    "order": {
+      "id": "122793128263442432:47f4cb282252476ba924fd3b8e7abca5",
+      "seller": "122793128263442432",
+      "buyer": "122793151038513152",
+      "item": "fish",
+      "quantity": 1,
+      "price": 1,
+      "currency": "coin",
+      "stage": "Sold"
+    },
+    "competitors": [
+      "122793140095574016",
+      "122793151038513152"
+    ],
+    "offersAcknowledged": [
+      false,
+      true
+    ],
+    "balances": [
+      {
+        "baseId": "122793128263442432",
+        "before": {
+          "fish": 1
+        },
+        "after": {
+          "fish": 0,
+          "coin": 1
+        }
+      },
+      {
+        "baseId": "122793140095574016",
+        "before": {
+          "coin": 100
+        },
+        "after": {
+          "coin": 100
+        }
+      },
+      {
+        "baseId": "122793151038513152",
+        "before": {
+          "coin": 100
+        },
+        "after": {
+          "fish": 1,
+          "coin": 99
+        }
+      }
+    ]
+  },
+  "restart": {
+    "newServiceGenerations": 9,
+    "period": "river-harvest/launch",
+    "rank": 1,
+    "score": "10",
+    "rewardMailed": true,
+    "rewardClaimed": true,
+    "mailId": "activity/river-harvest/launch/122793128263442432",
+    "reward": {
+      "item": "wood",
+      "quantity": 5
+    },
+    "soldOrder": "122793128263442432:47f4cb282252476ba924fd3b8e7abca5",
+    "buyer": "122793151038513152",
+    "guildLeader": "122792948587847680",
+    "chatMessagesRetained": 2
+  }
+}
