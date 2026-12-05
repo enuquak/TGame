@@ -1,6 +1,7 @@
 import {el, group, field, button, orderTools, unique} from './ui.js';
 
 import {questPreview} from './quest-preview.js';
+import {compatibility} from './quest-compatibility.js';
 
 export function mount(root, ctx) {
   const list = Object.entries(ctx.data).map(([id,value]) => ({id,value}));
@@ -75,4 +76,5 @@ export function mount(root, ctx) {
   };
   render();
   questPreview(root,ctx,() => selected);
+  compatibility(root,ctx);
 }

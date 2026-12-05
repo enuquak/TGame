@@ -9,7 +9,7 @@ var builder = WebApplication.CreateBuilder(new WebApplicationOptions
     Args = args,
     WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
 });
-var studio = new Workspace(builder.Configuration["config"], builder.Configuration["draft"]);
+var studio = new Workspace(builder.Configuration["config"], builder.Configuration["draft"], builder.Configuration["published"]);
 var port = builder.Configuration.GetValue<int>("port");
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
 var app = builder.Build();
@@ -44,6 +44,7 @@ app.MapPost("/api/sections/skills/preview", (SkillRequest request) => Handle(() 
         .GetAwaiter().GetResult()));
 app.MapPost("/api/sections/quests/preview", (QuestRequest request) => Handle(() =>
     QuestPreview.RunAsync(studio.Preview("quests", new(request.Version, request.Data)), request).GetAwaiter().GetResult()));
+app.MapPost("/api/sections/quests/compatibility", (SectionUpdate update) => Handle(() => studio.Compatibility(update)));
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();

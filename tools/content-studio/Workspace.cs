@@ -20,8 +20,17 @@ sealed class Workspace
     private readonly string directory;
     public string Entrypoint => Path.Combine(directory, ServerConfiguration.FileName);
 
-    public Workspace(string? config, string? draft)
+    private readonly JsonObject? publishedQuests;
+    private readonly bool draftWorkspace;
+    private const string DraftMarker = ".content-studio-draft";
+
+    public Workspace(string? config, string? draft, string? published)
     {
+        if (published is not null)
+        {
+            var baseline = new SortedDictionary<string, byte[]> { ["quests.yaml"] = File.ReadAllBytes(published) };
+            publishedQuests = YamlData.Mapping(baseline, "quests.yaml", "quests");
+        }
         var path = config ?? FindRepositoryConfig();
         if (Directory.Exists(path))
         {
@@ -43,8 +52,10 @@ sealed class Workspace
             var files = Capture();
             Directory.CreateDirectory(destination);
             WriteCopy(destination, files);
+            File.WriteAllText(Path.Combine(destination, DraftMarker), Entrypoint);
             directory = destination;
         }
+        draftWorkspace = File.Exists(Path.Combine(directory, DraftMarker));
     }
 
     private static string FindRepositoryConfig()
@@ -189,6 +200,12 @@ sealed class Workspace
         return new { diff = string.Join("\n", lines.Prepend($"{file} · 第 {start + 1} 行")) };
     }
 
+    public CompatibilityReport Compatibility(SectionUpdate update)
+    {
+        CheckVersion(Capture(), update.Version);
+        return QuestCompatibility.Compare(publishedQuests, update.Data, draftWorkspace);
+    }
+
     public object Save(string key, SectionUpdate update)
     {
         var root = Sections[key];
@@ -215,6 +232,10 @@ sealed class Workspace
             var files = Capture();
             Prepare(key, update, files);
             Validate(files);
+            if (key == "quests" && !draftWorkspace && !QuestCompatibility.Compare(publishedQuests, update.Data, false).CanPublish)
+            {
+                throw new InvalidDataException("发布兼容检查未通过。请查看进度影响，或在独立草稿工作区保存。");
+            }
             var temp = Path.Combine(directory, $".{key}.{Guid.NewGuid():N}.tmp");
             try
             {
