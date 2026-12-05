@@ -7,10 +7,13 @@ public sealed partial class SceneVisit
     private long? lastStep;
     internal long LastSequence { get; private set; }
 
-    private void ResetMovement()
+    private void ResetInputs()
     {
         LastSequence = 0;
         lastStep = null;
+        lastAttack = null;
+        attackSequence = 0;
+        receipts.Clear();
     }
 
     internal void Move(int dx, int dy, long sequence, SceneSpaceOptions space, TimeProvider clock,

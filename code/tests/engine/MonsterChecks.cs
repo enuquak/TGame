@@ -65,6 +65,10 @@ internal static class MonsterChecks
                     throw new Exception("An enclosed cell should produce no path.");
                 }
             }
+            if (mode == "--attack-target")
+            {
+                await CombatChecks.AdmissionAsync(logic, entities, player, monster);
+            }
             await points.CloseAsync(world);
         });
     }

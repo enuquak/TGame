@@ -30,3 +30,5 @@ sceneSpace:
   monsterTickMilliseconds: 500
   monsterSenseRadius: 8
   pathSearchCells: 512
+  attackRange: 2
+  attackIntervalMilliseconds: 600

@@ -23,10 +23,14 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
                 soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock, soul.Scene.Entry as SceneSinglePoint);
                 return Read(soul, request.HasAfterRevision ? request.AfterRevision : null);
             }, stop));
+
+        methods.Bind<AttackTarget, AttackResult>((peer, request, stop) =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
+                soul => soul.Visit.Attack(soul, request, clock), stop));
     }
 
-    private Task<SceneView> OnSceneAsync(PeerIdentity peer, string soulId, string sceneId, string version,
-        Func<PlayerSoul, SceneView> action, CancellationToken stop)
+    private Task<TResult> OnSceneAsync<TResult>(PeerIdentity peer, string soulId, string sceneId, string version,
+        Func<PlayerSoul, TResult> action, CancellationToken stop)
     {
         if (!ServerProcess.TryParse(peer.Name, out var process) || process.Type != ProcessType.GateSvr)
         {

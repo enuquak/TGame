@@ -60,7 +60,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
         if (current is null)
         {
             current = Issue(sceneId, entryId);
-            ResetMovement();
+            ResetInputs();
             Changed?.Invoke();
         }
         else if (current.SceneId != sceneId || current.EntryId != entryId)
@@ -129,7 +129,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
                 }
 
                 current = result;
-                ResetMovement();
+                ResetInputs();
                 position = default;
                 Changed?.Invoke();
                 request.Completion.SetResult(result);
@@ -183,6 +183,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
         }
 
         current = null;
+        ResetInputs();
         position = default;
         Changed?.Invoke();
         return true;
@@ -193,6 +194,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
         logic.VerifyAccess();
         closed = true;
         current = null;
+        ResetInputs();
         position = default;
         requests.Clear();
         Changed?.Invoke();

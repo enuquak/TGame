@@ -1,0 +1,22 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message AttackTarget {
+  string soul_id = 1;
+  string scene_id = 2;
+  string version = 3;
+  string target_id = 4;
+  int64 sequence = 5;
+}
+
+message AttackResult {
+  string target_id = 1;
+  int64 sequence = 2;
+  bool accepted = 3;
+  bool hit = 4;
+  bool dead = 5;
+  int32 hp = 6;
+  int32 max_hp = 7;
+  string reason = 8;
+}
