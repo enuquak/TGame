@@ -45,3 +45,6 @@ input{width:100%;padding:11px;border:1px solid #9baf98;border-radius:2px;backgro
 .scene-status{padding:26px;background:#f1e7cc}.scene-bar{border-top:2px solid #bcbca4;min-height:46px;padding-block:10px}
 .scene-bar button,.scene-status button{font-weight:bold;border:1px solid #899682;background:#fff9e9;color:#335347;padding:7px 14px}
 .controls{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#405548}.controls kbd{background:#fffaeb;border:1px solid #a2aa91;border-bottom:3px solid #9ba88d;border-radius:3px;padding:2px 5px;font:600 12px Consolas,monospace}
+.portal{pointer-events:auto;border:0;background:transparent;padding:0}.portal:hover img{filter:brightness(1.25)}
+.scene-actions{display:flex;gap:8px;flex-wrap:wrap}.scene-actions .travel{background:#345943;color:#fff0c4;border-color:#213f2f}
+@media(max-width:540px){.scene-bar{flex-wrap:wrap}.controls kbd{padding:2px 4px}}

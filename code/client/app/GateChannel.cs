@@ -5,7 +5,7 @@ using System.Web;
 
 namespace TGame.Client;
 
-internal sealed class GateChannel(Uri address) : IDisposable
+public sealed class GateChannel(Uri address) : IDisposable
 {
     private const int MaxMessageBytes = 1024 * 1024;
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(12);

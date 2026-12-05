@@ -19,7 +19,7 @@ public sealed record SceneEntity(string Id, string Kind, string Name, double X, 
     }
 }
 
-public sealed record SceneSnapshot(string SceneId, long Version, string Kind, string Name,
+public sealed record SceneSnapshot(string SceneId, string Version, string Kind, string Name,
     SceneEntity Self, IReadOnlyList<SceneEntity> Entities)
 {
     public const string World = "World";
@@ -27,8 +27,8 @@ public sealed record SceneSnapshot(string SceneId, long Version, string Kind, st
 
     internal static SceneSnapshot? Read(JsonObject data, Admission expected)
     {
-        var scene = Wire.Id(data, "sceneId").ToString();
-        var version = data["version"]?.GetValue<long>() ?? throw Wire.Missing("version");
+        var scene = Wire.Text(data, "sceneId");
+        var version = Wire.Text(data, "version");
         if (scene != expected.SceneId || version != expected.Version)
         {
             return null;

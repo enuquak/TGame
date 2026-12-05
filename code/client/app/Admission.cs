@@ -8,11 +8,11 @@ public sealed record Role(JsonNode Id, string Name)
     internal static Role Read(JsonNode? data) => new(Wire.Id(data, "id"), Wire.Text(data, "name"));
 }
 
-public sealed record Admission(string Ticket, string BaseId, string SoulId, string SceneId, long Version, string Kind, string Name)
+public sealed record Admission(string Ticket, string BaseId, string SoulId, string SceneId, string Version, string Kind, string Name)
 {
     internal static Admission Read(JsonObject data) => new(
-        Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Id(data, "soulId").ToString(),
-        Wire.Id(data, "sceneId").ToString(), data["version"]?.GetValue<long>() ?? throw Wire.Missing("version"),
+        Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Text(data, "soulId"),
+        Wire.Text(data, "sceneId"), Wire.Text(data, "version"),
         Wire.Text(data, "kind"), Wire.Text(data, "name"));
 }
 

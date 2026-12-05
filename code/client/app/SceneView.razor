@@ -2,9 +2,12 @@
 @inject NavigationManager Navigation
 @inject Microsoft.JSInterop.IJSRuntime JS
 
+@{
+    var renderedEntry = activeEntry;
+}
 <section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version">
     <header class="hud">
-        <div><span class="overline">@(Entry.Kind == SceneSnapshot.World ? "主场景" : "副本")</span><h1>@Entry.Name</h1></div>
+        <div><span class="overline">@(activeEntry.Kind == SceneSnapshot.World ? "主场景" : "副本")</span><h1>@(snapshot?.Name ?? activeEntry.Name)</h1></div>
         @if (snapshot is not null)
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
@@ -20,12 +23,38 @@
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
                      data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)">
                     <span class="nameplate">@entity.Name</span>
-                    <img src="@Sprite(entity, self)" alt="" draggable="false" />
+                    @if (IsPortal(entity))
+                    {
+                        <button class="portal" disabled="@(!CanTravel)" aria-label="@TravelLabel" @onclick="() => TravelAsync(renderedEntry)">
+                            <img src="arch.png" alt="" draggable="false" />
+                        </button>
+                    }
+                    else
+                    {
+                        <img src="@Sprite(entity, self)" alt="" draggable="false" />
+                    }
                 </div>
             }
         </div>
     }
-    @if (sceneError is not null)
+    @if (transferring)
+    {
+        <div class="scene-status" role="status">正在确认场景归属…</div>
+    }
+    else if (pendingTravelId is not null)
+    {
+        <div class="scene-status" role="alert">@travelError
+            @if (Main.Connected)
+            {
+                <button @onclick="() => TravelAsync(renderedEntry)">重试本次切场</button>
+            }
+            else
+            {
+                <span>请返回登录并重新选角，确认当前场景。</span>
+            }
+        </div>
+    }
+    else if (sceneError is not null)
     {
         <div class="scene-status" role="alert">@sceneError <button @onclick="RetryAsync">重新连接</button></div>
     }
@@ -33,5 +62,15 @@
     {
         <div class="scene-status" role="status">正在连接场景，等待首帧…</div>
     }
-    <footer class="scene-bar"><span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span><button @onclick="OnLeave">返回登录</button></footer>
+    @if (!transferring && pendingTravelId is null && travelError is not null)
+    {
+        <div class="scene-status" role="alert">@travelError</div>
+    }
+    <footer class="scene-bar">
+        <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+        <div class="scene-actions">
+            <button @key="renderedEntry" class="travel" disabled="@(!CanTravel)" @onclick="() => TravelAsync(renderedEntry)">@TravelLabel</button>
+            <button @onclick="OnLeave">返回登录</button>
+        </div>
+    </footer>
 </section>

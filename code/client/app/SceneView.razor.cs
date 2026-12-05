@@ -1,8 +1,9 @@
-using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 
 namespace TGame.Client;
 
@@ -11,16 +12,24 @@ public partial class SceneView
     private const string ScenePath = "/play/scene";
     private static readonly TimeSpan InputInterval = TimeSpan.FromMilliseconds(100);
     private readonly CancellationTokenSource lifetime = new();
+    private Admission activeEntry = default!;
     private GateChannel? scene;
     private SceneSnapshot? snapshot;
     private IJSInProcessObjectReference? keyboard;
     private long sequence;
     private Task polling = Task.CompletedTask;
     private string? sceneError;
+    private string? travelError;
+    private string? pendingTravelId;
+    private bool transferring;
 
     [Parameter, EditorRequired] public Admission Entry { get; set; } = default!;
+    [Parameter, EditorRequired] public GateChannel Main { get; set; } = default!;
     [Parameter] public EventCallback OnLeave { get; set; }
 
+    private bool CanTravel => keyboard is not null && !transferring && pendingTravelId is null;
+    private bool InWorld => activeEntry.Kind == SceneSnapshot.World;
+    private string TravelLabel => InWorld ? "入口 · 进入副本" : "出口 · 返回主场景";
     private double CameraX => Math.Round(snapshot!.Self.X / 12) * 12;
     private double CameraY => Math.Round(snapshot!.Self.Y / 10) * 10;
     private string TerrainStyle => FormattableString.Invariant($"--camera-x:{-CameraX};--camera-y:{CameraY}");
@@ -28,6 +37,9 @@ public partial class SceneView
 
     private string ActorStyle(SceneEntity entity) => FormattableString.Invariant(
         $"--offset-x:{entity.X - CameraX};--offset-y:{CameraY - entity.Y}");
+
+    private static bool IsPortal(SceneEntity entity) => entity.Kind.ToLowerInvariant() is
+        "portal" or "entrance" or "exit" or "dungeonentrance" or "dungeonexit";
 
     private static string Sprite(SceneEntity entity, bool self)
     {
@@ -39,37 +51,109 @@ public partial class SceneView
         return entity.Kind.ToLowerInvariant() switch
         {
             "player" => "traveler.png",
-            "landmark" or "portal" or "entrance" or "exit" => "arch.png",
+            "landmark" => "arch.png",
             _ => "relic.png"
         };
     }
 
-    protected override Task OnInitializedAsync() => ConnectAsync();
+    protected override Task OnInitializedAsync()
+    {
+        activeEntry = Entry;
+        return ConnectAsync();
+    }
 
     private async Task RetryAsync()
     {
-        if (sceneError is null)
+        if (sceneError is null || transferring)
         {
             return;
         }
 
+        sceneError = null;
         await polling;
         await ConnectAsync();
     }
 
-    private async Task ConnectAsync()
+    private async Task TravelAsync(Admission source)
+    {
+        if (transferring ||
+            source != activeEntry ||
+            (!CanTravel && pendingTravelId is null) ||
+            lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+
+        transferring = true;
+        travelError = null;
+        pendingTravelId ??= Guid.NewGuid().ToString("N");
+        StopInput();
+        await polling;
+        try
+        {
+            var op = InWorld ? "enterDungeon" : "exitDungeon";
+            var reply = await Main.CallAsync(op, new() { ["requestId"] = pendingTravelId, ["version"] = source.Version }, lifetime.Token);
+            var next = Admission.Read(reply);
+            var expectedKind = InWorld ? SceneSnapshot.Dungeon : SceneSnapshot.World;
+            if (next.Version == source.Version || next.Kind != expectedKind)
+            {
+                throw new InvalidDataException("切场回执与目标不匹配。");
+            }
+
+            activeEntry = next;
+            pendingTravelId = null;
+            Console.WriteLine($"Gate 已确认切场 scene={next.SceneId} version={next.Version}");
+        }
+        catch (GateRejectedException ex)
+        {
+            // 明确拒绝后先重新读取原场景快照，再恢复按键。
+            travelError = ex.Message;
+            pendingTravelId = null;
+            await ConnectAsync(refresh: true);
+            return;
+        }
+        catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+        {
+            return;
+        }
+        catch (Exception ex) when (IsSceneError(ex))
+        {
+            snapshot = null;
+            travelError = $"切场结果待确认。{ex.Message}";
+            return;
+        }
+        finally
+        {
+            transferring = false;
+        }
+
+        await ConnectAsync();
+    }
+
+    private async Task ConnectAsync(bool refresh = false)
     {
         sceneError = null;
         snapshot = null;
-        scene?.Dispose();
-        scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, ScenePath));
+        StateHasChanged();
         try
         {
-            var data = await scene.CallAsync("attach", new() { ["ticket"] = Entry.Ticket }, lifetime.Token);
-            snapshot = SceneSnapshot.Read(data, Entry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");
+            JsonObject data;
+            if (refresh && scene is { Connected: true })
+            {
+                data = await scene.CallAsync("snapshot", new(), lifetime.Token);
+            }
+            else
+            {
+                scene?.Dispose();
+                scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, ScenePath));
+                data = await scene.CallAsync("attach", new() { ["ticket"] = activeEntry.Ticket }, lifetime.Token);
+            }
+
+            lifetime.Token.ThrowIfCancellationRequested();
+            snapshot = SceneSnapshot.Read(data, activeEntry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");
             Console.WriteLine($"Gate 场景已连接 scene={snapshot.SceneId} version={snapshot.Version} self={snapshot.Self.Id} x={Coord(snapshot.Self.X)} y={Coord(snapshot.Self.Y)}");
             keyboard = ((IJSInProcessRuntime)JS).Invoke<IJSInProcessObjectReference>("tgameKeyboard");
-            polling = PollAsync();
+            polling = PollAsync(activeEntry);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
@@ -80,16 +164,26 @@ public partial class SceneView
         }
     }
 
-    private async Task PollAsync()
+    private async Task PollAsync(Admission source)
     {
         try
         {
             while (!lifetime.IsCancellationRequested)
             {
                 await Task.Delay(InputInterval, lifetime.Token);
-                var direction = keyboard!.Invoke<int>("read");
+                if (keyboard is null)
+                {
+                    return;
+                }
+
+                var direction = keyboard.Invoke<int>("read");
                 var data = await ReadFrameAsync(direction);
-                var next = SceneSnapshot.Read(data, Entry);
+                if (keyboard is null || source != activeEntry)
+                {
+                    return;
+                }
+
+                var next = SceneSnapshot.Read(data, source);
                 if (next is not null)
                 {
                     snapshot = next;
@@ -100,15 +194,18 @@ public partial class SceneView
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
         {
         }
-        catch (Exception ex) when (IsSceneError(ex) && !lifetime.IsCancellationRequested)
+        catch (Exception ex) when (IsSceneError(ex))
         {
-            StopInput();
-            sceneError = ex.Message;
-            StateHasChanged();
+            if (keyboard is not null && !lifetime.IsCancellationRequested)
+            {
+                StopInput();
+                sceneError = ex.Message;
+                StateHasChanged();
+            }
         }
     }
 
-    private Task<System.Text.Json.Nodes.JsonObject> ReadFrameAsync(int direction)
+    private Task<JsonObject> ReadFrameAsync(int direction)
     {
         if (direction == 0)
         {
@@ -128,7 +225,7 @@ public partial class SceneView
             ["dx"] = dx,
             ["dy"] = dy,
             ["sequence"] = ++sequence,
-            ["version"] = Entry.Version
+            ["version"] = activeEntry.Version
         }, lifetime.Token);
     }
 
