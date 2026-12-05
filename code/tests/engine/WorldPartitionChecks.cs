@@ -13,6 +13,7 @@ internal static class WorldPartitionChecks
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
         await logic.InvokeAsync(async () =>
         {
+            CheckPolicy(logic);
             var host = new ServerProcess(ProcessType.SceneSvr, 1);
             var peer = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
             var routers = new MemoryEntityRouters(new RouterMember(peer, true));
@@ -21,7 +22,7 @@ internal static class WorldPartitionChecks
             var directory = new ConfiguredSceneChecks.MemoryDirectory();
             var points = new SceneSinglePoints(logic, scenes, entities);
             var hosted = new ConfiguredScenes(logic, points, directory, config, host,
-                BusinessPropertySchema.Create(), routers, entities, services.Log);
+                BusinessPropertySchema.Create(), routers, entities, log: services.Log);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
             var running = hosted.RunAsync(stop.Token);
             try
@@ -46,7 +47,6 @@ internal static class WorldPartitionChecks
                 var merge = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 topology.Changed += change =>
                 {
-                    Console.WriteLine($"WORLD_PARTITION_CHANGED rev={change.Revision} count={topology.Blocks.Count}");
                     if (change.Added.Count == 2)
                     {
                         split.TrySetResult();
@@ -85,7 +85,85 @@ internal static class WorldPartitionChecks
                 }
             }
         }, timeout.Token);
-        Console.WriteLine("PASS configured World automatic split, AOI and merge; Dungeon excluded.");
+        Console.WriteLine("PASS configured World automatic split, boundary AOI, merge, capacity and lease veto; Dungeon excluded.");
+    }
+
+    private sealed class Resident(string id, int x, int y) : SceneMember(id), ISceneVisible
+    {
+        public string Name => Id;
+        public string Kind => nameof(Resident);
+        public int X => x;
+        public int Y => y;
+    }
+
+    private static void CheckPolicy(LogicThread logic)
+    {
+        var space = new SceneSpaceOptions
+        {
+            HalfExtent = 9,
+            WorldPartitions = new WorldPartitionOptions
+            {
+                CellSize = 4, SampleMilliseconds = 1, SplitResidents = 3, MergeResidents = 2,
+                HotSamples = 2, ColdSamples = 2, CooldownSamples = 2, MaxBlocks = 2
+            }
+        };
+        var topology = new WorldPartitions(logic, space);
+        var actors = new List<Resident>();
+        void Add(int x)
+        {
+            var actor = new Resident((actors.Count + 1).ToString(), x, 0);
+            actors.Add(actor);
+            topology.Track(actor, actor);
+        }
+        void Sample(int count, int blocks)
+        {
+            for (var index = 0; index < count; index++)
+            {
+                topology.Sample();
+                if (topology.Blocks.Count != blocks)
+                {
+                    throw new Exception($"Unexpected topology after sample {index}, expected {blocks} blocks.");
+                }
+            }
+        }
+
+        Add(-1);
+        Add(-2);
+        Add(-3);
+        Sample(3, 1); // 同一负坐标格内的热点无法拆开。
+        topology.Remove(actors[2]);
+        Sample(1, 1); // 短暂降温重置热窗口。
+        Add(0);
+        Sample(1, 1);
+        topology.CanChange = _ => false;
+        Sample(1, 1);
+        topology.CanChange = null;
+        Sample(1, 2);
+        var blocks = topology.Blocks;
+        for (var x = -space.HalfExtent; x <= space.HalfExtent; x++)
+        {
+            for (var y = -space.HalfExtent; y <= space.HalfExtent; y++)
+            {
+                long cx = (long)Math.Floor(x / 4d);
+                long cy = (long)Math.Floor(y / 4d);
+                if (blocks.Single(block => block.Contains(cx, cy)).Id != topology.Locate(x, y))
+                {
+                    throw new Exception("Invalid coverage at world edge or signed grid boundary.");
+                }
+            }
+        }
+        Add(-8);
+        Sample(5, 2); // 左块已热且可再分，但容量已满。
+        topology.Remove(actors[^1]);
+        topology.Remove(actors[0]);
+        Sample(1, 2);
+        topology.CanChange = block => block.Id != blocks[0].Id;
+        Sample(2, 2); // 单侧正在交接，整组合并必须被否决。
+        topology.CanChange = null;
+        Sample(1, 1);
+        Add(8);
+        Sample(3, 1); // 两次冷却采样，再累计一次热采样。
+        Sample(1, 2);
     }
 
     private sealed class MovementClock : TimeProvider

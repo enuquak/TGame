@@ -77,6 +77,11 @@ internal static class SceneConfigurationChecks
             Reject(scenes + "\nmainScene: 未配置");
             Reject(scenes + "\nmainScene: Ice-cave");
             Reject("mainScene: Missing");
+            const string policy = "sceneSpace: {worldPartitions: {cellSize: 4, sampleMilliseconds: 100, splitResidents: 6, mergeResidents: 5, hotSamples: 2, coldSamples: 2, cooldownSamples: 0, maxBlocks: 2}}";
+            Reject(policy.Replace("maxBlocks: 2", "maxBlocks: 0"));
+            Reject(policy.Replace("mergeResidents: 5", "mergeResidents: 6"));
+            Reject(policy.Replace("cellSize: 4", "cellSize: 0"));
+            Reject(policy.Replace("cooldownSamples: 0, ", ""));
             // 双引号 YAML 标量中的转义在解析后成为内部控制字符。
             foreach (var name in new[] { "", " ", " Home", "Home ", @"Ho\tme" })
             {

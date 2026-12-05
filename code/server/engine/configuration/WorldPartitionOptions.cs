@@ -7,10 +7,10 @@ public sealed class WorldPartitionOptions
     public required int CellSize { get; init; }
     public required int SampleMilliseconds { get; init; }
     public required int SplitResidents { get; init; }
-    public required int MergeResidents { get; init; }
+    public required int MergeResidents { get; init; } = -1;
     public required int HotSamples { get; init; }
     public required int ColdSamples { get; init; }
-    public required int CooldownSamples { get; init; }
+    public required int CooldownSamples { get; init; } = -1;
     public required int MaxBlocks { get; init; }
 
     internal void Validate()
