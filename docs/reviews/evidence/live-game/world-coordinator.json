@@ -1,0 +1,56 @@
+{
+  "passed": true,
+  "world": "MainWorld",
+  "checks": [
+    {
+      "action": "initial",
+      "gm": "GMSvr2",
+      "sceneId": "122792880518475776",
+      "entryId": "122792880531058689",
+      "host": "SceneSvr1",
+      "epoch": 1,
+      "activationId": "122792880531058689",
+      "pending": ""
+    },
+    {
+      "action": "move-out",
+      "gm": "GMSvr2",
+      "sceneId": "122792880518475776",
+      "entryId": "122792880531058689",
+      "host": "SceneSvr2",
+      "epoch": 2,
+      "activationId": "122792972637978624",
+      "pending": ""
+    },
+    {
+      "action": "query-remote",
+      "gm": "GMSvr2",
+      "sceneId": "122792880518475776",
+      "entryId": "122792880531058689",
+      "host": "SceneSvr2",
+      "epoch": 2,
+      "activationId": "122792972637978624",
+      "pending": ""
+    },
+    {
+      "action": "move-home",
+      "gm": "GMSvr2",
+      "sceneId": "122792880518475776",
+      "entryId": "122792880531058689",
+      "host": "SceneSvr1",
+      "epoch": 3,
+      "activationId": "122792880531058689",
+      "pending": ""
+    },
+    {
+      "action": "query-home",
+      "gm": "GMSvr2",
+      "sceneId": "122792880518475776",
+      "entryId": "122792880531058689",
+      "host": "SceneSvr1",
+      "epoch": 3,
+      "activationId": "122792880531058689",
+      "pending": ""
+    }
+  ]
+}
