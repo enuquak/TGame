@@ -21,6 +21,11 @@ public sealed class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(
     public string Kind => "monster";
 }
 
+public sealed class SceneResource(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
+{
+    public string Kind => Spawn.Kind.ToString().ToLowerInvariant();
+}
+
 public sealed partial class SceneSinglePoint
 {
     private readonly Dictionary<string, Task<SpawnedResident>> residents = new(StringComparer.Ordinal);
@@ -46,6 +51,7 @@ public sealed partial class SceneSinglePoint
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
             SpawnKind.Monster => new SceneMonster(id, spawn),
+            SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish => new SceneResource(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);
 

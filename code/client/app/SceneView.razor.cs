@@ -53,6 +53,9 @@ public partial class SceneView
             "player" => "traveler.png",
             "npc" => "keeper.png",
             "monster" => "beast.png",
+            "tree" => "pine.png",
+            "grass" => "reeds.png",
+            "fish" => "shoal.png",
             "landmark" => "arch.png",
             _ => "relic.png"
         };

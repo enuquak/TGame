@@ -210,7 +210,12 @@ internal static class ConfiguredSceneChecks
             [main] = new { kind = nameof(SceneKind.World), host = host.Name,
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
-                spawns = new[] { new { key = "emberling", kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 } } },
+                spawns = new[] {
+                    new { key = "emberling", kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
+                    new { key = "pine", kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
+                    new { key = "reed", kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
+                    new { key = "shoal", kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
+                } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };
         var path = Path.GetTempFileName();
