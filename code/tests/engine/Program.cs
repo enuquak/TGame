@@ -5,6 +5,12 @@ const int ExternalTimeoutSeconds = 60;
 
 try
 {
+    if (args is ["--browser-host", var webRoot, var duration] && int.TryParse(duration, out var seconds))
+    {
+        await BrowserHost.RunAsync(webRoot, seconds);
+        return 0;
+    }
+
     if (args is ["--gate-websockets"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
