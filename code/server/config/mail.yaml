@@ -1,0 +1,5 @@
+welcomeMail:
+  subject: 林间驿站的见面礼
+  body: 旅人，驿站为你留了一份补给。点击领取即可放入背包。
+  itemId: fish
+  quantity: 1

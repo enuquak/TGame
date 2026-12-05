@@ -104,6 +104,8 @@ public sealed partial class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
+        WelcomeMail = document.WelcomeMail;
+        WelcomeMail?.Validate(Items);
         MonsterTemplates = ParseTemplates(document.MonsterTemplates);
         Scenes = ParseScenes(document.Scenes);
         Encounters = ParseEncounters(document.Encounters);
@@ -547,6 +549,7 @@ public sealed partial class ServerConfiguration
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
+        public WelcomeMailOptions? WelcomeMail { get; init; }
         public Dictionary<string, string> Items { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
         public MongoStorageSettings? Mongo { get; init; }

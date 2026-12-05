@@ -9,7 +9,8 @@ internal static class RegistrationServices
     internal static void Add(IServiceCollection services)
     {
         services.AddSingleton<LoginAccounts>();
-        services.AddSingleton<IAccountStore, MongoAccountStore>();
+        services.AddSingleton<MongoAccountStore>();
+        services.AddSingleton<IAccountStore>(provider => provider.GetRequiredService<MongoAccountStore>());
         services.AddSingleton<AccountDirectory>();
     }
 
@@ -28,6 +29,12 @@ internal static class RegistrationServices
         if (node.Type == ProcessType.DBMgrSvr)
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
+            var mail = services.GetRequiredService<MongoAccountStore>();
+            node.Methods.Bind<StoredMailboxRequest, MailboxResult>((peer, request, stop) =>
+            {
+                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                return mail.MailAsync(request, stop);
+            });
         }
     }
 

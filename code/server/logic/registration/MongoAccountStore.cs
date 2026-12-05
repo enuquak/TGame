@@ -9,7 +9,11 @@ namespace TGame.Server.Logic;
 internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IDisposable
 {
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
-        IMongoCollection<BsonDocument> Characters);
+        IMongoCollection<BsonDocument> Characters)
+    {
+        internal IMongoCollection<BsonDocument> Mail => Characters.Database.GetCollection<BsonDocument>(
+            Characters.CollectionNamespace.CollectionName + "_mail");
+    }
 
     private readonly object gate = new();
     private Collections? collections;

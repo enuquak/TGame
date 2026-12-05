@@ -1,0 +1,44 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum MailOperation {
+  MAIL_OPERATION_LIST = 0;
+  MAIL_OPERATION_SEND = 1;
+  MAIL_OPERATION_READ = 2;
+  MAIL_OPERATION_CLAIM = 3;
+  MAIL_OPERATION_DELETE = 4;
+}
+message MailCommand {
+  MailOperation operation = 1;
+  string mail_id = 2;
+  string request_id = 3;
+  string recipient = 4;
+  string subject = 5;
+  string body = 6;
+}
+message GateMailbox {
+  PlayerControl control = 1;
+  MailCommand command = 2;
+}
+message StoredMailboxRequest {
+  string owner = 1;
+  MailCommand command = 2;
+  bool confirm_claim = 3;
+}
+message GameLetter {
+  string id = 1;
+  string sender = 2;
+  string subject = 3;
+  string body = 4;
+  string item_id = 5;
+  int32 quantity = 6;
+  bool has_read = 7;
+  bool claimed = 8;
+  int64 created = 9;
+}
+message MailboxResult {
+  repeated GameLetter letters = 1;
+  string next_cursor = 2;
+}
