@@ -51,7 +51,7 @@ internal static class ActivityMongoChecks
                 rewards = new[] { new { throughRank = 1, itemId = "wood", quantity = 5 } } } } };
             var path = Path.Combine(temp.FullName, "test.yaml");
             File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
-            await CheckAsync(services, new ServerConfiguration(path), end, stop);
+            await CheckAsync(services, new ServerConfiguration(path), end, db, stop);
         }
         finally
         {
@@ -78,7 +78,7 @@ internal static class ActivityMongoChecks
 
     private static string Stamp(DateTimeOffset value) => value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
-    private static async Task CheckAsync(TestServices services, ServerConfiguration config, DateTimeOffset end, CancellationToken stop)
+    private static async Task CheckAsync(TestServices services, ServerConfiguration config, DateTimeOffset end, IMongoDatabase db, CancellationToken stop)
     {
         await using var logic = new LogicThread(config);
         logic.Start();
@@ -135,6 +135,43 @@ internal static class ActivityMongoChecks
             final.Rows[0].Score != "40" || final.Mine.Score != "20" || final.Mine.Rank != 3)
         {
             throw new Exception("恢复封榜未使用正确的截止位置。");
+        }
+
+        await resumed.MaintainPeriodsAsync(stop);
+        var mailId = "activity/gather/trial/" + c.Id;
+        Task<MailboxResult> Mail(MongoAccountStore store, MailOperation op, bool confirm = false) =>
+            store.MailAsync(new StoredMailboxRequest
+            {
+                Owner = c.Id, Command = new MailCommand { Operation = op, MailId = op == MailOperation.List ? "" : mailId },
+                ConfirmClaim = confirm
+            }, stop);
+        var gift = (await Mail(resumed, MailOperation.Claim)).Letters.Single();
+        if (gift.Id != mailId || gift.ItemId != "wood" || gift.Quantity != 5)
+        {
+            throw new Exception("榜首附件与冻结规则不一致。");
+        }
+        await logic.InvokeAsync(() => c.GrantMailAsync(gift, config, stop), stop);
+        await logic.InvokeAsync(() => c.GrantMailAsync(gift, config, stop), stop);
+        await Mail(resumed, MailOperation.Claim, true);
+
+        // 在隔离库重建“邮件已写入，投递确认尚未保存”的持久状态。
+        var prefix = options.CharacterCollectionName + "_activity_";
+        await db.GetCollection<BsonDocument>(prefix + "final").UpdateOneAsync(new BsonDocument("player", c.Id),
+            Builders<BsonDocument>.Update.Set("sent", false), cancellationToken: stop);
+        await db.GetCollection<BsonDocument>(prefix + "periods").UpdateOneAsync(new BsonDocument("_id", "gather/trial"),
+            Builders<BsonDocument>.Update.Set("awarded", false), cancellationToken: stop);
+        using var recovery = new MongoAccountStore(config, options);
+        await recovery.MaintainPeriodsAsync(stop);
+        var letters = await Mail(recovery, MailOperation.List);
+        var bag = await calls.CallAsync<InventorySnapshot>(c.Id, new GetInventory { OwnerBaseId = c.Id }, stop);
+        var board = await Read(recovery);
+        if (letters.Letters.Count != 1 ||
+            !letters.Letters[0].Claimed ||
+            bag.Items.Single(i => i.ItemId == "wood").Quantity != 5 ||
+            board.Rows[0].Reward != RankReward.Mailed ||
+            board.Mine.Reward != RankReward.NoReward)
+        {
+            throw new Exception("邮件确认丢失后的补发改变了领取状态、数量或排名。");
         }
     }
 }

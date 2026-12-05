@@ -120,6 +120,7 @@ internal sealed partial class MongoAccountStore
             if (now >= end)
             {
                 await FreezeAsync(tables, period, stop);
+                await SendRewardsAsync(tables, storage, period, stop);
             }
             else
             {

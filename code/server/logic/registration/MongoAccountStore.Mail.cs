@@ -129,7 +129,13 @@ internal sealed partial class MongoAccountStore
         {
             row = await box.Find(filter).FirstAsync(stop);
         }
-        if (verifyPayload && (row["recipient"] != recipient || row["subject"] != subject || row["body"] != body))
+        if (verifyPayload &&
+            (row["recipient"] != recipient ||
+             row["sender"] != sender ||
+             row["subject"] != subject ||
+             row["body"] != body ||
+             row["item"] != itemId ||
+             row["quantity"] != quantity))
         {
             throw AccountDirectory.Error(StatusCode.AlreadyExists, "Mail request is bound to another message.");
         }
