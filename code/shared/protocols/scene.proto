@@ -17,11 +17,17 @@ message EnterDungeon {
   string request_id = 3;
 }
 
+message ExitDungeon {
+  string version = 1;
+  string request_id = 2;
+}
+
 message PlayerSceneRequest {
   string base_id = 1;
   oneof operation {
     EnterMainWorld enter_main_world = 2;
     EnterDungeon enter_dungeon = 3;
+    ExitDungeon exit_dungeon = 4;
   }
 }
 

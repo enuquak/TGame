@@ -87,6 +87,46 @@ internal static class LocalSceneTransferChecks
             throw new Exception("本机移交没有保持 Soul 对象、路由或原始回执。");
         }
 
+        routers.BeforeRegister = null;
+        var other = await players.CreateAsync(stop);
+        var otherStart = await calls.CallAsync<SceneAdmission>(other.Id, new EnterMainWorld(), stop);
+        var otherVisit = await calls.CallAsync<SceneAdmission>(other.Id,
+            new EnterDungeon { Version = otherStart.Version, RequestId = ids.GenId() }, stop);
+        var otherSoul = (PlayerSoul)dungeon.FindMember(other.SoulId)!;
+
+        var wrongWorld = await points.OpenAsync(SceneKind.World, CreatePoint, stop);
+        var wrongReturn = new TransferPlayer
+        {
+            BaseId = player.Id, SoulId = soul.Id, Version = entered.Version, SceneId = wrongWorld.Id,
+            RequestId = ids.GenId(), Destination = TransferPlayer.Types.Destination.World
+        };
+        await RejectAsync(() => calls.CallAsync<SceneAdmission>(wrongWorld.Entry!.Id, wrongReturn, stop),
+            StatusCode.FailedPrecondition);
+        await points.CloseAsync(wrongWorld);
+
+        var exit = new ExitDungeon { Version = entered.Version, RequestId = ids.GenId() };
+        Task<SceneAdmission> ExitAsync() => calls.CallAsync<SceneAdmission>(player.Id, exit, stop);
+        var returned = await ExitAsync();
+        var exitReplay = await ExitAsync();
+        var enterReplay = await EnterAsync();
+        if (!returned.Equals(exitReplay) ||
+            !entered.Equals(enterReplay) ||
+            returned.BaseId != player.Id ||
+            returned.SoulId != soul.Id ||
+            returned.SceneId != world.Id ||
+            returned.EntryId != start.EntryId ||
+            returned.Version == entered.Version ||
+            returned.Version == start.Version ||
+            world.FindMember(soul.Id) != soul ||
+            dungeon.FindMember(soul.Id) is not null ||
+            dungeon.FindMember(other.SoulId) != otherSoul ||
+            world.FindMember(other.SoulId) is not null ||
+            !await otherSoul.Visit.ReportPositionAsync(otherVisit.Version, _ => Task.FromResult((13, 17)), stop))
+        {
+            throw new Exception("退本重放或历史进本回执改变了成员归属、版本或其他玩家。");
+        }
+
+        await entities.DestroyAsync(other.Id, stop);
         await points.CloseAsync(dungeon);
         await points.CloseAsync(world);
         await entities.DestroyAsync(player.Id, stop);

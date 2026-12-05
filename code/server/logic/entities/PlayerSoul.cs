@@ -21,6 +21,8 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair
         Visit = new SceneVisit(logic, ids);
     }
 
+    private string? returnWorldId;
+
     public string BaseId { get; }
     public string SoulId => Id;
     public SceneVisit Visit { get; }
@@ -57,13 +59,23 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "Invalid source scene membership."));
             }
 
+            if (target.Kind == SceneKind.World && target.Id != returnWorldId)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "The original World instance is required."));
+            }
+
             if (target.Entry != destination)
             {
                 throw new RpcException(new Status(StatusCode.Unavailable, "The destination entry is closed."));
             }
 
             return Task.FromResult((target.Id, destination.Id));
-        }, () => MoveTo(target), stop);
+        }, () =>
+        {
+            var previous = Scene!;
+            MoveTo(target);
+            returnWorldId = target.Kind == SceneKind.Dungeon ? previous.Id : null;
+        }, stop);
     }
 
     protected override Task OnDestroyAsync(CancellationToken stop)

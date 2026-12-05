@@ -11,6 +11,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
     {
         methods.BindRequest<Player, EnterMainWorld, SceneAdmission>((player, _, stop) => EnterMainAsync(player, stop));
         methods.BindRequest<Player, EnterDungeon, SceneAdmission>(EnterDungeonAsync);
+        methods.BindRequest<Player, ExitDungeon, SceneAdmission>(ExitDungeonAsync);
     }
 
     // Gate 已连接玩家所在 BaseSvr。通过本地实体分派保留 Player 生命周期和逻辑线程约束。
@@ -27,6 +28,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
             {
                 PlayerSceneRequest.OperationOneofCase.EnterMainWorld => request.EnterMainWorld,
                 PlayerSceneRequest.OperationOneofCase.EnterDungeon => request.EnterDungeon,
+                PlayerSceneRequest.OperationOneofCase.ExitDungeon => request.ExitDungeon,
                 _ => throw new RpcException(new Status(StatusCode.InvalidArgument, "A scene operation is required."))
             };
             return local.CallAsync<SceneAdmission>(request.BaseId, operation, stop);
@@ -63,6 +65,9 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
 
         return TransferAsync(player, dungeon, request.Version, request.RequestId, stop);
     }
+
+    public Task<SceneAdmission> ExitDungeonAsync(Player player, ExitDungeon request, CancellationToken stop = default) =>
+        TransferAsync(player, MainWorld(), request.Version, request.RequestId, stop);
 
     private SceneDefinition MainWorld() => configuration.MainScene ??
         throw new RpcException(new Status(StatusCode.Unavailable, "No main scene is configured."));
