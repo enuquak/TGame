@@ -41,6 +41,17 @@ public sealed partial class EntityManager
         return state;
     }
 
+    // 进程 RPC 持有本机实体引用时，与路由调用共用同一存活检查、取消与排空。
+    public Task<T> InvokeHandlerAsync<T>(EntityBase entity, Func<CancellationToken, Task<T>> handler, CancellationToken stop)
+    {
+        if (logic.IsCurrent)
+        {
+            return RunHandlerAsync(entity, handler, stop);
+        }
+
+        return PeerRpcMethods.InvokeOnLogicAsync(logic, () => RunHandlerAsync(entity, handler, stop), stop);
+    }
+
     internal async Task<T> RunHandlerAsync<T>(EntityBase entity, Func<CancellationToken, Task<T>> handler,
         CancellationToken stop)
     {

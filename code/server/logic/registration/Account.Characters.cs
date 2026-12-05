@@ -6,7 +6,10 @@ namespace TGame.Server.Logic;
 
 public sealed partial class Account
 {
-    public async Task<CharacterLocation> CreateCharacterAsync(string requestId, string name, CancellationToken stop)
+    public Task<CharacterLocation> CreateCharacterAsync(string requestId, string name, CancellationToken stop) =>
+        RunVerifiedAsync(token => CreateAsync(requestId, name, token), stop);
+
+    private async Task<CharacterLocation> CreateAsync(string requestId, string name, CancellationToken stop)
     {
         AccountDirectory.ValidateRequestId(requestId);
         var host = node.ConnectedPeers(ProcessType.BaseSvr).MinBy(peer => peer.Name, StringComparer.Ordinal);
@@ -31,7 +34,10 @@ public sealed partial class Account
         }, stop);
     }
 
-    public async Task<CharacterLocation> SelectCharacterAsync(string playerId, CancellationToken stop)
+    public Task<CharacterLocation> SelectCharacterAsync(string playerId, CancellationToken stop) =>
+        RunVerifiedAsync(token => SelectAsync(playerId, token), stop);
+
+    private async Task<CharacterLocation> SelectAsync(string playerId, CancellationToken stop)
     {
         var owned = await node.CallPeerAsync<CharacterLocation>(directory, new FindOwnedCharacter
         {

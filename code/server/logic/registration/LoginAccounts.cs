@@ -9,7 +9,7 @@ namespace TGame.Server.Logic;
 
 internal sealed class LoginAccounts(ServerNode node, EntityManager entities, EntityStorageOptions storage)
 {
-    private sealed record Session(Account Account, DateTimeOffset Expires)
+    private sealed record Session(Account Account)
     {
         internal volatile bool Closing;
     }
@@ -36,7 +36,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
     private Task<Account> CreateAsync(PeerIdentity gate, CancellationToken stop)
     {
         RequirePeer(gate, ProcessType.GateSvr);
-        return entities.CreateAsync(id => new Account(id, gate, node, storage.Members[0]), stop);
+        return entities.CreateAsync(id => new Account(id, gate, node, storage.Members[0], entities), stop);
     }
 
     private async Task<AccountSummary> RegisterAsync(PeerIdentity gate, RegisterAccount request, CancellationToken stop)
@@ -85,7 +85,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         var account = await CreateAsync(gate, stop);
         try
         {
-            var summary = await account.AuthenticateAsync(request, stop);
+            var summary = await account.AuthenticateAsync(request, SessionLifetime, stop);
             var token = scopedToken ?? PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             if (scopedToken != null && sessions.ContainsKey(token))
             {
@@ -99,7 +99,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
                 return new AuthenticatedAccount { Account = summary, Session = new AccountSession { Token = token } };
             }
 
-            if (!sessions.TryAdd(token, new Session(account, DateTimeOffset.UtcNow + SessionLifetime)))
+            if (!sessions.TryAdd(token, new Session(account)))
             {
                 throw new InvalidOperationException("Account session collision.");
             }
@@ -120,7 +120,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
             !sessions.TryGetValue(handle.Token, out var session) ||
             session.Closing ||
             session.Account.Gate != gate ||
-            session.Expires <= DateTimeOffset.UtcNow)
+            session.Account.Expires <= DateTimeOffset.UtcNow)
         {
             throw AccountDirectory.Error(StatusCode.Unauthenticated, "Invalid account session.");
         }
@@ -173,7 +173,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         {
             foreach (var (token, session) in sessions)
             {
-                if (session.Expires <= DateTimeOffset.UtcNow)
+                if (session.Account.Expires <= DateTimeOffset.UtcNow)
                 {
                     await CloseSessionAsync(token, session);
                 }

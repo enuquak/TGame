@@ -69,6 +69,15 @@ try
         return 0;
     }
 
+    if (args is ["--account-lifecycle"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await AccountLifecycleChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS account logic-thread handlers, close/drain and in-flight session expiry.");
+        return 0;
+    }
+
     if (args is ["--account-storage-startup"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

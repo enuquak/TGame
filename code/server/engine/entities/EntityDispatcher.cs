@@ -26,22 +26,11 @@ public sealed class EntityDispatcher(LogicThread logic, EntityManager entities, 
     internal Task<Any> DispatchCallAsync(string entityId, Any request, CancellationToken stop)
     {
         ValidateId(entityId);
-        var deadline = PeerRpcMethods.CurrentDeadline.Value;
-        return logic.InvokeAsync(async () =>
+        return PeerRpcMethods.InvokeOnLogicAsync(logic, () =>
         {
             var entity = entities.Find(entityId) ??
                 throw new RpcException(new Status(StatusCode.Unavailable, $"Entity {entityId} is unavailable."));
-            // 逻辑队列跨专用线程，业务回调发起嵌套 RPC 时继续使用上游期限。
-            var previous = PeerRpcMethods.CurrentDeadline.Value;
-            PeerRpcMethods.CurrentDeadline.Value = deadline;
-            try
-            {
-                return await entities.RunHandlerAsync(entity, token => methods.CallAsync(entity, request, token), stop);
-            }
-            finally
-            {
-                PeerRpcMethods.CurrentDeadline.Value = previous;
-            }
+            return entities.RunHandlerAsync(entity, token => methods.CallAsync(entity, request, token), stop);
         }, stop);
     }
 
