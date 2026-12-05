@@ -9,6 +9,16 @@ message GetSceneView {
   optional int64 after_revision = 4;
 }
 
+message MoveScenePlayer {
+  string soul_id = 1;
+  string scene_id = 2;
+  string version = 3;
+  sint32 dx = 4;
+  sint32 dy = 5;
+  int64 sequence = 6;
+  optional int64 after_revision = 7;
+}
+
 message VisibleActor {
   string id = 1;
   string kind = 2;
@@ -34,4 +44,6 @@ message SceneView {
   int64 revision = 5;
   bool reset = 6;
   repeated VisibilityEdge changes = 7;
+  // 当前入场版本已处理的最大输入序号，含被节流的合法输入。
+  int64 last_sequence = 8;
 }

@@ -106,7 +106,7 @@ internal static class SceneViewChecks
             if (mode == "--aoi-subscribe")
             {
                 var methods = new PeerRpcMethods();
-                new SceneViewService(logic, entities).Bind(methods);
+                new SceneViewService(logic, entities, TimeProvider.System).Bind(methods);
                 var request = new GetSceneView { SoulId = first.Id, SceneId = world.Id, Version = first.Visit.Version };
                 var initial = await CallAsync(methods, request);
                 if (!initial.Reset || initial.Entities.Single().Id != first.Id)
@@ -151,9 +151,86 @@ internal static class SceneViewChecks
                 }
             }
 
+            if (mode == "--scene-move")
+            {
+                var clock = new MovementClock();
+                var methods = new PeerRpcMethods();
+                new SceneViewService(logic, entities, clock).Bind(methods);
+                await Position(third, 0, 0);
+                var request = new MoveScenePlayer
+                {
+                    SoulId = first.Id, SceneId = world.Id, Version = first.Visit.Version,
+                    Sequence = 1, Dx = 1
+                };
+                var step = world.Space.StepSize;
+                var observer = new GetSceneView { SoulId = third.Id, SceneId = world.Id, Version = third.Visit.Version };
+                var moved = await CallAsync(methods, request);
+                var seen = await CallAsync(methods, observer);
+                if (moved.Entities.Single(item => item.Id == first.Id).X != step ||
+                    seen.Entities.Single(item => item.Id == first.Id).X != step ||
+                    moved.Entities.Single(item => item.Id == third.Id).X != 0)
+                {
+                    throw new Exception("Both players must receive the authoritative first step.");
+                }
+
+                request.Sequence = 2;
+                var throttled = await CallAsync(methods, request);
+                clock.Advance(world.Space.MoveIntervalMilliseconds);
+                var replay = await CallAsync(methods, request);
+                request.Sequence = 1;
+                var late = await CallAsync(methods, request);
+                if (first.X != step || throttled.LastSequence != 2 || !throttled.Equals(replay) || !replay.Equals(late))
+                {
+                    throw new Exception("Throttled, duplicate or out-of-order input moved the player.");
+                }
+
+                request.Sequence = 3;
+                request.Dy = 1;
+                var diagonal = await DispatchAsync(methods, request, ProcessType.GateSvr);
+                request.Dx = int.MinValue;
+                var excessive = await DispatchAsync(methods, request, ProcessType.GateSvr);
+                if (diagonal.Error?.StatusCode != (int)StatusCode.InvalidArgument ||
+                    excessive.Error?.StatusCode != (int)StatusCode.InvalidArgument ||
+                    first.Visit.LastSequence != 2)
+                {
+                    throw new Exception("Invalid directions must be rejected before consuming sequence.");
+                }
+
+                request.Dx = 0;
+                await Position(first, world.Space.HalfExtent, world.Space.HalfExtent);
+                var edge = await CallAsync(methods, request);
+                if (first.Y != world.Space.HalfExtent || edge.LastSequence != 3)
+                {
+                    throw new Exception("Movement exceeded the inclusive world bounds.");
+                }
+
+                await first.Visit.TransitionAsync(first.Visit.Version, ids.GenId(), dungeon.Id,
+                    _ => Task.FromResult((dungeon.Id, dungeon.Entry!.Id)), () => first.MoveTo(dungeon));
+                var stale = await DispatchAsync(methods, request, ProcessType.GateSvr);
+                request.Version = first.Visit.Version;
+                request.SceneId = dungeon.Id;
+                request.Sequence = 1;
+                request.Dy = -1;
+                var entered = await CallAsync(methods, request);
+                if (stale.Error?.StatusCode != (int)StatusCode.FailedPrecondition ||
+                    entered.LastSequence != 1 ||
+                    (first.X, first.Y) != (0, -step))
+                {
+                    throw new Exception("A new visit must reset movement and reject late input from the previous visit.");
+                }
+            }
+
             await points.CloseAsync(world);
             await points.CloseAsync(dungeon);
         });
+    }
+
+    private sealed class MovementClock : TimeProvider
+    {
+        private long milliseconds;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => milliseconds;
+        public void Advance(int elapsed) => milliseconds += elapsed;
     }
 
     private sealed class Actor(string id, PropertyNode properties) : SceneMember(id), ISceneVisible, ISceneVisibleProperties

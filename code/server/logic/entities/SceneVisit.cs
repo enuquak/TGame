@@ -5,7 +5,7 @@ namespace TGame.Server.Logic;
 
 public sealed record SceneVisitResult(string SceneId, string EntryId, string Version);
 
-public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
+public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
 {
     private sealed record Transition(string Source, string Target)
     {
@@ -60,6 +60,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
         if (current is null)
         {
             current = Issue(sceneId, entryId);
+            ResetMovement();
             Changed?.Invoke();
         }
         else if (current.SceneId != sceneId || current.EntryId != entryId)
@@ -128,6 +129,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
                 }
 
                 current = result;
+                ResetMovement();
                 position = default;
                 Changed?.Invoke();
                 request.Completion.SetResult(result);

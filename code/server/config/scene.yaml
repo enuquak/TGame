@@ -10,3 +10,6 @@ scenes:
 sceneSpace:
   visibleRadius: 12
   historyCapacity: 128
+  halfExtent: 100
+  stepSize: 1
+  moveIntervalMilliseconds: 100

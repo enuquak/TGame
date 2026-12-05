@@ -9,13 +9,20 @@ public interface ISceneVisibleProperties
     PropertyNode Properties { get; }
 }
 
-public sealed class SceneViewService(LogicThread logic, EntityManager entities)
+public sealed class SceneViewService(LogicThread logic, EntityManager entities, TimeProvider clock)
 {
     public void Bind(PeerRpcMethods methods)
     {
         methods.Bind<GetSceneView, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
                 soul => Read(soul, request.HasAfterRevision ? request.AfterRevision : null), stop));
+
+        methods.Bind<MoveScenePlayer, SceneView>((peer, request, stop) =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, soul =>
+            {
+                soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock);
+                return Read(soul, request.HasAfterRevision ? request.AfterRevision : null);
+            }, stop));
     }
 
     private Task<SceneView> OnSceneAsync(PeerIdentity peer, string soulId, string sceneId, string version,
@@ -57,6 +64,7 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities)
             SceneId = scene.Id,
             Version = soul.Visit.Version,
             SelfId = soul.Id,
+            LastSequence = soul.Visit.LastSequence,
             Revision = revision,
             Reset = reset
         };

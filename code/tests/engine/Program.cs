@@ -43,7 +43,7 @@ try
     }
 
     await using var services = new TestServices();
-    if (args is ["--aoi-range" or "--aoi-edges" or "--aoi-transfer" or "--aoi-subscribe"])
+    if (args is ["--aoi-range" or "--aoi-edges" or "--aoi-transfer" or "--aoi-subscribe" or "--scene-move"])
     {
         await SceneViewChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
         Console.WriteLine($"PASS {args[0]}");
