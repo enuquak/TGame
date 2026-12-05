@@ -10,9 +10,10 @@ const int RegistrationTimeoutSeconds = 40;
 const int ShutdownTimeoutSeconds = 3;
 const int StopPollIntervalMilliseconds = 100;
 
-if (args.Length != ProcessArgumentCount)
+bool coordinatorCommand = args.Length is 3 or 6 && args[0] == nameof(ProcessType.GMSvr) && args[1] == "coordinator";
+if (args.Length != ProcessArgumentCount && !coordinatorCommand)
 {
-    throw new ArgumentException("Usage: TGame.Server <process-type>");
+    throw new ArgumentException("Usage: TGame.Server <process-type> | GMSvr coordinator <world> [<entryId> <expectedEpoch> <SceneSvrN>]");
 }
 
 Serilog.Debugging.SelfLog.Enable(TextWriter.Synchronized(Console.Error));
@@ -145,6 +146,18 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         }
 
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
+        if (coordinatorCommand)
+        {
+            long epoch = 0;
+            if (args.Length == 6 && (!IdText.IsValid(args[3]) || !long.TryParse(args[4], out epoch) || epoch < 1))
+            {
+                throw new ArgumentException("Invalid coordinator entry ID or expected epoch.");
+            }
+            var reply = await app.Services.GetRequiredService<WorldCoordinatorRpc>().ManageAsync(args[2],
+                args.ElementAtOrDefault(3), epoch, args.ElementAtOrDefault(5), stop);
+            Console.WriteLine(reply);
+            return;
+        }
         var points = app.Services.GetRequiredService<ProcessSinglePoints>();
         singlePoint = SuperviseAsync(points.RunAsync(stop), lifetime);
         if (process.Type == ProcessType.SceneSvr && configuration.Scenes.Count > 0)

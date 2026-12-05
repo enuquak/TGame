@@ -5,7 +5,8 @@ namespace TGame.Server.Logic;
 
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
     ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities,
-    GameLog log, TimeProvider? clock = null, WorldBlockTransport? worldTransport = null)
+    GameLog log, TimeProvider? clock = null, WorldBlockTransport? worldTransport = null,
+    WorldCoordinatorRpc? coordinatorRpc = null)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
@@ -52,6 +53,10 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                     return;
                 }
 
+                if (definition.Kind == SceneKind.World && coordinatorRpc != null)
+                {
+                    point.Coordinator = new WorldEventHandoff(point, definition, coordinatorRpc);
+                }
                 if (scene.Partitions is { } topology)
                 {
                     topology.Changed += change =>
@@ -66,6 +71,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 await InitializeAsync(point, definition, stop);
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
+                await using var coordinatorLifetime = point.Coordinator;
                 if (scene.Partitions != null && worldTransport != null && configuration.Group.GetStartupMinimum(ProcessType.SceneSvr) > 1)
                 {
                     point.Hosting = new WorldBlockHosting(point, definition, configuration, worldTransport);

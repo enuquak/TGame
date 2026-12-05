@@ -9,7 +9,7 @@ using TGame.Server.Logic;
 
 internal static class WorldHandoffChecks
 {
-    internal static async Task RunAsync(TestServices test, CancellationToken stop)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator = false)
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         var config = Configuration();
@@ -17,6 +17,8 @@ internal static class WorldHandoffChecks
         var anchor = new ServerProcess(ProcessType.SceneSvr, 1);
         var worker = new ServerProcess(ProcessType.SceneSvr, 2);
         var gate = new ServerProcess(ProcessType.GateSvr, 1);
+        var gm = new ServerProcess(ProcessType.GMSvr, 1);
+        var coordinatorDirectory = new WorldCoordinatorChecks.DelayedDirectory(directory);
         var roots = new Dictionary<ServerProcess, ServiceProvider>();
         var links = new Stack<MemoryPeerConnection>();
         var generations = new Dictionary<string, long>();
@@ -27,7 +29,12 @@ internal static class WorldHandoffChecks
         try
         {
             await test.Ids.InitializeAsync(stop);
-            foreach (var process in new[] { router, anchor, worker, gate })
+            var processes = new List<ServerProcess> { router, anchor, worker, gate };
+            if (coordinator)
+            {
+                processes.Add(gm);
+            }
+            foreach (var process in processes)
             {
                 generations.Add(process.Name, generations.Count + 1);
                 var services = new ServiceCollection();
@@ -36,6 +43,10 @@ internal static class WorldHandoffChecks
                 services.AddSingleton(test.Ids);
                 services.AddSingleton(test.ZooKeeper);
                 services.AddSingleton<ISceneDirectory>(directory);
+                if (coordinator && process == worker)
+                {
+                    services.AddSingleton(p => ActivatorUtilities.CreateInstance<WorldCoordinatorRpc>(p, coordinatorDirectory));
+                }
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult<long?>(generations[name])));
                 var root = services.BuildServiceProvider();
                 roots.Add(process, root);
@@ -48,6 +59,10 @@ internal static class WorldHandoffChecks
             Connect(anchor, router);
             Connect(worker, router);
             Connect(gate, anchor);
+            if (coordinator)
+            {
+                Connect(gm, router);
+            }
 
             running = roots[anchor].GetRequiredService<ConfiguredScenes>().RunAsync(lifetime.Token);
             var (definition, location) = await directory.Published.Reader.ReadAsync(stop);
@@ -78,6 +93,13 @@ internal static class WorldHandoffChecks
             } while (remote.BlockHost != worker.Name || remote.BlockEpoch < 2);
 
             var point = (SceneSinglePoint)scene.Entry!;
+            WorldCoordinatorChecks? checks = null;
+            if (coordinator)
+            {
+                checks = new WorldCoordinatorChecks(roots[gm], roots[anchor], roots[worker], definition, location,
+                    worker, coordinatorDirectory, generations[worker.Name]);
+                await checks.MoveOutAsync(stop);
+            }
             var key = new WorldBlockKey { World = definition.Name, SceneId = scene.Id,
                 EntryId = location.EntryId, Block = remote.BlockId, Epoch = remote.BlockEpoch };
             var fish = remote.Entities.Single(actor => actor.Kind == "fish");
@@ -137,6 +159,10 @@ internal static class WorldHandoffChecks
                 throw new Exception("Expected one authoritative deduction and one grant.");
             }
             var spare = key.Clone();
+            if (checks != null)
+            {
+                await checks.ReturnAsync(stop);
+            }
             spare.Block += 100;
             await Reject(StatusCode.ResourceExhausted, () => world.SendAsync(worker.Name, generation,
                 new WorldBlockCall { Key = spare, Install = new WorldBlockImage() }, stop));

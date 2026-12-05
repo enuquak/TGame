@@ -17,6 +17,7 @@ internal static class ServerServices
         if (node.Type is ProcessType.SceneSvr or ProcessType.RouterSvr)
         {
             services.GetRequiredService<WorldBlockTransport>().Bind();
+            services.GetRequiredService<WorldCoordinatorRpc>().Bind();
         }
         services.GetRequiredService<EntityRouting>().Bind();
         services.GetRequiredService<ProcessBroadcast>().Bind();
@@ -89,6 +90,8 @@ internal static class ServerServices
         services.AddSingleton<SceneInteractions>();
         services.AddSingleton<WorldBlockWorkers>();
         services.AddSingleton<WorldBlockTransport>();
+        services.AddSingleton<WorldCoordinatorRpc>();
+        services.AddSingleton<WorldCoordinatorWorker>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {

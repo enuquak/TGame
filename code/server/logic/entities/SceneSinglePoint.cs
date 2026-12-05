@@ -8,11 +8,20 @@ public sealed partial class SceneSinglePoint(string id, SceneInstance scene, Log
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;
+    internal WorldEventHandoff? Coordinator { get; set; }
     public SceneAttributesState Properties { get; } = new(logic, schema);
 
     internal Task<SceneEventResult> HandleEventAsync(SceneEventRequest request, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
+        if (Coordinator is { } coordinator)
+        {
+            return coordinator.EventAsync(request, stop);
+        }
+        if (request.HasExpectedCoordinatorEpoch)
+        {
+            throw WorldCoordinatorRpc.Stale();
+        }
         if (request.Trigger)
         {
             Properties.EventTriggered = true;

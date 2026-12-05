@@ -114,6 +114,7 @@ message SoulLocation {
 
 message SceneEventRequest {
   bool trigger = 1;
+  optional int64 expected_coordinator_epoch = 2;
 }
 
 message SceneEventResult {

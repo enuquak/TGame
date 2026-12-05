@@ -1,0 +1,39 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message CoordinatorCall {
+  string world = 1;
+  string scene_id = 2;
+  string entry_id = 3;
+  int64 epoch = 4;
+  oneof action {
+    bool status = 5;
+    string move_to = 6;
+    bool probe = 7;
+    bool install_triggered = 8;
+    bool trigger = 9;
+    bool freeze = 10;
+    bool abort_install = 11;
+  }
+}
+message RouteCoordinator {
+  string destination = 1;
+  int64 generation = 2;
+  CoordinatorCall call = 3;
+}
+message DeliverCoordinator {
+  string source = 1;
+  int64 generation = 2;
+  CoordinatorCall call = 3;
+}
+message CoordinatorReply {
+  string scene_id = 1;
+  string entry_id = 2;
+  string host = 3;
+  int64 epoch = 4;
+  int64 generation = 5;
+  bool triggered = 6;
+  string pending_host = 7;
+  string activation_id = 8;
+}
