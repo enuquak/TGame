@@ -232,16 +232,19 @@ internal static class ConfiguredSceneChecks
         var document = ConfigurationFixture.CreateDocument();
         var other = new ServerProcess(ProcessType.SceneSvr, 2);
         document["mainScene"] = main;
+        document["items"] = new { wood = "原木", grass = "草料", fish = "鲜鱼" };
         document["scenes"] = new Dictionary<string, object>
         {
             [main] = new { kind = nameof(SceneKind.World), host = host.Name,
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
-                spawns = new[] {
+                resourceAreas = new { bank = new { name = "河岸", min = new { x = -6, y = -3 }, max = new { x = 1, y = 1 } } },
+                resourceTemplates = new { pool = new { name = "暗泉鱼群", kind = "Fish", itemId = "fish", refillSeconds = 1, capacity = 1 } },
+                spawns = new object[] {
                     new { key = "emberling", itemId = "", capacity = 0, refillSeconds = 1, kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
                     new { key = "pine", itemId = "wood", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
                     new { key = "reed", itemId = "grass", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
-                    new { key = "shoal", itemId = "fish", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
+                    new { key = "shoal", resourceTemplate = "pool", areaId = "bank", x = -4, y = -2 }
                 } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };

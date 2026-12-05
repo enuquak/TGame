@@ -30,6 +30,8 @@ public sealed record SceneSpawn
     [YamlDotNet.Serialization.YamlIgnore]
     public MonsterTemplate? Monster { get; internal init; }
 
+    public string ResourceTemplate { get; init; } = "";
+    public string AreaId { get; init; } = "";
     public string Dialogue { get; init; } = "";
     public string ItemId { get; init; } = "";
     public int YieldQuantity { get; init; } = 1;

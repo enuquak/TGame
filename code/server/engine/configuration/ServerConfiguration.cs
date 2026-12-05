@@ -185,6 +185,7 @@ public sealed partial class ServerConfiguration
                 throw new InvalidDataException($"Invalid blocked cell in '{name}'.");
             }
 
+            ValidateLayout(name, scene, Outside);
             var keys = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < spawns.Length; i++)
             {
@@ -203,6 +204,8 @@ public sealed partial class ServerConfiguration
                     spawn = spawn with { Name = monster.Name, Monster = monster };
                     spawns[i] = spawn;
                 }
+                spawn = CompilePlacement(name, scene, spawn);
+                spawns[i] = spawn;
                 spawn.Validate(name, keys);
                 var origin = new GridCell(spawn.X, spawn.Y);
                 if (Outside(origin) || blocked.Contains(origin))
@@ -527,6 +530,8 @@ public sealed partial class ServerConfiguration
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";
         public GridCell[] BlockedCells { get; init; } = Array.Empty<GridCell>();
+        public Dictionary<string, ResourceArea> ResourceAreas { get; init; } = new(StringComparer.Ordinal);
+        public Dictionary<string, ResourceTemplate> ResourceTemplates { get; init; } = new(StringComparer.Ordinal);
         public SceneSpawn[] Spawns { get; init; } = Array.Empty<SceneSpawn>();
     }
 
