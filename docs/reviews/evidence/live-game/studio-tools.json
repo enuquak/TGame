@@ -1,0 +1,24 @@
+{
+  "skills": [
+    "0 ms · 第一击 · hit · HP 8/12",
+    "0 ms · 立即再击 · cooldown",
+    "600 ms · 第二击 · hit · HP 4/12",
+    "1200 ms · 第三击 · killed · HP 0/12",
+    "1200 ms · 重放第三击 · killed · HP 0/12"
+  ],
+  "quests": [
+    "Gather / wood · missing · No matching inventory receipt. → wood 0/2",
+    "Gather / wood · step-1-1 · 命中步骤 1 → wood 1/2",
+    "Gather / wood · step-1-1 · 命中步骤 1 → wood 1/2",
+    "Gather / wood · step-1-2 · 命中步骤 1 → wood 2/2 · 完成"
+  ],
+  "placement": {
+    "key": "point-d1c06009-3870-4b5e-8dc8-55a5508f4328",
+    "resourceTemplate": "template-3d9741f6-b35a-421a-a7e9-13428aab288b",
+    "x": 5,
+    "y": 5
+  },
+  "templates": [
+    "template-3d9741f6-b35a-421a-a7e9-13428aab288b"
+  ]
+}
