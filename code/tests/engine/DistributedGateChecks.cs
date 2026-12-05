@@ -294,6 +294,14 @@ internal static class DistributedGateChecks
         }
 
         await DistributedInteractionChecks.HarvestAsync(main, resumed, current, version, CallAsync, stop);
+        await DistributedInteractionChecks.TalkAsync(resumed, current, version, CallAsync, stop);
+
+        await MongoArchiveChecks.ExpectErrorAsync(() => gate.CallMemberAsync<InteractionResult>(
+            gate.ConnectedPeers(ProcessType.SceneSvr).Single(), new InteractWithTarget
+            {
+                Control = stale.Control, SceneId = admission.GetProperty("sceneId").GetString(), Version = version,
+                TargetId = soulId, RequestId = "foreign-session"
+            }, stop), StatusCode.PermissionDenied);
 
         var transition = new { version, requestId = "visit" };
         var entered = await CallAsync(main, "enterDungeon", transition);

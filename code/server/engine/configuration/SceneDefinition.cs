@@ -19,6 +19,7 @@ public sealed class SceneSpawn
     public int X { get; init; }
     public int Y { get; init; }
 
+    public string Dialogue { get; init; } = "";
     public string ItemId { get; init; } = "";
     public int YieldQuantity { get; init; } = 1;
     public int Capacity { get; init; }

@@ -31,6 +31,7 @@ message SceneAttributes {
   optional bool event_triggered = 1 [(persistent) = true];
   map<string, ResourceStock> resource_stocks = 2 [(persistent) = true];
   map<string, HarvestRecord> harvest_records = 3 [(persistent) = true];
+  map<string, string> talk_targets = 4 [(persistent) = true];
 }
 
 message HarvestRecord {

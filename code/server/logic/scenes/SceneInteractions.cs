@@ -54,9 +54,19 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         }
 
         var result = new InteractionResult { RequestId = request.RequestId, TargetId = target.Id, Version = request.Version };
+        if (target is SceneNpc npc)
+        {
+            return await TalkAsync(point, actor, npc, result, stop);
+        }
+
         if (target is not SceneResource resource)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Target cannot be harvested."));
+        }
+
+        if (point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, request.RequestId)))
+        {
+            throw new RpcException(new Status(StatusCode.AlreadyExists, "Request already used for dialogue."));
         }
 
         var harvest = point.ReserveHarvest(actor, resource, request.RequestId);

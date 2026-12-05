@@ -9,8 +9,16 @@ public partial class SceneView
     private string? actionMessage;
     private readonly Dictionary<string, string> pendingActions = new(StringComparer.Ordinal);
     private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId);
-    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish";
-    private string ActionLabel(SceneEntity target) => pendingActions.ContainsKey(target.Id) ? "重试确认" : "采集";
+    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "npc";
+    private string ActionLabel(SceneEntity target)
+    {
+        if (pendingActions.ContainsKey(target.Id))
+        {
+            return "重试确认";
+        }
+
+        return target.Kind == "npc" ? "交谈" : "采集";
+    }
 
     private void SelectTarget(string id)
     {
@@ -60,15 +68,23 @@ public partial class SceneView
 
             if (reply["pending"]!.GetValue<bool>())
             {
-                actionMessage = "已受理，等待入包确认。可按原请求重试。";
+                actionMessage = target.Kind == "npc" ? "交谈已受理，等待任务确认。" : "已受理，等待入包确认。可按原请求重试。";
                 return;
             }
 
             pendingActions.Remove(target.Id);
-            var harvest = reply["harvest"];
-            var item = Wire.Text(harvest, "itemId");
-            var name = panels?.ItemName(item) ?? item;
-            actionMessage = $"已获得 {name} × {harvest!["quantity"]}，背包共 {harvest["balanceAfter"]}。";
+            if (target.Kind == "npc")
+            {
+                actionMessage = $"{target.Name}：「{Wire.Text(reply["dialogue"], "text")}」";
+            }
+            else
+            {
+                var harvest = reply["harvest"];
+                var item = Wire.Text(harvest, "itemId");
+                var name = panels?.ItemName(item) ?? item;
+                actionMessage = $"已获得 {name} × {harvest!["quantity"]}，背包共 {harvest["balanceAfter"]}。";
+            }
+
             if (panels is not null)
             {
                 await panels.RefreshAsync();

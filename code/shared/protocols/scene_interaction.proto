@@ -4,6 +4,7 @@ option csharp_namespace = "TGame.Business";
 
 import "scene.proto";
 import "inventory.proto";
+import "quests.proto";
 
 message InteractWithTarget {
   PlayerControl control = 1;
@@ -13,10 +14,18 @@ message InteractWithTarget {
   string request_id = 5;
 }
 
+message NpcDialogue {
+  string npc_id = 1;
+  string text = 2;
+  string event_id = 3;
+  QuestEventResult confirmation = 4;
+}
+
 message InteractionResult {
   string request_id = 1;
   string target_id = 2;
   string version = 3;
   bool pending = 4;
   SettlementReceipt harvest = 5;
+  NpcDialogue dialogue = 6;
 }

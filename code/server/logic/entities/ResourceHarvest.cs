@@ -13,7 +13,7 @@ public sealed record ResourceHarvest(string BaseId, string RequestId, string Res
 public sealed partial class SceneSinglePoint
 {
     // BaseId 是规范十进制，首个分隔符之后的整个字符串都是请求号。
-    private static string HarvestKey(string baseId, string requestId)
+    internal static string HarvestKey(string baseId, string requestId)
     {
         if (!IdText.IsValid(baseId) || string.IsNullOrWhiteSpace(requestId))
         {
