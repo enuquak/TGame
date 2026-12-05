@@ -1,0 +1,91 @@
+{
+  "worldId": "122777397333340160",
+  "baseId": "122773812650463232",
+  "soulId": "122773813170536449",
+  "targetId": "122777398319001601",
+  "maxHp": 12,
+  "hpSeries": [
+    12,
+    8,
+    4,
+    0
+  ],
+  "hits": [
+    {
+      "op": "attack",
+      "ok": true,
+      "version": "122777619639840768",
+      "requestId": "8195c932953b433ba06b587b60310505",
+      "targetId": "122777398319001601",
+      "sequence": 1,
+      "accepted": true,
+      "hit": true,
+      "hp": 8,
+      "maxHp": 12,
+      "dead": false,
+      "reason": "hit"
+    },
+    {
+      "op": "attack",
+      "ok": true,
+      "version": "122777619639840768",
+      "requestId": "5a2e1bf7ad60415ea0f6bc1d5ad172e4",
+      "targetId": "122777398319001601",
+      "sequence": 3,
+      "accepted": true,
+      "hit": true,
+      "hp": 4,
+      "maxHp": 12,
+      "dead": false,
+      "reason": "hit"
+    },
+    {
+      "op": "attack",
+      "ok": true,
+      "version": "122777619639840768",
+      "requestId": "d5411103f2c04e39b0c01106545d62aa",
+      "targetId": "122777398319001601",
+      "sequence": 7,
+      "accepted": true,
+      "hit": true,
+      "hp": 0,
+      "maxHp": 12,
+      "dead": true,
+      "reason": "killed"
+    }
+  ],
+  "onlyOneKill": true,
+  "attacker": {
+    "deathEvents": 1,
+    "absentFrames": 4,
+    "removedFromUI": true
+  },
+  "observer": {
+    "baseId": "122775850293678080",
+    "soulId": "122775850474020864",
+    "hpSeries": [
+      12,
+      8,
+      4
+    ],
+    "deathEvents": 1,
+    "absentFrames": 4,
+    "removedFromUI": true
+  },
+  "replays": [
+    {
+      "op": "attack",
+      "ok": true,
+      "version": "122777619639840768",
+      "requestId": "d5411103f2c04e39b0c01106545d62aa",
+      "targetId": "122777398319001601",
+      "sequence": 7,
+      "accepted": true,
+      "hit": true,
+      "hp": 0,
+      "maxHp": 12,
+      "dead": true,
+      "reason": "killed"
+    }
+  ]
+}

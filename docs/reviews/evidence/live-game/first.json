@@ -1,0 +1,14 @@
+{
+  "accountId": "122773810100326400",
+  "baseId": "122773812650463232",
+  "soulId": "122773813170536449",
+  "worldId": "122773565496897536",
+  "role": "测试91d0d54a1ef6",
+  "dungeonId": "122773565501091840",
+  "wood": 1,
+  "quest": {
+    "questId": "gather_wood",
+    "count": 1,
+    "required": 2
+  }
+}

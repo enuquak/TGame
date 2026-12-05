@@ -1,0 +1,47 @@
+{
+  "mode": "after",
+  "registered": {
+    "DBMgrSvr1": 4296,
+    "RouterSvr1": 4280,
+    "SceneSvr1": 4275,
+    "ProfileSvr1": 4313,
+    "GateSvr1": 4248,
+    "GMSvr1": 4327,
+    "BaseSvr1": 4259,
+    "LoginSvr1": 4250
+  },
+  "scenes": [
+    {
+      "kind": "Dungeon",
+      "record": {
+        "SceneId": "122777397341728768",
+        "EntryId": "122777397429809153"
+      }
+    },
+    {
+      "kind": "World",
+      "record": {
+        "SceneId": "122777397333340160",
+        "EntryId": "122777397350117377"
+      }
+    }
+  ],
+  "mongo": {
+    "authenticated": true,
+    "server": "9.0.4",
+    "accountId": "122773810100326400",
+    "baseId": "122773812650463232",
+    "soulId": "122773813170536449",
+    "archiveVersion": 3,
+    "fields": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "accountRecords": 1,
+    "characterRecords": 1,
+    "archiveRecords": 1
+  }
+}
