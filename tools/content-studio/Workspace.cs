@@ -13,7 +13,8 @@ sealed class Workspace
         ["levels"] = "levels",
         ["stories"] = "stories",
         ["world"] = "scenes",
-        ["skills"] = "sceneSpace"
+        ["skills"] = "sceneSpace",
+        ["quests"] = "quests"
     };
 
     private readonly string directory;

@@ -3,7 +3,7 @@ import { el } from './ui.js';
 const sections = {
   monsters: ['怪物模板','◇','monster'], encounters: ['副本波次','▤','encounter'],
   levels: ['等级表','▦','level'], stories: ['剧情','✎','story'],
-  skills: ['技能','⚔','skill'], world: ['世界资源','⌖','world-resource']
+  skills: ['技能','⚔','skill'], quests: ['任务','☷','quest'], world: ['世界资源','⌖','world-resource']
 };
 const $ = selector => document.querySelector(selector);
 let active, ctx, dirty = false, busy = false;
