@@ -44,3 +44,4 @@ input{width:100%;padding:11px;border:1px solid #9baf98;border-radius:2px;backgro
 .actor.self{z-index:1}.self .nameplate{background:#ffe49f;color:#342e25;border-color:#584a32}.self:after{content:"";position:absolute;z-index:-1;bottom:-3px;width:65%;height:6px;background:#f9cc78;border:2px solid #514f3b;border-radius:50%}
 .scene-status{padding:26px;background:#f1e7cc}.scene-bar{border-top:2px solid #bcbca4;min-height:46px;padding-block:10px}
 .scene-bar button,.scene-status button{font-weight:bold;border:1px solid #899682;background:#fff9e9;color:#335347;padding:7px 14px}
+.controls{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#405548}.controls kbd{background:#fffaeb;border:1px solid #a2aa91;border-bottom:3px solid #9ba88d;border-radius:3px;padding:2px 5px;font:600 12px Consolas,monospace}

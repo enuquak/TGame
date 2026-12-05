@@ -1,5 +1,6 @@
 @implements IAsyncDisposable
 @inject NavigationManager Navigation
+@inject Microsoft.JSInterop.IJSRuntime JS
 
 <section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version">
     <header class="hud">
@@ -32,5 +33,5 @@
     {
         <div class="scene-status" role="status">正在连接场景，等待首帧…</div>
     }
-    <footer class="scene-bar"><button @onclick="OnLeave">返回登录</button></footer>
+    <footer class="scene-bar"><span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span><button @onclick="OnLeave">返回登录</button></footer>
 </section>
