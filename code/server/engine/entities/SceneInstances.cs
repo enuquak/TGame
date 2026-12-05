@@ -1,13 +1,14 @@
 namespace TGame.Server.Engine;
 
-public sealed class SceneInstance
+public sealed partial class SceneInstance
 {
     private readonly LogicThread logic;
     private readonly Dictionary<string, SceneMember> members = new(StringComparer.Ordinal);
 
-    internal SceneInstance(LogicThread logic, string id, SceneKind kind)
+    internal SceneInstance(LogicThread logic, string id, SceneKind kind, SceneSpaceOptions? space = null)
     {
         this.logic = logic;
+        Space = space ?? new SceneSpaceOptions();
         Id = id;
         Kind = kind;
     }
@@ -44,6 +45,7 @@ public sealed class SceneInstance
         logic.VerifyAccess();
         if (ReferenceEquals(members.GetValueOrDefault(member.Id), member))
         {
+            RemoveVisible(member);
             members.Remove(member.Id);
         }
     }
@@ -85,6 +87,15 @@ public abstract class SceneMember(string id) : EntityBase(id)
         destination?.AddMember(this);
         scene?.RemoveMember(this);
         scene = destination;
+        RefreshVisibility();
+    }
+
+    protected internal virtual bool IsVisibleInScene => true;
+
+    protected void RefreshVisibility()
+    {
+        VerifyAccess();
+        scene?.RefreshVisible(this);
     }
 
     private void VerifyAccess()
@@ -96,7 +107,7 @@ public abstract class SceneMember(string id) : EntityBase(id)
     }
 }
 
-public sealed class SceneInstances(LogicThread logic, IdGenerator ids)
+public sealed class SceneInstances(LogicThread logic, IdGenerator ids, SceneSpaceOptions? space = null)
 {
     private readonly Dictionary<string, SceneInstance> instances = new(StringComparer.Ordinal);
 
@@ -108,7 +119,7 @@ public sealed class SceneInstances(LogicThread logic, IdGenerator ids)
             throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unsupported scene kind.");
         }
 
-        var instance = new SceneInstance(logic, ids.GenId(), kind);
+        var instance = new SceneInstance(logic, ids.GenId(), kind, space);
         instances.Add(instance.Id, instance);
         return instance;
     }

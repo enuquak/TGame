@@ -10,6 +10,7 @@ internal static class ServerServices
     {
         services.AddSingleton(configuration);
         services.AddSingleton(configuration.Group);
+        services.AddSingleton(configuration.SceneSpace);
         services.AddSingleton(configuration.ZooKeeperOptions);
         services.AddSingleton(configuration.Identifiers);
 

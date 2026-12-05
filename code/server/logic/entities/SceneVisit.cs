@@ -19,6 +19,9 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
     private bool transitioning;
     private bool closed;
 
+    internal event Action? Changed;
+    internal string? SceneId => current?.SceneId;
+
     public string Version
     {
         get
@@ -57,6 +60,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
         if (current is null)
         {
             current = Issue(sceneId, entryId);
+            Changed?.Invoke();
         }
         else if (current.SceneId != sceneId || current.EntryId != entryId)
         {
@@ -163,6 +167,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
 
         stop.ThrowIfCancellationRequested();
         position = reported;
+        Changed?.Invoke();
         return true;
     }
 

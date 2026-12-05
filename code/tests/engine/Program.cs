@@ -43,6 +43,13 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--aoi-range"])
+    {
+        await SceneViewChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        Console.WriteLine($"PASS {args[0]}");
+        return 0;
+    }
+
     if (args is ["--scene-roundtrip"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

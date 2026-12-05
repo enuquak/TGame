@@ -6,3 +6,6 @@ scenes:
   FirstDungeon:
     kind: Dungeon
     host: SceneSvr1
+
+sceneSpace:
+  visibleRadius: 12

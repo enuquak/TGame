@@ -34,6 +34,7 @@ public sealed class ServerConfiguration
     public IdGeneratorOptions Identifiers { get; }
     public ServerGroup Group { get; }
     public IReadOnlyDictionary<string, SceneDefinition> Scenes { get; }
+    public SceneSpaceOptions SceneSpace { get; }
     public SceneDefinition? MainScene { get; }
     public SceneDefinition? DefaultDungeon { get; }
 
@@ -91,6 +92,8 @@ public sealed class ServerConfiguration
 
         Group = new ServerGroup(document.Processes);
         targets = ValidateTargets(ParseTargets(document.Connections));
+        SceneSpace = document.SceneSpace ?? throw new InvalidDataException("sceneSpace cannot be null.");
+        SceneSpace.Validate();
         Scenes = ParseScenes(document.Scenes);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
@@ -466,6 +469,7 @@ public sealed class ServerConfiguration
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
+        public SceneSpaceOptions SceneSpace { get; init; } = new();
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);

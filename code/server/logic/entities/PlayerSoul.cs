@@ -3,7 +3,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerSoul : SceneMember, IPlayerPair
+public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
 {
     public PlayerSoul(string id, string baseId, LogicThread logic, IdGenerator ids) : base(id)
     {
@@ -19,9 +19,16 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair
 
         BaseId = baseId;
         Visit = new SceneVisit(logic, ids);
+        Visit.Changed += RefreshVisibility;
     }
 
     private string? returnWorldId;
+
+    public string Kind => "Player";
+    public string Name => BaseId;
+    protected override bool IsVisibleInScene => Scene is { } scene && scene.Id == Visit.SceneId;
+    public int X => Visit.X;
+    public int Y => Visit.Y;
 
     public string BaseId { get; }
     public string SoulId => Id;
