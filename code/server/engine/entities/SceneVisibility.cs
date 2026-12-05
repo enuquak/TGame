@@ -70,14 +70,26 @@ public sealed partial class SceneInstance
             views.Add(member.Id, view);
         }
 
-        foreach (var (id, otherView) in views)
+        IEnumerable<SceneMember> candidates;
+        if (Partitions is { } partitions)
         {
-            if (id == member.Id)
+            partitions.Track(member, actor);
+            // 旧邻居必须参与离场判定，即使本次移动已跨出其整个分块。
+            candidates = partitions.Nearby(actor.X, actor.Y, Space.VisibleRadius).Union(view.Members).ToArray();
+        }
+        else
+        {
+            candidates = views.Keys.Select(id => members[id]);
+        }
+
+        foreach (var resident in candidates)
+        {
+            if (resident == member)
             {
                 continue;
             }
 
-            var resident = members[id];
+            var otherView = views[resident.Id];
             var other = (ISceneVisible)resident;
             var dx = (long)actor.X - other.X;
             var dy = (long)actor.Y - other.Y;
@@ -90,6 +102,7 @@ public sealed partial class SceneInstance
 
     private void RemoveVisible(SceneMember member, bool terminal = false)
     {
+        Partitions?.Remove(member);
         if (!views.Remove(member.Id, out var view))
         {
             return;

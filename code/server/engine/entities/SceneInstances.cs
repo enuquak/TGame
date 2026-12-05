@@ -11,6 +11,10 @@ public sealed partial class SceneInstance
         Space = space ?? new SceneSpaceOptions();
         Id = id;
         Kind = kind;
+        if (kind == SceneKind.World && Space.WorldPartitions != null)
+        {
+            Partitions = new WorldPartitions(logic, Space);
+        }
     }
 
     private volatile SinglePointBase? entry;
@@ -58,6 +62,7 @@ public sealed partial class SceneInstance
 
     public string Id { get; }
     public SceneKind Kind { get; }
+    public WorldPartitions? Partitions { get; }
 }
 
 public abstract class SceneMember(string id) : EntityBase(id)
