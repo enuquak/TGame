@@ -1,33 +1,60 @@
 using Grpc.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
+using TGame.Server.Engine;
 using TGame.Server.Storage;
 
 namespace TGame.Server.Logic;
 
-internal sealed partial class MongoAccountStore : IAccountStore, IDisposable
+internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IDisposable
 {
-    private readonly MongoClient client;
-    private readonly IMongoDatabase database;
-    private readonly IMongoCollection<BsonDocument> accounts;
+    private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
+        IMongoCollection<BsonDocument> Characters);
 
-    public MongoAccountStore(ServerConfiguration config)
+    private readonly object gate = new();
+    private Collections? collections;
+    private int active;
+    private bool disposed;
+
+    private Collections Open()
     {
-        var settings = config.Mongo ?? throw new InvalidDataException("Missing MongoDB storage configuration.");
-        client = MongoStorage.CreateClient(settings, StorageConnections.Password(settings.PasswordVariables.Dbmgr));
-        database = client.GetDatabase(settings.DatabaseName).WithWriteConcern(WriteConcern.WMajority)
-            .WithReadConcern(ReadConcern.Majority);
-        accounts = database.GetCollection<BsonDocument>("login_accounts");
+        var settings = config.Mongo ?? throw AccountDirectory.Error(StatusCode.Unavailable, "DBMgr MongoDB configuration is missing.");
+        var key = settings.PasswordVariables.Dbmgr;
+        var password = string.IsNullOrWhiteSpace(key) ? null : Environment.GetEnvironmentVariable(key);
+        if (string.IsNullOrWhiteSpace(password))
+        {
+            throw AccountDirectory.Error(StatusCode.Unavailable, "DBMgr MongoDB credential is missing.");
+        }
+
+        MongoClient? client = null;
+        try
+        {
+            client = MongoStorage.CreateClient(settings, password);
+            var database = client.GetDatabase(settings.DatabaseName).WithWriteConcern(WriteConcern.WMajority)
+                .WithReadConcern(ReadConcern.Majority);
+            return new Collections(client, database.GetCollection<BsonDocument>(options.AccountCollectionName),
+                database.GetCollection<BsonDocument>(options.CharacterCollectionName));
+        }
+        catch (Exception ex) when (ex is ArgumentException or FormatException or MongoException)
+        {
+            client?.Dispose();
+            throw AccountDirectory.Error(StatusCode.Unavailable, "DBMgr MongoDB configuration is invalid.");
+        }
+        catch
+        {
+            client?.Dispose();
+            throw;
+        }
     }
 
-    public Task<StoredAccount?> FindAsync(string name, CancellationToken stop) => ConfirmAsync(async () =>
+    public Task<StoredAccount?> FindAsync(string name, CancellationToken stop) => ConfirmAsync(async storage =>
     {
-        var doc = await accounts.Find(new BsonDocument("_id", name)).FirstOrDefaultAsync(stop);
+        var doc = await storage.Accounts.Find(new BsonDocument("_id", name)).FirstOrDefaultAsync(stop);
         return doc is null ? null : Decode(doc);
     });
 
     public Task<StoredAccount> InsertOrReadAsync(string name, StoredAccount candidate, CancellationToken stop) =>
-        ConfirmAsync(async () =>
+        ConfirmAsync(async storage =>
         {
             var doc = new BsonDocument
             {
@@ -36,12 +63,13 @@ internal sealed partial class MongoAccountStore : IAccountStore, IDisposable
             };
             try
             {
-                await accounts.InsertOneAsync(doc, cancellationToken: stop);
+                await storage.Accounts.InsertOneAsync(doc, cancellationToken: stop);
                 return candidate;
             }
             catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
             {
-                return await FindAsync(name, stop) ?? throw Unavailable();
+                var existing = await storage.Accounts.Find(new BsonDocument("_id", name)).FirstOrDefaultAsync(stop);
+                return existing is null ? throw Unavailable() : Decode(existing);
             }
         });
 
@@ -51,11 +79,19 @@ internal sealed partial class MongoAccountStore : IAccountStore, IDisposable
         Salt = doc["salt"].AsByteArray, Hash = doc["hash"].AsByteArray, Iterations = doc["iterations"].AsInt32
     };
 
-    private static async Task<T> ConfirmAsync<T>(Func<Task<T>> operation)
+    private async Task<T> ConfirmAsync<T>(Func<Collections, Task<T>> operation)
     {
+        Collections storage;
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            storage = collections ??= Open();
+            active++;
+        }
+
         try
         {
-            return await operation();
+            return await operation(storage);
         }
         catch (MongoException)
         {
@@ -66,9 +102,35 @@ internal sealed partial class MongoAccountStore : IAccountStore, IDisposable
         {
             throw Unavailable();
         }
+        finally
+        {
+            lock (gate)
+            {
+                active--;
+                if (disposed && active == 0)
+                {
+                    storage.Client.Dispose();
+                }
+            }
+        }
     }
 
     private static RpcException Unavailable() => AccountDirectory.Error(StatusCode.Unavailable, "Account storage unavailable.");
 
-    public void Dispose() => client.Dispose();
+    public void Dispose()
+    {
+        lock (gate)
+        {
+            if (disposed)
+            {
+                return;
+            }
+
+            disposed = true;
+            if (active == 0)
+            {
+                collections?.Client.Dispose();
+            }
+        }
+    }
 }

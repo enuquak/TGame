@@ -7,15 +7,13 @@ namespace TGame.Server.Logic;
 
 internal sealed partial class MongoAccountStore
 {
-    private IMongoCollection<BsonDocument> Characters => database.GetCollection<BsonDocument>("login_characters");
-
     public Task<CharacterLocation> ReserveAsync(string accountId, string requestId, CharacterLocation candidate,
-        CancellationToken stop) => ConfirmAsync(async () =>
+        CancellationToken stop) => ConfirmAsync(async storage =>
     {
         var key = new BsonDocument("_id", accountId + "/" + requestId);
         if (candidate.Name.Length == 0)
         {
-            var legacy = await Characters.Find(key).FirstOrDefaultAsync(stop);
+            var legacy = await storage.Characters.Find(key).FirstOrDefaultAsync(stop);
             if (legacy is null || legacy.GetValue("name", "").AsString.Length > 0)
             {
                 throw AccountDirectory.Error(StatusCode.InvalidArgument, "Character name is required.");
@@ -30,18 +28,18 @@ internal sealed partial class MongoAccountStore
         };
         try
         {
-            await Characters.InsertOneAsync(doc, cancellationToken: stop);
+            await storage.Characters.InsertOneAsync(doc, cancellationToken: stop);
             return candidate;
         }
         catch (MongoWriteException ex) when (ex.WriteError?.Category == ServerErrorCategory.DuplicateKey)
         {
-            var existing = await Characters.Find(key).FirstOrDefaultAsync(stop);
+            var existing = await storage.Characters.Find(key).FirstOrDefaultAsync(stop);
             return existing is null ? throw Unavailable() : Location(existing);
         }
     });
 
     public Task<CharacterLocation> ConfirmAsync(string accountId, string requestId, CharacterLocation opened,
-        CancellationToken stop) => ConfirmAsync(async () =>
+        CancellationToken stop) => ConfirmAsync(async storage =>
     {
         // 首次确认和相同确认的重放均可匹配，不能覆盖另一组 Player/Soul 身份。
         var filter = new BsonDocument
@@ -49,7 +47,7 @@ internal sealed partial class MongoAccountStore
             { "_id", accountId + "/" + requestId }, { "playerId", opened.PlayerId }, { "baseName", opened.BaseName },
             { "soulId", new BsonDocument("$in", new BsonArray { "", opened.SoulId }) }
         };
-        var result = await Characters.FindOneAndUpdateAsync(filter, Builders<BsonDocument>.Update.Set("soulId", opened.SoulId),
+        var result = await storage.Characters.FindOneAndUpdateAsync(filter, Builders<BsonDocument>.Update.Set("soulId", opened.SoulId),
             new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After }, stop);
         if (result is null)
         {
@@ -60,17 +58,17 @@ internal sealed partial class MongoAccountStore
     });
 
     public Task<CharacterLocation?> FindOwnedAsync(string accountId, string playerId, CancellationToken stop) =>
-        ConfirmAsync(async () =>
+        ConfirmAsync(async storage =>
         {
             var filter = Owned(accountId).Add("playerId", playerId);
-            var doc = await Characters.Find(filter).FirstOrDefaultAsync(stop);
+            var doc = await storage.Characters.Find(filter).FirstOrDefaultAsync(stop);
             return doc is null ? null : Location(doc);
         });
 
-    public Task<List<CharacterSummary>> ListOwnedAsync(string accountId, CancellationToken stop) => ConfirmAsync(async () =>
+    public Task<List<CharacterSummary>> ListOwnedAsync(string accountId, CancellationToken stop) => ConfirmAsync(async storage =>
     {
         var projection = new BsonDocument { { "playerId", 1 }, { "name", 1 } };
-        var documents = await Characters.Find(Owned(accountId)).Project(projection).ToListAsync(stop);
+        var documents = await storage.Characters.Find(Owned(accountId)).Project(projection).ToListAsync(stop);
         return documents.Select(Summary).ToList();
     });
 

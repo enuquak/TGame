@@ -9,7 +9,7 @@ namespace TGame.Server.Logic;
 
 internal sealed partial class MongoEntityArchiveStore
 {
-    private string ReceiptCollection => collection + "_receipts";
+    private string ReceiptCollection => collection + TGame.Server.Engine.EntityStorageOptions.ReceiptCollectionSuffix;
 
     private async Task<BsonDocument?> FindDocumentAsync(string targetCollection, string id, CancellationToken stop)
     {

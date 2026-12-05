@@ -6,6 +6,7 @@ namespace TGame.Server.Engine;
 
 public sealed partial class EntityStorageOptions
 {
+    public const string ReceiptCollectionSuffix = "_receipts";
     private string[] members = [];
 
     public string[] Members
@@ -16,6 +17,8 @@ public sealed partial class EntityStorageOptions
 
     public int QueueCapacity { get; init; }
     public string CollectionName { get; init; } = "entity_archives";
+    public string AccountCollectionName { get; init; } = "login_accounts";
+    public string CharacterCollectionName { get; init; } = "login_characters";
     public int FinalRetryMilliseconds { get; init; } = 1000;
 
     public void Validate()
@@ -30,12 +33,17 @@ public sealed partial class EntityStorageOptions
             throw new InvalidDataException("The final save retry interval must be positive.");
         }
 
-        if (string.IsNullOrWhiteSpace(CollectionName) ||
-            CollectionName.StartsWith("system.", StringComparison.Ordinal) ||
-            CollectionName.Contains('$') ||
-            CollectionName.Contains('\0'))
+        var collections = new HashSet<string>(StringComparer.Ordinal) { CollectionName + ReceiptCollectionSuffix };
+        foreach (var name in new[] { CollectionName, AccountCollectionName, CharacterCollectionName })
         {
-            throw new InvalidDataException("Invalid entity archive collection name.");
+            if (string.IsNullOrWhiteSpace(name) ||
+                name.StartsWith("system.", StringComparison.Ordinal) ||
+                name.Contains('$') ||
+                name.Contains('\0') ||
+                !collections.Add(name))
+            {
+                throw new InvalidDataException("Invalid or repeated entity storage collection name.");
+            }
         }
 
         string? previous = null;

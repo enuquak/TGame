@@ -69,6 +69,14 @@ try
         return 0;
     }
 
+    if (args is ["--account-storage-startup"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await AccountStorageStartupChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS deferred DBMgr account storage, initialization retry and disposal.");
+        return 0;
+    }
+
     if (args is ["--account-registration"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
