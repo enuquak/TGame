@@ -4,6 +4,13 @@ namespace TGame.Server.Gate;
 
 public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
 {
+    public Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop) =>
+        CallAsync<AttackResult>(scene.Destination.SceneHost, new AttackTarget
+        {
+            SoulId = scene.Player.SoulId, SceneId = scene.Destination.SceneId, Version = scene.Destination.Version,
+            TargetId = targetId, Sequence = sequence
+        }, stop);
+
     public Task<InteractionResult> InteractAsync(GateSceneCall scene, string targetId, string requestId, CancellationToken stop) =>
         CallAsync<InteractionResult>(scene.Destination.SceneHost, new InteractWithTarget
         {

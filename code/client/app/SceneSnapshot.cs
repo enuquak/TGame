@@ -2,11 +2,11 @@ using System.Text.Json.Nodes;
 
 namespace TGame.Client;
 
-public sealed record SceneEntity(string Id, string Kind, string Name, double X, double Y)
+public sealed record SceneEntity(string Id, string Kind, string Name, double X, double Y, int? Hp, int? MaxHp)
 {
     internal static SceneEntity Read(JsonNode? node) => new(
         Wire.Id(node, "id").ToString(), Wire.Text(node, "kind"), Wire.Text(node, "name"),
-        Coordinate(node, "x"), Coordinate(node, "y"));
+        Coordinate(node, "x"), Coordinate(node, "y"), node?["hp"]?.GetValue<int>(), node?["maxHp"]?.GetValue<int>());
 
     private static double Coordinate(JsonNode? node, string field)
     {
@@ -20,7 +20,7 @@ public sealed record SceneEntity(string Id, string Kind, string Name, double X, 
 }
 
 public sealed record SceneSnapshot(string SceneId, string Version, string Kind, string Name,
-    SceneEntity Self, IReadOnlyList<SceneEntity> Entities)
+    SceneEntity Self, IReadOnlyList<SceneEntity> Entities, IReadOnlyList<string> Deaths)
 {
     public const string World = "World";
     public const string Dungeon = "Dungeon";
@@ -57,6 +57,7 @@ public sealed record SceneSnapshot(string SceneId, string Version, string Kind, 
             }
         }
 
-        return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities);
+        var deaths = data["deaths"]?.AsArray().Select(id => id!.GetValue<string>()).ToArray() ?? [];
+        return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths);
     }
 }

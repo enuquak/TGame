@@ -24,6 +24,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         internal bool LoginOpened;
         internal PeerIdentity? SceneHost;
         internal volatile bool RetryClose;
+        internal (string Version, long Revision)? ViewCursor;
     }
 
     private readonly ConcurrentDictionary<Guid, Session> sessions = new();
@@ -185,10 +186,16 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
 
     public async Task<GateSnapshot> SnapshotAsync(GateSceneCall current, CancellationToken stop)
     {
-        var reply = await CallAsync<SceneView>(current.Destination.SceneHost, new GetSceneView
+        var request = new GetSceneView
         {
             SoulId = current.Player.SoulId, SceneId = current.Destination.SceneId, Version = current.Destination.Version
-        }, stop);
+        };
+        if (Get(current.SessionId).ViewCursor is { } cursor && cursor.Version == request.Version)
+        {
+            request.AfterRevision = cursor.Revision;
+        }
+
+        var reply = await CallAsync<SceneView>(current.Destination.SceneHost, request, stop);
         return Snapshot(current, reply);
     }
 
@@ -199,22 +206,35 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             throw GateWire.Invalid();
         }
 
-        var reply = await CallAsync<SceneView>(current.Destination.SceneHost, new MoveScenePlayer
+        var request = new MoveScenePlayer
         {
             SoulId = current.Player.SoulId, SceneId = current.Destination.SceneId, Version = current.Destination.Version,
             Dx = (int)move.Dx, Dy = (int)move.Dy, Sequence = move.Sequence
-        }, stop);
+        };
+        if (Get(current.SessionId).ViewCursor is { } cursor && cursor.Version == request.Version)
+        {
+            request.AfterRevision = cursor.Revision;
+        }
+
+        var reply = await CallAsync<SceneView>(current.Destination.SceneHost, request, stop);
         return Snapshot(current, reply);
     }
 
-    private static GateSnapshot Snapshot(GateSceneCall current, SceneView view)
+    private GateSnapshot Snapshot(GateSceneCall current, SceneView view)
     {
         var actors = view.Entities.Select(actor => new GateSceneEntity(actor.Id, actor.Kind.ToLowerInvariant(), actor.Name, actor.X, actor.Y)
         {
+            Hp = actor.HasHp ? actor.Hp : null,
+            MaxHp = actor.HasMaxHp ? actor.MaxHp : null,
             Properties = actor.Properties.ToDictionary(pair => pair.Key, pair => JsonSerializer.Deserialize<JsonElement>(pair.Value.Span))
         }).ToArray();
+        Get(current.SessionId).ViewCursor = (view.Version, view.Revision);
         return new GateSnapshot(view.SceneId, view.Version, current.Destination.Kind, current.Destination.Name,
-            view.SelfId, actors) { LastSequence = view.LastSequence };
+            view.SelfId, actors)
+        {
+            LastSequence = view.LastSequence,
+            Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()
+        };
     }
 
     public async Task CloseSessionAsync(Guid sessionId, CancellationToken stop)

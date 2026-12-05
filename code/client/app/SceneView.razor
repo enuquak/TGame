@@ -21,8 +21,13 @@
                 var self = entity.Id == snapshot.Self.Id;
                 <div @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
-                     data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)">
-                    <span class="nameplate">@entity.Name</span>
+                     data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)" @onclick="() => SelectActor(entity, self)">
+                    <span class="nameplate">@entity.Name
+                        @if (entity.Hp.HasValue && entity.MaxHp.HasValue)
+                        {
+                            <span class="hp" aria-label="生命值">@entity.Hp/@entity.MaxHp</span>
+                        }
+                    </span>
                     @if (IsPortal(entity))
                     {
                         <button class="portal" disabled="@(!CanTravel)" aria-label="@TravelLabel" @onclick="() => TravelAsync(renderedEntry)">
@@ -32,7 +37,7 @@
                     else if (!self && CanSelect(entity))
                     {
                         <button type="button" class="actor-target" aria-label="选择 @entity.Name"
-                                aria-pressed="@(entity.Id == selectedId ? "true" : "false")" @onclick="() => SelectTarget(entity.Id)">
+                                aria-pressed="@(entity.Id == selectedId ? "true" : "false")">
                             <img src="@Sprite(entity, false)" alt="" draggable="false" />
                         </button>
                     }
@@ -79,6 +84,10 @@
             <strong>@selected.Name</strong>
             <button disabled="@(!CanTravel || acting)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
         </div>
+    }
+    @if (deathMessage is not null)
+    {
+        <p class="death-notice" role="status">@deathMessage</p>
     }
     @if (actionMessage is not null)
     {

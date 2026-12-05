@@ -296,6 +296,7 @@ internal static class DistributedGateChecks
         await DistributedInteractionChecks.HarvestAsync(main, resumed, current, version, CallAsync, stop);
         await DistributedInteractionChecks.TalkAsync(resumed, current, version, CallAsync, stop);
         await DistributedInteractionChecks.CompleteQuestAsync(main, resumed, current, version, CallAsync, stop);
+        await DistributedInteractionChecks.AttackAsync(resumed, version, CallAsync, stop);
 
         await MongoArchiveChecks.ExpectErrorAsync(() => gate.CallMemberAsync<InteractionResult>(
             gate.ConnectedPeers(ProcessType.SceneSvr).Single(), new InteractWithTarget

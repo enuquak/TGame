@@ -77,6 +77,7 @@ internal sealed partial class GateMainSession
         scene = new GateSceneCall(login.SessionId, player!, destination);
         lastMoveAt = clock.GetTimestamp();
         lastSequence = 0;
+        attacks.Clear();
     }
 
     private object Receipt()
@@ -146,6 +147,8 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.Attack:
+                    return await AttackAsync(ReadTarget(request, scene), scene, stop.Token);
                 case GateOperation.Interact:
                     var target = ReadTarget(request, scene);
                     return await Actions.InteractAsync(scene, target.TargetId, target.RequestId, stop.Token);

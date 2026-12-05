@@ -5,11 +5,14 @@ namespace TGame.Client;
 public partial class SceneView
 {
     private string? selectedId;
+    private string? deathMessage;
+    private SceneEntity? pendingAttack;
     private bool acting;
     private string? actionMessage;
     private readonly Dictionary<string, string> pendingActions = new(StringComparer.Ordinal);
-    private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId);
-    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "npc";
+    private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId)
+        ?? (pendingAttack?.Id == selectedId ? pendingAttack : null);
+    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "npc" or "monster";
     private string ActionLabel(SceneEntity target)
     {
         if (pendingActions.ContainsKey(target.Id))
@@ -17,13 +20,36 @@ public partial class SceneView
             return "重试确认";
         }
 
-        return target.Kind == "npc" ? "交谈" : "采集";
+        return target.Kind switch
+        {
+            "npc" => "交谈",
+            "monster" => "攻击",
+            _ => "采集"
+        };
     }
 
-    private void SelectTarget(string id)
+    private static string DescribeAttack(JsonObject reply, SceneEntity target)
     {
-        selectedId = id;
-        actionMessage = null;
+        var reason = Wire.Text(reply, "reason");
+        return reason switch
+        {
+            "killed" => $"已击败 {target.Name}，生命 0/{reply["maxHp"]}。",
+            "hit" => $"命中 {target.Name}，剩余生命 {reply["hp"]}/{reply["maxHp"]}。",
+            "dead" => $"{target.Name} 已倒下。",
+            "out_of_range" => "距离太远，请走近再攻击。",
+            "cooldown" => "攻击冷却中。",
+            "target_unavailable" => "目标已离开视野。",
+            _ => $"攻击未生效（{reason}）。"
+        };
+    }
+
+    private void SelectActor(SceneEntity actor, bool self)
+    {
+        if (!self && CanSelect(actor))
+        {
+            selectedId = actor.Id;
+            actionMessage = null;
+        }
     }
 
     private void ClearActions()
@@ -31,6 +57,8 @@ public partial class SceneView
         selectedId = null;
         actionMessage = null;
         pendingActions.Clear();
+        pendingAttack = null;
+        deathMessage = null;
     }
 
     private async Task ActAsync(Admission entry, SceneEntity target)
@@ -50,7 +78,13 @@ public partial class SceneView
         actionMessage = "正在等待场景确认…";
         try
         {
-            var reply = await scene!.CallAsync("interact", new JsonObject
+            bool attacking = target.Kind == "monster";
+            if (attacking)
+            {
+                pendingAttack = target;
+            }
+
+            var reply = await scene!.CallAsync(attacking ? "attack" : "interact", new JsonObject
             {
                 ["targetId"] = target.Id, ["version"] = entry.Version, ["requestId"] = requestId
             }, lifetime.Token);
@@ -64,6 +98,14 @@ public partial class SceneView
                 Wire.Text(reply, "version") != entry.Version)
             {
                 throw new InvalidDataException("场景动作回执不匹配。");
+            }
+
+            if (attacking)
+            {
+                pendingActions.Remove(target.Id);
+                pendingAttack = null;
+                actionMessage = DescribeAttack(reply, target);
+                return;
             }
 
             if (reply["pending"]!.GetValue<bool>())

@@ -193,6 +193,15 @@ public partial class SceneView
                 var next = SceneSnapshot.Read(data, source);
                 if (next is not null)
                 {
+                    foreach (var id in next.Deaths)
+                    {
+                        var fallen = snapshot?.Entities.FirstOrDefault(member => member.Id == id);
+                        if (fallen is not null)
+                        {
+                            deathMessage = $"{fallen.Name} 已倒下。";
+                        }
+                    }
+
                     snapshot = next;
                     if (Selected is null)
                     {

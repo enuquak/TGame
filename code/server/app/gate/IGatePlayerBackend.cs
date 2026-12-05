@@ -11,12 +11,15 @@ public sealed record GateDestination(string SceneId, string Version, SceneKind K
 public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
 public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
 {
+    public int? Hp { get; init; }
+    public int? MaxHp { get; init; }
     public IReadOnlyDictionary<int, JsonElement>? Properties { get; init; }
 }
 public sealed record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
     IReadOnlyList<GateSceneEntity> Entities)
 {
     public long LastSequence { get; init; }
+    public IReadOnlyList<string> Deaths { get; init; } = [];
 }
 public sealed record GateMove(double Dx, double Dy, long Sequence, TimeSpan Elapsed);
 
