@@ -298,7 +298,7 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 | Base / Scene 双实体 | 需要存盘的 Scene 实体对应可存盘的 Base。两者 ID 不同，存档键、DBMgr hash 和保存队列统一使用 BaseEntityId。普通 Scene 实体新建时分配 ID。玩家 Base 和 Soul 双向关联，主场景与副本往返沿用同一个 SoulId | 玩家 SoulId 的持久化、Base/Scene 属性归属、Scene 快照汇总到 Base、按进场版本校验迟到的回报 |
 | 场景实例 SinglePoint | 每个场景实例各有一个继承 `SinglePointBase` 的场景级 SinglePoint。它提供场景入口，并持有该场景需要随迁移保留的实体属性。进程级 SinglePoint 的作用域是整个进程 | 按场景实例寻址、场景创建与结束时的登记顺序 |
 | 实体迁移 | 场景容器本身不迁移；B 进程先创建空场景承接对象，再迁移场景 SinglePoint，随后逐步迁移其他实体。迁移的实体保留 ID，已声明的 Persistent / NonPersistent 属性都携带，临时 KV 不携带 | 路由切换、数据交接、在途调用与存盘顺序；创建承接对象不等于给被迁移实体生成新身份 |
-| AOI 与客户端同步 | OwnClient / AllClients 等可见性标签保留语义，存盘规则独立 | 观察关系、属性分发与客户端差量协议 |
+| AOI 与客户端同步 | 每个场景实例维护自己的观察关系，视野内的属性分发遵守客户端可见性标签 | [场景 AOI 专题](docs/superpowers/plans/2026-12-06-scene-aoi.md)涵盖可见集合、进入和离开视野、切场清理及首次同步 |
 | Router 互联及 DBMgr 动态扩缩容 | 本轮不设计 Router 间转发，也不自动切换存储归属 | 拓扑与转发规则、分配版本、旧请求收尾及防止跨实例乱序写入 |
 
 后续每项启用新运行能力时，同步更新当前架构说明和适用的协作规范；不因本规划提前宣称功能可用，也不自动修改 `docs/代码详解/`。

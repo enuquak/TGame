@@ -6,6 +6,8 @@
 
 **角色与场景**　Base 在 `BaseSvr` 持有玩家身份和存档，Soul 在 `SceneSvr` 持有场景内状态。Base 持有 `SoulId`，Soul 持有 `BaseId`，两个实体分别寻址。场景实例 ID 标识具体的一场运行，进场版本区分同一玩家先后进入同一个场景的两次经历。
 
+场景在成员入场、移动及离场时为 AOI 提供带进场版本的事件，观察关系和客户端可见集合在[场景 AOI 专题](2026-12-06-scene-aoi.md)中单独评审。
+
 **现有基础**　以 [E25 的 Base 实体与后续规划](../../../README.md#第二阶段实体系统规划) 为代码基线。复用每个进程的 `LogicThread`、全 Router 登记、实体 RPC、Base 存档以及内存连接检查。场景运行机制归 Engine，玩家与副本规则归 logic，业务消息归 Shared，App 负责组装。配置由现有 `ServerConfiguration` 读取。
 
 **代码落点**　S01、S02、S05 复用 `code/server/engine/entities/`。玩家类型和场景业务入口放在 `code/server/logic/`，业务协议放在 `code/shared/protocols/`。S03 的配置从 `code/server/config/` 加载，按角色在 `code/server/app/` 组装。X03 涉及现有 `RouterOwnership` 和注册维护。短测随各项放入 `code/tests/engine/`。
