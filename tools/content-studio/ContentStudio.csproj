@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../code/server/engine/TGame.Server.Engine.csproj" />
+    <ProjectReference Include="../../code/server/app/TGame.Server.csproj" />
     <Content Update="wwwroot/**/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

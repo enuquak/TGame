@@ -157,6 +157,13 @@ sealed class Workspace
         }
     }
 
+    public ServerConfiguration Preview(string key, SectionUpdate update)
+    {
+        var files = Capture();
+        Prepare(key, update, files);
+        return Validate(files);
+    }
+
     public object Review(string key, SectionUpdate update)
     {
         var files = Capture();

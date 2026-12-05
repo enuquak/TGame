@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="TGame.EngineTests" />
+    <InternalsVisibleTo Include="ContentStudio" />
     <Compile Include="../model/entities/**/*.cs" />
     <Compile Include="../logic/**/*.cs" />
     <ProjectReference Include="../engine/TGame.Server.Engine.csproj" />

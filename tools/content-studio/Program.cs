@@ -39,6 +39,9 @@ app.MapGet("/api/workspace", () => new { path = studio.Entrypoint });
 app.MapGet("/api/sections/{key}", (string key) => Handle(() => studio.Read(key)));
 app.MapPut("/api/sections/{key}", (string key, SectionUpdate update) => Handle(() => studio.Save(key, update)));
 app.MapPost("/api/sections/{key}/review", (string key, SectionUpdate update) => Handle(() => studio.Review(key, update)));
+app.MapPost("/api/sections/skills/preview", (SkillRequest request) => Handle(() =>
+    SkillPreview.RunAsync(studio.Preview("skills", new(request.Version, request.Data)), request.Scene, request.Target, request.Level, request.RangeCheck)
+        .GetAwaiter().GetResult()));
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
@@ -67,4 +70,5 @@ static IResult Handle(Func<object> action)
 }
 
 record SectionUpdate(string Version, JsonObject Data);
+record SkillRequest(string Version, JsonObject Data, string Scene, string Target, int Level, bool RangeCheck = false);
 sealed class WorkspaceConflict(string message) : Exception(message);

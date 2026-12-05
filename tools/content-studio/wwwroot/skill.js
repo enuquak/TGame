@@ -1,5 +1,6 @@
 import {el, group, field} from './ui.js';
 import {review} from './review.js';
+import {skillPreview} from './skill-preview.js';
 
 export function mount(root, ctx) {
   const skill = ctx.data.basic_melee;
@@ -15,6 +16,7 @@ export function mount(root, ctx) {
     }
   }
   root.append(group('panel', group('bar', el('h2','普通近战'), el('code','basic_melee')), fields));
+  skillPreview(root, ctx);
   review(root, 'skills', ctx);
   if (Object.keys(ctx.refs.levels).length) {
     root.append(el('p','攻击力取自当前等级的 baseAttack，可在等级表修改。','panel'));
