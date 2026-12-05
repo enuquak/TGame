@@ -24,7 +24,7 @@ internal static class PlayerPairChecks
         var methods = new EntityMethods();
         PlayerPairProtocol.Bind(methods);
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
-        var souls = new PlayerSouls(logic, entities, calls);
+        var souls = new PlayerSouls(logic, entities, calls, services.Ids);
 
         var player = await players.CreateAsync(token);
         var other = await players.CreateAsync(token);

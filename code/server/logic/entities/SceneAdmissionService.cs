@@ -21,6 +21,24 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
     public void Bind(EntityMethods methods)
     {
         methods.BindRequest<SceneSinglePoint, AdmitPlayer, SceneAdmission>(AdmitAsync);
+        methods.BindRequest<PlayerSoul, GetSoulLocation, SoulLocation>((soul, _, stop) =>
+        {
+            stop.ThrowIfCancellationRequested();
+            var scene = soul.Scene;
+            if (scene?.Entry is not { } entry || scene.FindMember(soul.Id) != soul)
+            {
+                throw new RpcException(new Status(StatusCode.Unavailable, "Soul has no active scene."));
+            }
+
+            return Task.FromResult(new SoulLocation
+            {
+                SceneId = scene.Id,
+                EntryId = entry.Id,
+                Version = soul.Visit.Version,
+                X = soul.Visit.X,
+                Y = soul.Visit.Y
+            });
+        });
     }
 
     private async Task<SceneAdmission> AdmitAsync(SceneSinglePoint point, AdmitPlayer request, CancellationToken stop)
@@ -163,7 +181,8 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         BaseId = soul.BaseId,
         SoulId = soul.Id,
         SceneId = point.Scene.Id,
-        EntryId = point.Id
+        EntryId = point.Id,
+        Version = soul.Visit.Version
     };
 
     private static RpcException Conflict(string detail) => new(new Status(StatusCode.FailedPrecondition, detail));

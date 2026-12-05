@@ -4,7 +4,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEntityCalls calls)
+public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEntityCalls calls, IdGenerator ids)
 {
     private readonly Dictionary<string, (string BaseId, Task<PlayerSoul> Binding)> pending = new(StringComparer.Ordinal);
 
@@ -89,7 +89,7 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
 
         try
         {
-            return await entities.CreateWithIdAsync(soulId, id => new PlayerSoul(id, baseId), stop);
+            return await entities.CreateWithIdAsync(soulId, id => new PlayerSoul(id, baseId, logic, ids), stop);
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
         {

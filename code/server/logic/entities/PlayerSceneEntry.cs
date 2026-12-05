@@ -29,7 +29,8 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         if (admission.BaseId != request.BaseId ||
             admission.SoulId != request.SoulId ||
             admission.SceneId != location.SceneId ||
-            admission.EntryId != location.EntryId)
+            admission.EntryId != location.EntryId ||
+            !IdText.IsValid(admission.Version))
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Scene admission does not match the request."));
         }

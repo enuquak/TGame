@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--scene-transition"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await SceneTransitionChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS visit versions, stale positions, competing transitions and idempotent replay.");
+        return 0;
+    }
+
     if (args is ["--player-soul"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

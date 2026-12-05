@@ -41,7 +41,7 @@ internal static class PlayerEntryChecks
 
         var methods = new EntityMethods();
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
-        var souls = new PlayerSouls(logic, entities, calls);
+        var souls = new PlayerSouls(logic, entities, calls, services.Ids);
         var directory = new MainDirectory(main, new SceneLocation(world.Id, entryId));
         PlayerPairProtocol.Bind(methods);
         new PlayerSceneEntry(configuration, directory, calls).Bind(methods);
@@ -78,6 +78,12 @@ internal static class PlayerEntryChecks
 
         var expected = new SceneAdmission { BaseId = player.Id, SoulId = soulId, SceneId = world.Id, EntryId = entryId };
         var admission = await EnterAsync();
+        var location = await calls.CallAsync<SoulLocation>(soulId, new GetSoulLocation(), stop);
+        if (!IdText.IsValid(admission.Version) || location.Version != admission.Version || location.SceneId != world.Id)
+        {
+            throw new Exception("入场回执与 Soul 当前进场版本不一致。");
+        }
+        expected.Version = admission.Version;
         var soul = entities.Find(soulId) as PlayerSoul ?? throw new Exception("入场成功后找不到 PlayerSoul。");
         if (!expected.Equals(admission) ||
             world.FindMember(soulId) != soul ||
