@@ -172,6 +172,21 @@ internal static class InventoryChecks
             return Task.CompletedTask;
         }, stop);
 
+        var gift = new GameLetter { Id = "welcome/" + archivedId, ItemId = "fish", Quantity = 1 };
+        await logic.InvokeAsync(() => loaded.GrantMailAsync(gift, config, stop), stop);
+        await entities.DestroyAsync(archivedId, stop);
+        loaded = await players.LoadAsync(archivedId, stop);
+        await logic.InvokeAsync(async () =>
+        {
+            await loaded.GrantMailAsync(gift, config, stop);
+            var inboxItems = await loaded.ReadInventoryAsync(loaded.Id, config, stop);
+            if (inboxItems.Items.Single(item => item.ItemId == "fish").Quantity != 1 ||
+                loaded.Level != 2 || loaded.Experience != 1)
+            {
+                throw new Exception("邮件重投只能给一份附件，并应保留原采集经验。");
+            }
+        }, stop);
+
         var exact = grant.Clone();
         exact.SettlementId = services.Ids.GenId();
         exact.Quantity = config.Levels[2].RequiredExperience - 1;

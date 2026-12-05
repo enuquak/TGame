@@ -64,6 +64,7 @@ public sealed partial class PlayerService
 
                 return player.StoryAsync(request, configuration, stop);
             }, stop), queueOnReceive: true);
+        BindMailbox(node, configuration);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
