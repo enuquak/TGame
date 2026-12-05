@@ -119,7 +119,7 @@ static class YamlData
     }
 
     // 只换标量时按 YAML 源位置倒序替换，保留缩进、行尾、注释及同文件其他分区。
-    private static bool CollectEdits(YamlNode node, JsonNode? value, List<(int Start, int End, string Text)> edits)
+    private static bool CollectEdits(string source, YamlNode node, JsonNode? value, List<(int Start, int End, string Text)> edits)
     {
         if (JsonNode.DeepEquals(ToJson(node, 0), value))
         {
@@ -127,11 +127,16 @@ static class YamlData
         }
         if (node is YamlMappingNode mapping && value is JsonObject obj && mapping.Children.Count == obj.Count)
         {
-            return obj.All(pair => mapping.Children.TryGetValue(pair.Key, out var child) && CollectEdits(child, pair.Value, edits));
+            return obj.All(pair => mapping.Children.TryGetValue(pair.Key, out var child) && CollectEdits(source, child, pair.Value, edits));
         }
-        if (node is YamlSequenceNode sequence && value is JsonArray array && sequence.Children.Count == array.Count)
+        if (node is YamlSequenceNode sequence && value is JsonArray array)
         {
-            return sequence.Children.Select((child, index) => CollectEdits(child, array[index], edits)).All(success => success);
+            if (EditRows(source, sequence, array, edits))
+            {
+                return true;
+            }
+            return sequence.Children.Count == array.Count && sequence.Children
+                .Select((child, index) => CollectEdits(source, child, array[index], edits)).All(success => success);
         }
         if (node is YamlScalarNode && value is JsonValue scalar)
         {
@@ -140,6 +145,66 @@ static class YamlData
             return true;
         }
         return false;
+    }
+
+    // 任务步骤通常是每行一个流式映射。调序时复用整行，行尾注释随对应步骤移动。
+    private static bool EditRows(string source, YamlSequenceNode sequence, JsonArray next,
+        List<(int Start, int End, string Text)> edits)
+    {
+        if (sequence.Children.Count == 0 || next.Count == 0 ||
+            sequence.Children.Any(row => row is not YamlMappingNode || row.Start.Line != row.End.Line))
+        {
+            return false;
+        }
+
+        var lines = new List<(int Start, int End, string Prefix, string Text, JsonNode? Value)>();
+        foreach (var row in sequence.Children)
+        {
+            int start = checked((int)row.Start.Index);
+            int end = checked((int)row.End.Index);
+            int line = source.LastIndexOf('\n', Math.Max(0, start - 1)) + 1;
+            int stop = source.IndexOf('\n', end);
+            stop = stop == -1 ? source.Length : stop + 1;
+            var prefix = source[line..start];
+            if (prefix.Trim() != "-" || (lines.Count > 0 && line != lines[^1].End))
+            {
+                return false;
+            }
+            lines.Add((line, stop, prefix, source[line..stop], ToJson(row, 0)));
+        }
+
+        var old = sequence.Children.Select(row => ToJson(row, 0)).ToArray();
+        bool reorder = next.Select((row, index) => index < old.Length && !JsonNode.DeepEquals(row, old[index]) &&
+            old.Any(item => JsonNode.DeepEquals(item, row))).Any(move => move);
+        if (next.Count == old.Length && !reorder)
+        {
+            return false;
+        }
+
+        var used = new HashSet<int>();
+        var output = new StringBuilder();
+        var newline = source.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        foreach (var row in next)
+        {
+            int index = Enumerable.Range(0, lines.Count).FirstOrDefault(i => !used.Contains(i) &&
+                JsonNode.DeepEquals(lines[i].Value, row), -1);
+            if (index >= 0)
+            {
+                used.Add(index);
+                output.Append(lines[index].Text.TrimEnd('\r', '\n'));
+            }
+            else
+            {
+                output.Append(lines[0].Prefix).Append(row?.ToJsonString());
+            }
+            output.Append(newline);
+        }
+        if (!lines[^1].Text.EndsWith('\n'))
+        {
+            output.Length -= newline.Length;
+        }
+        edits.Add((lines[0].Start, lines[^1].End, output.ToString()));
+        return true;
     }
 
     public static byte[] Replace(byte[]? original, string root, JsonObject data)
@@ -154,10 +219,10 @@ static class YamlData
         if (original != null && previous != null)
         {
             List<(int Start, int End, string Text)> edits = [];
-            if (CollectEdits(previous, data, edits))
+            bool bom = original.AsSpan().StartsWith(Encoding.UTF8.GetPreamble());
+            var text = Encoding.UTF8.GetString(original, bom ? 3 : 0, original.Length - (bom ? 3 : 0));
+            if (CollectEdits(text, previous, data, edits))
             {
-                bool bom = original.AsSpan().StartsWith(Encoding.UTF8.GetPreamble());
-                var text = Encoding.UTF8.GetString(original, bom ? 3 : 0, original.Length - (bom ? 3 : 0));
                 foreach (var edit in edits.OrderByDescending(item => item.Start))
                 {
                     text = text.Remove(edit.Start, edit.End - edit.Start).Insert(edit.Start, edit.Text);

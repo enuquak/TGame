@@ -169,11 +169,32 @@ sealed class Workspace
         }
     }
 
+    private static ServerConfiguration ValidateSection(string key, SortedDictionary<string, byte[]> files)
+    {
+        var config = Validate(files);
+        if (key == "quests")
+        {
+            var npcs = config.Scenes.Values.SelectMany(scene => scene.Spawns)
+                .Where(spawn => spawn.Kind == SpawnKind.Npc).Select(spawn => spawn.Key).ToHashSet(StringComparer.Ordinal);
+            foreach (var (id, quest) in config.Quests)
+            {
+                foreach (var step in quest.Steps)
+                {
+                    if (step.Source == QuestEventSource.Talk && !npcs.Contains(step.Target))
+                    {
+                        throw new InvalidDataException($"{id} 的 Talk 目标 {step.Target} 未定义。");
+                    }
+                }
+            }
+        }
+        return config;
+    }
+
     public ServerConfiguration Preview(string key, SectionUpdate update)
     {
         var files = Capture();
         Prepare(key, update, files);
-        return Validate(files);
+        return ValidateSection(key, files);
     }
 
     public object Review(string key, SectionUpdate update)
@@ -182,7 +203,7 @@ sealed class Workspace
         var file = FileFor(key);
         files.TryGetValue(file, out var before);
         Prepare(key, update, files);
-        Validate(files);
+        ValidateSection(key, files);
         var original = Encoding.UTF8.GetString(before ?? []).ReplaceLineEndings("\n").Split('\n');
         var next = Encoding.UTF8.GetString(files[file]).ReplaceLineEndings("\n").Split('\n');
         int start = 0;
@@ -231,7 +252,7 @@ sealed class Workspace
         {
             var files = Capture();
             Prepare(key, update, files);
-            Validate(files);
+            ValidateSection(key, files);
             if (key == "quests" && !draftWorkspace && !QuestCompatibility.Compare(publishedQuests, update.Data, false).CanPublish)
             {
                 throw new InvalidDataException("发布兼容检查未通过。请查看进度影响，或在独立草稿工作区保存。");
