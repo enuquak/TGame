@@ -1,0 +1,8 @@
+.mailbox { color: #223c34; padding: 1rem; background: #f3ecd8; border-top: 1px solid #bcbca4; }
+header, article small { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+h2, h3, p { margin: .4rem 0; }
+article { padding: .55rem 0; border-bottom: 1px solid #c9bea0; }
+article small { display: block; }
+form { display: grid; gap: .5rem; max-width: 36rem; margin-top: 1rem; }
+label { display: grid; gap: .2rem; }
+.mail-body { white-space: pre-wrap; overflow-wrap: anywhere; }

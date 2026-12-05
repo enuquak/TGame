@@ -1,0 +1,44 @@
+<section class="mailbox" aria-label="角色邮箱">
+    <header><h2>邮箱</h2><button type="button" disabled="@busy" @onclick="ToggleAsync">@(open ? "收起邮箱" : "打开邮箱")</button></header>
+    @if (open)
+    {
+        <p>我的角色 ID <code>@Owner</code></p>
+        <div class="mail-tools"><button type="button" disabled="@busy" @onclick="ReloadAsync">刷新收件箱</button></div>
+        @if (letters.Count == 0 && !busy)
+        {
+            <p>收件箱为空</p>
+        }
+        @foreach (var letter in letters)
+        {
+            <article @key="letter.Id" data-mail-id="@letter.Id">
+                <button type="button" disabled="@busy" @onclick="() => ReadAsync(letter)">@letter.Subject</button>
+                <small>@(letter.Read ? "已读" : "未读") · @(letter.Sender.Length == 0 ? "系统" : letter.Sender)</small>
+                @if (selected == letter.Id)
+                {
+                    <p class="mail-body">@letter.Body</p>
+                    @if (letter.Quantity > 0)
+                    {
+                        <p>@(ItemName?.Invoke(letter.Item) ?? letter.Item) × @letter.Quantity</p>
+                        <button type="button" disabled="@(busy || letter.Claimed)" @onclick="() => ClaimAsync(letter)">@(letter.Claimed ? "已领取" : "领取附件")</button>
+                    }
+                    <button type="button" disabled="@(busy || (letter.Quantity > 0 && !letter.Claimed))" @onclick="() => DeleteAsync(letter)">删除信件</button>
+                }
+            </article>
+        }
+        @if (next.Length > 0)
+        {
+            <button type="button" disabled="@busy" @onclick="MoreAsync">更多邮件</button>
+        }
+        <form @onsubmit="SendAsync" @onsubmit:preventDefault>
+            <h3>写信</h3>
+            <label>收件角色 ID <input @bind="recipient" required /></label>
+            <label>邮件标题 <input @bind="subject" maxlength="80" required /></label>
+            <label>邮件正文 <textarea @bind="body" maxlength="1000" required></textarea></label>
+            <button type="submit" disabled="@busy">发送信件</button>
+        </form>
+    }
+    @if (message != null)
+    {
+        <p role="status">@message</p>
+    }
+</section>
