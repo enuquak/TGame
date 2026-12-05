@@ -48,7 +48,8 @@ try
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await services.Ids.InitializeAsync(timeout.Token);
         await PlayerIdentityChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS player identity, first save and stable SoulId after reload.");
+        await AssignedEntityChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS stable player identity and all-router activation with a preallocated entity ID.");
         return 0;
     }
 

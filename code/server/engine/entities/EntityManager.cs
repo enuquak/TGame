@@ -29,7 +29,7 @@ public sealed partial class EntityManager(LogicThread logic, IdGenerator ids, IE
         ArgumentNullException.ThrowIfNull(factory);
         if (!IdText.IsValid(id))
         {
-            throw new ArgumentException("A persistent entity ID must be a positive decimal ID.", nameof(id));
+            throw new ArgumentException("An entity ID must be a positive decimal ID.", nameof(id));
         }
 
         if (creating.ContainsKey(id) || active.ContainsKey(id) || handlers.ContainsKey(id))

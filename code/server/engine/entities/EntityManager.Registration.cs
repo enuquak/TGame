@@ -25,6 +25,12 @@ public sealed partial class EntityManager
         return CreateRegisteredAsync(() => BeginCreation(factory), (entity, token) => entity.OnInitializeAsync(token), stop);
     }
 
+    public Task<T> CreateWithIdAsync<T>(string entityId, Func<string, T> factory, CancellationToken stop = default)
+        where T : EntityBase
+    {
+        return CreateRegisteredAsync(() => BeginWithId(entityId, factory), (entity, token) => entity.OnInitializeAsync(token), stop);
+    }
+
     public Task<T> LoadAsync<T>(string entityId, Func<string, T> factory, CancellationToken stop = default)
         where T : EntityBase, IPersistentEntity
     {

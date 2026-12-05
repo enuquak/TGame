@@ -31,7 +31,7 @@ public sealed class Player : EntityBase, IPersistentEntity
     protected override void OnRestored()
     {
         var soulId = SoulId;
-        if (!IdText.IsValid(soulId) || soulId.EndsWith('\0') || soulId == Id)
+        if (!IdText.IsValid(soulId) || soulId == Id)
         {
             throw new InvalidDataException($"Player {Id} has an invalid archived SoulId.");
         }
