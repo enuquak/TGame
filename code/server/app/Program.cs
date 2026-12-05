@@ -111,9 +111,17 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
             workers.Add(SuperviseAsync(app.Services.GetRequiredService<LoginAccounts>().ExpireAsync(stop), lifetime));
         }
 
-        if (process.Type == ProcessType.DBMgrSvr && configuration.EntityStorage != null && configuration.MarketCurrency != null)
+        if (process.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
         {
-            workers.Add(SuperviseAsync(app.Services.GetRequiredService<MarketService>().RecoverAsync(stop), lifetime));
+            if (configuration.MarketCurrency is not null)
+            {
+                workers.Add(SuperviseAsync(app.Services.GetRequiredService<MarketService>().RecoverAsync(stop), lifetime));
+            }
+            if (configuration.Activities.Count > 0)
+            {
+                var store = app.Services.GetRequiredService<MongoAccountStore>();
+                workers.Add(SuperviseAsync(ActivityMaintenance.RunAsync(store, log, process.Role, stop), lifetime));
+            }
         }
 
         var entities = app.Services.GetRequiredService<EntityManager>();

@@ -241,18 +241,27 @@ internal sealed class MemoryArchiveCommands
                 foreach (var change in operation.Value.AsBsonDocument)
                 {
                     var target = next;
-                    var name = change.Name;
-                    if (name.StartsWith("fields.", StringComparison.Ordinal))
+                    var path = change.Name.Split('.');
+                    foreach (var part in path[..^1])
                     {
-                        target = next["fields"].AsBsonDocument;
-                        name = name["fields.".Length..];
+                        if (!target.Contains(part))
+                        {
+                            target[part] = new BsonDocument();
+                        }
+                        target = target[part].AsBsonDocument;
                     }
+                    var name = path[^1];
 
                     switch (operation.Name)
                     {
                         case "$set":
                         case "$setOnInsert":
                             target[name] = change.Value.DeepClone();
+                            break;
+                        case "$currentDate":
+                            target[name] = change.Value.IsBsonDocument
+                                ? new BsonTimestamp(next.GetValue("version", 0).ToInt64())
+                                : new BsonDateTime(DateTime.UtcNow);
                             break;
                         case "$unset":
                             target.Remove(name);

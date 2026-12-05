@@ -65,7 +65,7 @@ internal sealed partial class MongoEntityArchiveStore
         {
             { "findAndModify", collection },
             { "query", query },
-            { "update", MakeUpdate(request, encoded, receipt) },
+            { "update", CaptureHarvest(head, request, MakeUpdate(request, encoded, receipt)) },
             { "upsert", head == null },
             { "new", true }
         };
