@@ -99,6 +99,21 @@ internal static class ConfiguredSceneChecks
                     {
                         throw new Exception("重复初始化改变了居民数量。");
                     }
+                    if (residents.OfType<SceneNpc>().FirstOrDefault() is { } npc)
+                    {
+                        var observer = await entities.CreateAsync(id => new PlayerSoul(id, services.Ids.GenId(), logic, services.Ids));
+                        observer.EnterScene(instance);
+                        if (!instance.VisibleTo(observer.Id).Contains(npc))
+                        {
+                            throw new Exception("出生点没有观察到附近的 NPC。");
+                        }
+                        await observer.Visit.ReportPositionAsync(observer.Visit.Version, _ => Task.FromResult((100, 100)));
+                        if (instance.VisibleTo(observer.Id).Contains(npc))
+                        {
+                            throw new Exception("离开视野后仍能观察到 NPC。");
+                        }
+                        await entities.DestroyAsync(observer.Id);
+                    }
                     foreach (var resident in residents)
                     {
                         if (!residentIds.Add(resident.Id) ||

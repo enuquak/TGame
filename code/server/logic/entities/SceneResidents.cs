@@ -11,7 +11,10 @@ public abstract class SpawnedResident(string id, SceneSpawn spawn) : SceneMember
     internal void Attach(SceneInstance scene) => MoveTo(scene);
 }
 
-public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, spawn);
+public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
+{
+    public string Kind => "npc";
+}
 
 public sealed partial class SceneSinglePoint
 {

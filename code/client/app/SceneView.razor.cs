@@ -51,6 +51,7 @@ public partial class SceneView
         return entity.Kind.ToLowerInvariant() switch
         {
             "player" => "traveler.png",
+            "npc" => "keeper.png",
             "landmark" => "arch.png",
             _ => "relic.png"
         };
