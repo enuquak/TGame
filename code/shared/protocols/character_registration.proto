@@ -7,6 +7,7 @@ import "account_registration.proto";
 message CreateCharacter {
   AccountSession session = 1;
   string request_id = 2;
+  string name = 3;
 }
 
 message SelectCharacter {
@@ -18,6 +19,7 @@ message CharacterLocation {
   string player_id = 1;
   string soul_id = 2;
   string base_name = 3;
+  string name = 4;
 }
 
 service LoginCharacters {
@@ -30,6 +32,7 @@ message ReserveCharacter {
   string account_id = 1;
   string request_id = 2;
   string base_name = 3;
+  string name = 4;
 }
 
 message ConfirmCharacter {

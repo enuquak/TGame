@@ -89,7 +89,14 @@ internal static class AccountRegistrationChecks
 
         await MongoArchiveChecks.ExpectErrorAsync(() => db.CallPeerAsync<AccountSummary>(login.Name, register, stop),
             StatusCode.PermissionDenied);
-        await gate.CallPeerAsync<Empty>(login.Name, result.Session, stop);
+        var otherGate = services.CreateNode(new ServerProcess(ProcessType.GateSvr, 2), config);
+        await using var otherLink = new MemoryPeerConnection(otherGate, 4, login, 2, services.Ids.GenId(), stop);
+        Task<Empty> CloseAsync(ServerNode caller) => caller.CallPeerAsync<Empty>(login.Name, result.Session, stop);
+        await MongoArchiveChecks.ExpectErrorAsync(() => CloseAsync(otherGate), StatusCode.Unauthenticated);
+        await Task.WhenAll(CloseAsync(gate), CloseAsync(gate));
+        await CloseAsync(gate);
+        await MongoArchiveChecks.ExpectErrorAsync(() => CloseAsync(otherGate), StatusCode.Unauthenticated);
+        await MongoArchiveChecks.ExpectErrorAsync(() => CloseAsync(db), StatusCode.PermissionDenied);
         await MongoArchiveChecks.ExpectErrorAsync(() => Task.FromResult(sessions.GetVerified(peer, result.Session)),
             StatusCode.Unauthenticated);
 

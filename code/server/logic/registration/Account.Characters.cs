@@ -6,7 +6,7 @@ namespace TGame.Server.Logic;
 
 public sealed partial class Account
 {
-    public async Task<CharacterLocation> CreateCharacterAsync(string requestId, CancellationToken stop)
+    public async Task<CharacterLocation> CreateCharacterAsync(string requestId, string name, CancellationToken stop)
     {
         AccountDirectory.ValidateRequestId(requestId);
         var host = node.ConnectedPeers(ProcessType.BaseSvr).MinBy(peer => peer.Name, StringComparer.Ordinal);
@@ -17,7 +17,7 @@ public sealed partial class Account
 
         var reservation = await node.CallPeerAsync<CharacterLocation>(directory, new ReserveCharacter
         {
-            AccountId = AccountId, RequestId = requestId, BaseName = host.Name
+            AccountId = AccountId, RequestId = requestId, BaseName = host.Name, Name = name
         }, stop);
         var opened = await OpenAsync(reservation, reservation.SoulId.Length == 0, stop);
         if (reservation.SoulId.Length != 0)
@@ -54,6 +54,8 @@ public sealed partial class Account
             throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Stored Player identity does not match.");
         }
 
+        // 名称属于账号目录，Base 只确认 Player 和 Soul 的存档身份。
+        opened.Name = expected.Name;
         return opened;
     }
 }

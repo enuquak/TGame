@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Grpc.Core;
+using MongoDB.Bson;
 using TGame;
 using TGame.Business;
 using TGame.Server;
@@ -13,7 +14,31 @@ internal sealed partial class MemoryAccountStore
     internal bool LoseConfirmation;
 
     public Task<CharacterLocation> ReserveAsync(string accountId, string requestId, CharacterLocation candidate,
-        CancellationToken stop) => Task.FromResult(Characters.GetOrAdd((accountId, requestId), candidate));
+        CancellationToken stop)
+    {
+        var key = (accountId, requestId);
+        if (candidate.Name.Length == 0)
+        {
+            if (!Characters.TryGetValue(key, out var legacy) || legacy.Name.Length > 0)
+            {
+                throw AccountDirectory.Error(StatusCode.InvalidArgument, "Character name is required.");
+            }
+
+            return Task.FromResult(ForDisplay(legacy));
+        }
+
+        return Task.FromResult(ForDisplay(Characters.GetOrAdd(key, candidate)));
+    }
+
+    private static CharacterLocation ForDisplay(CharacterLocation stored)
+    {
+        var copy = stored.Clone();
+        if (copy.Name.Length == 0)
+        {
+            copy.Name = copy.PlayerId;
+        }
+        return copy;
+    }
 
     public Task<CharacterLocation> ConfirmAsync(string accountId, string requestId, CharacterLocation opened,
         CancellationToken stop)
@@ -33,24 +58,30 @@ internal sealed partial class MemoryAccountStore
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Conflicting confirmation."));
         }
 
-        Characters[key] = opened;
+        var confirmed = pending.Clone();
+        confirmed.SoulId = opened.SoulId;
+        Characters[key] = confirmed;
         if (LoseConfirmation)
         {
             LoseConfirmation = false;
             throw new IOException("Confirmation reply lost.");
         }
 
-        return Task.FromResult(opened);
+        return Task.FromResult(ForDisplay(confirmed));
     }
 
     public Task<CharacterLocation?> FindOwnedAsync(string accountId, string playerId, CancellationToken stop) =>
         Task.FromResult(Owned(accountId).SingleOrDefault(character => character.PlayerId == playerId));
 
-    public Task<List<string>> ListOwnedAsync(string accountId, CancellationToken stop) =>
-        Task.FromResult(Owned(accountId).Select(character => character.PlayerId).ToList());
+    public Task<List<CharacterSummary>> ListOwnedAsync(string accountId, CancellationToken stop) =>
+        Task.FromResult(Owned(accountId).Select(character => new CharacterSummary
+        {
+            PlayerId = character.PlayerId, Name = character.Name
+        }).ToList());
 
     private IEnumerable<CharacterLocation> Owned(string accountId) =>
-        Characters.Where(pair => pair.Key.Account == accountId && pair.Value.SoulId.Length > 0).Select(pair => pair.Value);
+        Characters.Where(pair => pair.Key.Account == accountId && pair.Value.SoulId.Length > 0)
+            .Select(pair => ForDisplay(pair.Value));
 }
 
 internal static class CharacterRegistrationChecks
@@ -111,16 +142,24 @@ internal static class CharacterRegistrationChecks
         Task<CharacterLocation> SelectAsync(AccountSession session, string id) =>
             gate.CallPeerAsync<CharacterLocation>(login.Name, new SelectCharacter { Session = session, PlayerId = id }, stop);
 
-        await MongoArchiveChecks.ExpectErrorAsync(() => CreateAsync(), StatusCode.Unavailable);
+        await MongoArchiveChecks.ExpectErrorAsync(CreateAsync, StatusCode.InvalidArgument);
+        create.Name = "烟雨";
+        await MongoArchiveChecks.ExpectErrorAsync(CreateAsync, StatusCode.Unavailable);
         var reservation = directory.Characters.Single().Value;
         var id = reservation.PlayerId;
+        create.Name = "山月";
+        await MongoArchiveChecks.ExpectErrorAsync(CreateAsync, StatusCode.AlreadyExists);
+        create.Name = "烟雨";
         await MongoArchiveChecks.ExpectErrorAsync(() => SelectAsync(user.Session, id), StatusCode.PermissionDenied);
         directory.FailConfirmation = true;
         await MongoArchiveChecks.ExpectErrorAsync(() => CreateAsync(), StatusCode.Unavailable);
         directory.LoseConfirmation = true;
         await MongoArchiveChecks.ExpectErrorAsync(() => CreateAsync(), StatusCode.Unavailable);
         var replay = await CreateAsync();
-        if (replay.PlayerId != id || !IdText.IsValid(replay.SoulId) || replay.BaseName != host.Name)
+        if (replay.PlayerId != id ||
+            !IdText.IsValid(replay.SoulId) ||
+            replay.BaseName != host.Name ||
+            replay.Name != create.Name)
         {
             throw new Exception("重试应恢复已保存角色并确认原预留。");
         }
@@ -133,11 +172,16 @@ internal static class CharacterRegistrationChecks
         await entities.DestroyAsync(id, stop);
         var again = await SignInAsync("owner");
         var selected = await SelectAsync(again.Session, id);
-        if (!again.Account.PlayerIds.SequenceEqual([id]) || !selected.Equals(replay))
+        var expected = new CharacterSummary { PlayerId = id, Name = create.Name };
+        if (!again.Account.PlayerIds.SequenceEqual([id]) ||
+            !again.Account.Characters.SequenceEqual([expected]) ||
+            !selected.Equals(replay))
         {
             throw new Exception("再次登录及读档必须返回同一归属、PlayerId、SoulId 和 Base。");
         }
 
+        create.Name = "山月";
+        await MongoArchiveChecks.ExpectErrorAsync(CreateAsync, StatusCode.AlreadyExists);
         create.RequestId = "second";
         var concurrent = await Task.WhenAll(CreateAsync(), CreateAsync());
         if (!concurrent[0].Equals(concurrent[1]) ||
@@ -146,6 +190,26 @@ internal static class CharacterRegistrationChecks
             directory.Characters.Count != 2)
         {
             throw new Exception("同一创建请求的并发重放必须共用一个独立角色。");
+        }
+
+        // 模拟 R02 文档与旧客户端的无名重放，验证同一登录摘要中的两种角色。
+        directory.Characters[(user.Account.AccountId, "first")].Name = "";
+        create.RequestId = "first";
+        create.Name = "";
+        var legacy = await CreateAsync();
+        var mixed = await SignInAsync("owner");
+        var legacySelected = await SelectAsync(mixed.Session, id);
+        var projected = new BsonDocument { { "playerId", id } };
+        var oldDocument = new BsonDocument(projected) { { "baseName", host.Name }, { "soulId", replay.SoulId } };
+        if (legacy.Name != id ||
+            legacySelected.Name != id ||
+            !mixed.Account.PlayerIds.SequenceEqual(mixed.Account.Characters.Select(role => role.PlayerId)) ||
+            mixed.Account.Characters.Single(role => role.PlayerId == id).Name != id ||
+            mixed.Account.Characters.Single(role => role.PlayerId == concurrent[0].PlayerId).Name != "山月" ||
+            MongoAccountStore.Summary(projected).Name != id ||
+            MongoAccountStore.Location(oldDocument).Name != id)
+        {
+            throw new Exception("缺少名称的旧记录应按 PlayerId 展示，保留新角色名和原有 ID 列表。");
         }
     }
 }

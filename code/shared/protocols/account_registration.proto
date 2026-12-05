@@ -18,9 +18,15 @@ message AuthenticateAccount {
   AccountCredentials credentials = 1;
 }
 
+message CharacterSummary {
+  string player_id = 1;
+  string name = 2;
+}
+
 message AccountSummary {
   string account_id = 1;
   repeated string player_ids = 2;
+  repeated CharacterSummary characters = 3;
 }
 
 // 仅供原 Gate 实例在同一 Login 上使用；Gate 将其绑定到已认证连接。

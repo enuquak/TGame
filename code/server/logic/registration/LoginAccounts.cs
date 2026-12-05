@@ -9,7 +9,10 @@ namespace TGame.Server.Logic;
 
 internal sealed class LoginAccounts(ServerNode node, EntityManager entities, EntityStorageOptions storage)
 {
-    private sealed record Session(Account Account, DateTimeOffset Expires);
+    private sealed record Session(Account Account, DateTimeOffset Expires)
+    {
+        internal volatile bool Closing;
+    }
     private readonly ConcurrentDictionary<string, Session> sessions = new(StringComparer.Ordinal);
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
 
@@ -19,7 +22,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>(AuthenticateAsync);
         node.Methods.Bind<AccountSession, Empty>(CloseAsync);
         node.Methods.Bind<CreateCharacter, CharacterLocation>((gate, request, stop) =>
-            GetVerified(gate, request.Session).CreateCharacterAsync(request.RequestId, stop));
+            GetVerified(gate, request.Session).CreateCharacterAsync(request.RequestId, request.Name, stop));
         node.Methods.Bind<SelectCharacter, CharacterLocation>((gate, request, stop) =>
             GetVerified(gate, request.Session).SelectCharacterAsync(request.PlayerId, stop));
     }
@@ -49,7 +52,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         try
         {
             var summary = await account.AuthenticateAsync(request, stop);
-            var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var token = GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             if (!sessions.TryAdd(token, new Session(account, DateTimeOffset.UtcNow + SessionLifetime)))
             {
                 throw new InvalidOperationException("Account session collision.");
@@ -67,8 +70,9 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
     internal Account GetVerified(PeerIdentity gate, AccountSession? handle)
     {
         RequirePeer(gate, ProcessType.GateSvr);
-        if (handle?.Token.Length != 64 ||
+        if (handle is null ||
             !sessions.TryGetValue(handle.Token, out var session) ||
+            session.Closing ||
             session.Account.Gate != gate ||
             session.Expires <= DateTimeOffset.UtcNow)
         {
@@ -80,13 +84,44 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
 
     private async Task<Empty> CloseAsync(PeerIdentity gate, AccountSession handle, CancellationToken stop)
     {
-        var account = GetVerified(gate, handle);
-        if (sessions.TryRemove(handle.Token, out _))
+        RequirePeer(gate, ProcessType.GateSvr);
+        var token = handle.Token;
+        if (sessions.TryGetValue(token, out var session))
         {
-            await entities.DestroyAsync(account.Id);
+            if (session.Account.Gate != gate)
+            {
+                throw AccountDirectory.Error(StatusCode.Unauthenticated, "Invalid account session.");
+            }
+
+            await CloseSessionAsync(token, session);
+            return new Empty();
+        }
+
+        // 关闭后不保存墓碑。即使 Login 重启，原 Gate 也能重放；旧版随机句柄随进程重启失效。
+        var prefix = GatePrefix(gate);
+        var suffix = token.AsSpan();
+        if (token.StartsWith(prefix, StringComparison.Ordinal))
+        {
+            suffix = suffix[prefix.Length..];
+        }
+
+        if (suffix.Length != 64 || suffix.ContainsAnyExcept("0123456789ABCDEF"))
+        {
+            throw AccountDirectory.Error(StatusCode.Unauthenticated, "Invalid account session.");
         }
 
         return new Empty();
+    }
+
+    private static string GatePrefix(PeerIdentity gate) =>
+        FormattableString.Invariant($"{gate.Name}/{gate.Generation}/");
+
+    private async Task CloseSessionAsync(string token, Session session)
+    {
+        session.Closing = true;
+        // EntityManager 合并同一实体的在途销毁；确认完成后才允许无状态重放。
+        await entities.DestroyAsync(session.Account.Id);
+        sessions.TryRemove(new KeyValuePair<string, Session>(token, session));
     }
 
     public async Task ExpireAsync(CancellationToken stop)
@@ -96,9 +131,9 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         {
             foreach (var (token, session) in sessions)
             {
-                if (session.Expires <= DateTimeOffset.UtcNow && sessions.TryRemove(token, out _))
+                if (session.Expires <= DateTimeOffset.UtcNow)
                 {
-                    await entities.DestroyAsync(session.Account.Id);
+                    await CloseSessionAsync(token, session);
                 }
             }
         }

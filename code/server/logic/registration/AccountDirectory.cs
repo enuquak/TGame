@@ -64,7 +64,9 @@ internal sealed partial class AccountDirectory(IAccountStore store, IdGenerator 
         }
 
         var summary = new AccountSummary { AccountId = saved.Id };
-        summary.PlayerIds.AddRange(await store.ListOwnedAsync(saved.Id, stop));
+        var characters = await store.ListOwnedAsync(saved.Id, stop);
+        summary.Characters.AddRange(characters);
+        summary.PlayerIds.AddRange(characters.Select(character => character.PlayerId));
         return summary;
     }
 

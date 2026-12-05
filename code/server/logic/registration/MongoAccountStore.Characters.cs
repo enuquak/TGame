@@ -13,9 +13,20 @@ internal sealed partial class MongoAccountStore
         CancellationToken stop) => ConfirmAsync(async () =>
     {
         var key = new BsonDocument("_id", accountId + "/" + requestId);
+        if (candidate.Name.Length == 0)
+        {
+            var legacy = await Characters.Find(key).FirstOrDefaultAsync(stop);
+            if (legacy is null || legacy.GetValue("name", "").AsString.Length > 0)
+            {
+                throw AccountDirectory.Error(StatusCode.InvalidArgument, "Character name is required.");
+            }
+
+            return Location(legacy);
+        }
+
         var doc = new BsonDocument(key)
         {
-            { "playerId", candidate.PlayerId }, { "baseName", candidate.BaseName }, { "soulId", "" }
+            { "playerId", candidate.PlayerId }, { "baseName", candidate.BaseName }, { "soulId", "" }, { "name", candidate.Name }
         };
         try
         {
@@ -38,14 +49,14 @@ internal sealed partial class MongoAccountStore
             { "_id", accountId + "/" + requestId }, { "playerId", opened.PlayerId }, { "baseName", opened.BaseName },
             { "soulId", new BsonDocument("$in", new BsonArray { "", opened.SoulId }) }
         };
-        var result = await Characters.UpdateOneAsync(filter, Builders<BsonDocument>.Update.Set("soulId", opened.SoulId),
-            cancellationToken: stop);
-        if (result.MatchedCount != 1)
+        var result = await Characters.FindOneAndUpdateAsync(filter, Builders<BsonDocument>.Update.Set("soulId", opened.SoulId),
+            new FindOneAndUpdateOptions<BsonDocument> { ReturnDocument = ReturnDocument.After }, stop);
+        if (result is null)
         {
             throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Character reservation does not match.");
         }
 
-        return opened;
+        return Location(result);
     });
 
     public Task<CharacterLocation?> FindOwnedAsync(string accountId, string playerId, CancellationToken stop) =>
@@ -56,10 +67,11 @@ internal sealed partial class MongoAccountStore
             return doc is null ? null : Location(doc);
         });
 
-    public Task<List<string>> ListOwnedAsync(string accountId, CancellationToken stop) => ConfirmAsync(async () =>
+    public Task<List<CharacterSummary>> ListOwnedAsync(string accountId, CancellationToken stop) => ConfirmAsync(async () =>
     {
-        var documents = await Characters.Find(Owned(accountId)).Project(new BsonDocument("playerId", 1)).ToListAsync(stop);
-        return documents.Select(doc => doc["playerId"].AsString).ToList();
+        var projection = new BsonDocument { { "playerId", 1 }, { "name", 1 } };
+        var documents = await Characters.Find(Owned(accountId)).Project(projection).ToListAsync(stop);
+        return documents.Select(Summary).ToList();
     });
 
     // 账号 ID 为规范十进制串；[ID + '/', ID + '0') 只覆盖该账号请求，可走 _id 索引。
@@ -69,8 +81,20 @@ internal sealed partial class MongoAccountStore
         { "soulId", new BsonDocument("$ne", "") }
     };
 
-    private static CharacterLocation Location(BsonDocument doc) => new()
+    private static string DisplayName(BsonDocument doc)
     {
-        PlayerId = doc["playerId"].AsString, BaseName = doc["baseName"].AsString, SoulId = doc["soulId"].AsString
+        var name = doc.GetValue("name", "").AsString;
+        return name.Length > 0 ? name : doc["playerId"].AsString;
+    }
+
+    internal static CharacterSummary Summary(BsonDocument doc) => new()
+    {
+        PlayerId = doc["playerId"].AsString, Name = DisplayName(doc)
+    };
+
+    internal static CharacterLocation Location(BsonDocument doc) => new()
+    {
+        PlayerId = doc["playerId"].AsString, BaseName = doc["baseName"].AsString, SoulId = doc["soulId"].AsString,
+        Name = DisplayName(doc)
     };
 }
