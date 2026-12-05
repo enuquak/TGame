@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--player-soul"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await PlayerIdentityChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS player identity, first save and stable SoulId after reload.");
+        return 0;
+    }
+
     if (args is ["--scene-instances"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

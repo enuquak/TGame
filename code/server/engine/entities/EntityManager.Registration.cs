@@ -28,7 +28,11 @@ public sealed partial class EntityManager
     public Task<T> LoadAsync<T>(string entityId, Func<string, T> factory, CancellationToken stop = default)
         where T : EntityBase, IPersistentEntity
     {
-        return CreateRegisteredAsync(() => BeginWithId(entityId, factory), (entity, token) => entity.Archive.LoadAsync(token), stop);
+        return CreateRegisteredAsync(() => BeginWithId(entityId, factory), async (entity, token) =>
+        {
+            await entity.Archive.LoadAsync(token);
+            entity.OnRestored();
+        }, stop);
     }
 
     private Task<T> CreateRegisteredAsync<T>(Func<T> begin, Func<T, CancellationToken, Task> prepare, CancellationToken stop)

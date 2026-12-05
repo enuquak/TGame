@@ -1,0 +1,39 @@
+using TGame.Server.Engine;
+using TGame.Server.Logic.Properties;
+
+namespace TGame.Server.Logic;
+
+public sealed class Player : EntityBase, IPersistentEntity
+{
+    public const string ArchiveType = "tgame.player";
+
+    private readonly IdGenerator ids;
+    private readonly PlayerAttributesState properties;
+
+    public Player(string id, LogicThread logic, PropertySchema schema, EntityPersistence persistence, IdGenerator ids)
+        : base(id)
+    {
+        this.ids = ids;
+        properties = new PlayerAttributesState(logic, schema);
+        Archive = persistence.Open(id, ArchiveType, properties);
+    }
+
+    public string SoulId => properties.SoulId;
+    public EntityArchiveSession Archive { get; }
+
+    protected override async Task OnInitializeAsync(CancellationToken stop)
+    {
+        stop.ThrowIfCancellationRequested();
+        properties.SoulId = ids.GenId();
+        await Archive.SaveAsync(stop);
+    }
+
+    protected override void OnRestored()
+    {
+        var soulId = SoulId;
+        if (!IdText.IsValid(soulId) || soulId.EndsWith('\0') || soulId == Id)
+        {
+            throw new InvalidDataException($"Player {Id} has an invalid archived SoulId.");
+        }
+    }
+}
