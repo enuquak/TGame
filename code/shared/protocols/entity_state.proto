@@ -9,6 +9,13 @@ message PlayerAttributes {
   optional string soul_id = 1 [(persistent) = true];
   map<string, int64> inventory = 2 [(persistent) = true, (visibility) = OWNER];
   map<string, SavedSettlement> settlements = 3 [(persistent) = true];
+  map<string, SavedQuestProgress> quests = 4 [(persistent) = true, (visibility) = OWNER];
+  // 来源及事件 ID -> QuestEventResult 的原始 protobuf 回执，含命中的任务与步骤。
+  map<string, bytes> quest_events = 5 [(persistent) = true];
+}
+
+message SavedQuestProgress {
+  optional int32 count = 1;
 }
 
 message SavedSettlement {

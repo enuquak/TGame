@@ -1,4 +1,6 @@
+using Google.Protobuf;
 using Grpc.Core;
+using TGame.Server.Logic.Properties;
 using TGame.Business;
 using TGame.Server.Engine;
 
@@ -30,7 +32,7 @@ public sealed partial class Player
         return await ApplyQuestEventAsync(Id, request.SettlementId, QuestEventSource.Gather, receipt.ItemId, config, stop);
     }
 
-    internal Task<QuestEventResult> ApplyQuestEventAsync(string owner, string eventId, QuestEventSource source,
+    internal async Task<QuestEventResult> ApplyQuestEventAsync(string owner, string eventId, QuestEventSource source,
         string target, ServerConfiguration config, CancellationToken stop)
     {
         RequireOwner(owner);
@@ -40,16 +42,42 @@ public sealed partial class Player
             throw new RpcException(new Status(StatusCode.InvalidArgument, "A confirmed event requires an ID and target."));
         }
 
+        var key = $"{source}:{eventId}";
+        if (properties.QuestEvents.TryGetValue(key, out var bytes))
+        {
+            var prior = QuestEventResult.Parser.ParseFrom(bytes);
+            if (prior.TargetId != target)
+            {
+                throw new RpcException(new Status(StatusCode.AlreadyExists, "Quest event target conflicts with its receipt."));
+            }
+
+            await Archive.SaveAsync(stop);
+            return prior;
+        }
+
         var result = new QuestEventResult { EventId = eventId, Source = source.ToString(), TargetId = target };
         foreach (var (id, definition) in config.Quests)
         {
+            properties.Quests.TryGetValue(id, out var progress);
             var step = definition.Steps[0];
-            if (step.Source == source && step.Target == target)
+            if (step.Source != source || step.Target != target || progress?.Count >= step.Required)
             {
-                result.MatchedSteps.Add(id, 1);
+                continue;
             }
+
+            if (progress is null)
+            {
+                progress = new SavedQuestProgressState(logic, schema);
+                properties.Quests.Add(id, progress);
+            }
+
+            progress.Count++;
+            result.MatchedSteps.Add(id, 1);
         }
 
-        return Task.FromResult(result);
+        // 未命中也保存结果，避免同一旧事件重投时命中后续步骤。
+        properties.QuestEvents.Add(key, result.ToByteString());
+        await Archive.SaveAsync(stop);
+        return result;
     }
 }
