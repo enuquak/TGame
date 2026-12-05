@@ -25,7 +25,7 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     private string? returnWorldId;
 
     public string Kind => "Player";
-    public string Name => BaseId;
+    public string Name => Id;
     protected override bool IsVisibleInScene => Scene is { } scene && scene.Id == Visit.SceneId;
     public int X => Visit.X;
     public int Y => Visit.Y;

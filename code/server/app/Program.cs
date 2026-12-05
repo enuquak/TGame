@@ -80,6 +80,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     if (process.Type == ProcessType.SceneSvr)
     {
         app.Services.GetRequiredService<SceneAdmissionService>().Bind(entityMethods);
+        app.Services.GetRequiredService<SceneViewService>().Bind(node.Methods);
     }
 
     if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)

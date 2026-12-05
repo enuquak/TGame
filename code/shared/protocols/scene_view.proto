@@ -1,0 +1,37 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message GetSceneView {
+  string soul_id = 1;
+  string scene_id = 2;
+  string version = 3;
+  optional int64 after_revision = 4;
+}
+
+message VisibleActor {
+  string id = 1;
+  string kind = 2;
+  string name = 3;
+  sint32 x = 4;
+  sint32 y = 5;
+  // 属性字段号映射到该字段的 UTF-8 JSON，含嵌套字段时同样使用字段号。
+  map<int32, bytes> properties = 6;
+}
+
+message VisibilityEdge {
+  int64 revision = 1;
+  string actor_id = 2;
+  bool entered = 3;
+}
+
+message SceneView {
+  string scene_id = 1;
+  string version = 2;
+  string self_id = 3;
+  // 包含自身和当前视野内成员，位置与属性均为本次读取的权威值。
+  repeated VisibleActor entities = 4;
+  int64 revision = 5;
+  bool reset = 6;
+  repeated VisibilityEdge changes = 7;
+}

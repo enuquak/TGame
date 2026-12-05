@@ -1,0 +1,104 @@
+using Grpc.Core;
+using TGame.Business;
+using TGame.Server.Engine;
+
+namespace TGame.Server.Logic;
+
+public interface ISceneVisibleProperties
+{
+    PropertyNode Properties { get; }
+}
+
+public sealed class SceneViewService(LogicThread logic, EntityManager entities)
+{
+    public void Bind(PeerRpcMethods methods)
+    {
+        methods.Bind<GetSceneView, SceneView>((peer, request, stop) =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
+                soul => Read(soul, request.HasAfterRevision ? request.AfterRevision : null), stop));
+    }
+
+    private Task<SceneView> OnSceneAsync(PeerIdentity peer, string soulId, string sceneId, string version,
+        Func<PlayerSoul, SceneView> action, CancellationToken stop)
+    {
+        if (!ServerProcess.TryParse(peer.Name, out var process) || process.Type != ProcessType.GateSvr)
+        {
+            throw new RpcException(new Status(StatusCode.PermissionDenied, "Only GateSvr may access a scene view."));
+        }
+
+        if (!IdText.IsValid(soulId) || !IdText.IsValid(sceneId) || !IdText.IsValid(version))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Valid soul, scene and visit IDs are required."));
+        }
+
+        return logic.InvokeAsync(() =>
+        {
+            stop.ThrowIfCancellationRequested();
+            if (entities.Find(soulId) is not PlayerSoul soul ||
+                soul.Scene is not { Entry: not null } scene ||
+                scene.Id != sceneId ||
+                scene.FindMember(soulId) != soul ||
+                soul.Visit.SceneId != sceneId ||
+                soul.Visit.Version != version)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "The admitted visit is no longer current."));
+            }
+
+            return Task.FromResult(action(soul));
+        }, stop);
+    }
+
+    private static SceneView Read(PlayerSoul soul, long? after)
+    {
+        var scene = soul.Scene!;
+        var edges = scene.ReadVisibilityChanges(soul.Id, after, out long revision, out bool reset);
+        var view = new SceneView
+        {
+            SceneId = scene.Id,
+            Version = soul.Visit.Version,
+            SelfId = soul.Id,
+            Revision = revision,
+            Reset = reset
+        };
+
+        view.Entities.Add(Capture(soul, true));
+        foreach (var member in scene.VisibleTo(soul.Id))
+        {
+            view.Entities.Add(Capture(member, false));
+        }
+
+        foreach (var change in edges)
+        {
+            view.Changes.Add(new VisibilityEdge
+            {
+                Revision = change.Revision,
+                ActorId = change.ActorId,
+                Entered = change.Entered
+            });
+        }
+
+        return view;
+    }
+
+    internal static VisibleActor Capture(SceneMember member, bool owner)
+    {
+        var visible = (ISceneVisible)member;
+        var actor = new VisibleActor
+        {
+            Id = member.Id,
+            Kind = visible.Kind,
+            Name = visible.Name,
+            X = visible.X,
+            Y = visible.Y
+        };
+        if (member is ISceneVisibleProperties source)
+        {
+            foreach (var (number, value) in source.Properties.CaptureVisible(owner).Fields)
+            {
+                actor.Properties.Add(number, value);
+            }
+        }
+
+        return actor;
+    }
+}

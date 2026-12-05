@@ -31,6 +31,7 @@ internal static class ServerServices
         services.AddSingleton<PlayerSouls>();
         services.AddSingleton<PlayerSceneEntry>();
         services.AddSingleton<SceneAdmissionService>();
+        services.AddSingleton<SceneViewService>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
         services.AddSingleton(_ =>
         {

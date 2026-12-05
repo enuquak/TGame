@@ -1,4 +1,11 @@
+using Google.Protobuf;
+using Google.Protobuf.WellKnownTypes;
+using Grpc.Core;
 using TGame;
+using TGame.Business;
+using TGame.Business.Properties;
+using TGame.Server.Logic.Properties;
+using TGame.Transport;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 
@@ -96,9 +103,79 @@ internal static class SceneViewChecks
                 }
             }
 
+            if (mode == "--aoi-subscribe")
+            {
+                var methods = new PeerRpcMethods();
+                new SceneViewService(logic, entities).Bind(methods);
+                var request = new GetSceneView { SoulId = first.Id, SceneId = world.Id, Version = first.Visit.Version };
+                var initial = await CallAsync(methods, request);
+                if (!initial.Reset || initial.Entities.Single().Id != first.Id)
+                {
+                    throw new Exception("The initial snapshot and its cursor must agree.");
+                }
+
+                var root = new BaseAttributesState(logic, schema)
+                {
+                    Score = 91,
+                    Title = "hidden",
+                    Scratch = new AttributeDetailsState(logic, schema) { Rank = 8 },
+                    Details = new AttributeDetailsState(logic, schema) { Label = "public" }
+                };
+                var npc = await entities.CreateAsync(id => new Actor(id, root));
+                npc.MoveTo(world);
+                await Position(third, 0, 0);
+                await Position(third, radius + 1, 0);
+                request.AfterRevision = initial.Revision;
+                var resumed = await CallAsync(methods, request);
+                var actor = resumed.Entities.Single(item => item.Id == npc.Id);
+                var owner = SceneViewService.Capture(npc, true);
+                if (resumed.Reset ||
+                    !resumed.Equals(await CallAsync(methods, request)) ||
+                    !resumed.Changes.Select(edge => (edge.ActorId, edge.Entered)).SequenceEqual(
+                        [(npc.Id, true), (third.Id, true), (third.Id, false)]) ||
+                    actor.Properties.Keys.Single() != BaseAttributes.DetailsFieldNumber ||
+                    !owner.Properties.ContainsKey(BaseAttributes.ScoreFieldNumber) ||
+                    !owner.Properties.ContainsKey(BaseAttributes.ScratchFieldNumber) ||
+                    owner.Properties.ContainsKey(BaseAttributes.TitleFieldNumber))
+                {
+                    throw new Exception("Reconnect must replay edges and respect owner/public property visibility.");
+                }
+
+                var rejected = await DispatchAsync(methods, request, ProcessType.BaseSvr);
+                request.Version = second.Visit.Version;
+                var stale = await DispatchAsync(methods, request, ProcessType.GateSvr);
+                if (rejected.Error?.StatusCode != (int)StatusCode.PermissionDenied ||
+                    stale.Error?.StatusCode != (int)StatusCode.FailedPrecondition)
+                {
+                    throw new Exception("Scene RPC accepted the wrong peer or visit.");
+                }
+            }
+
             await points.CloseAsync(world);
             await points.CloseAsync(dungeon);
         });
+    }
+
+    private sealed class Actor(string id, PropertyNode properties) : SceneMember(id), ISceneVisible, ISceneVisibleProperties
+    {
+        public string Kind => "NPC";
+        public string Name => "Guide";
+        public int X => 0;
+        public int Y => 0;
+        public PropertyNode Properties => properties;
+    }
+
+    private static Task<RpcReply> DispatchAsync(PeerRpcMethods methods, IMessage message, ProcessType type)
+    {
+        var peer = new PeerIdentity(new ServerProcess(type, 1).Name, 1);
+        var request = new RpcRequest { RequestId = Guid.NewGuid().ToString("N"), Payload = Any.Pack(message) };
+        return methods.DispatchAsync(peer, request, CancellationToken.None);
+    }
+
+    private static async Task<SceneView> CallAsync(PeerRpcMethods methods, IMessage message)
+    {
+        var reply = await DispatchAsync(methods, message, ProcessType.GateSvr);
+        return PeerLink.ReadReply<SceneView>(reply);
     }
 
     private static Task<bool> Position(PlayerSoul soul, int x, int y) =>

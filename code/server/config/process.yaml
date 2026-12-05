@@ -18,4 +18,4 @@ connections:
   BaseSvr: [RouterSvr, DBMgrSvr]
   ProfileSvr: [RouterSvr]
   GMSvr: [RouterSvr]
-  GateSvr: [LoginSvr, BaseSvr]
+  GateSvr: [LoginSvr, BaseSvr, SceneSvr]

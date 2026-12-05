@@ -22,13 +22,18 @@ public abstract partial class PropertyNode
         MaxDepth = SnapshotMaxDepth
     };
 
-    public PropertySnapshot CaptureFull()
+    public PropertySnapshot CaptureFull() => Capture(null);
+
+    public PropertySnapshot CaptureVisible(bool owner) =>
+        Capture(owner ? PropertyVisibility.Owner : PropertyVisibility.AllClients);
+
+    private PropertySnapshot Capture(PropertyVisibility? audience)
     {
         Logic.VerifyAccess();
         var fields = new Dictionary<int, ByteString>();
         foreach (int number in values.Keys)
         {
-            if (TryCaptureField(number, out var bytes))
+            if (TryCaptureField(number, out var bytes, audience))
             {
                 fields.Add(number, bytes);
             }
@@ -37,7 +42,7 @@ public abstract partial class PropertyNode
         return new PropertySnapshot(fields);
     }
 
-    internal bool TryCaptureField(int number, out ByteString bytes)
+    internal bool TryCaptureField(int number, out ByteString bytes, PropertyVisibility? audience = null)
     {
         Logic.VerifyAccess();
         bytes = ByteString.Empty;
@@ -47,7 +52,7 @@ public abstract partial class PropertyNode
         }
 
         var labels = Labels(number);
-        if (!labels.Persistent)
+        if (!Included(labels, audience))
         {
             return false;
         }
@@ -55,19 +60,22 @@ public abstract partial class PropertyNode
         var buffer = new ArrayBufferWriter<byte>();
         using (var writer = new Utf8JsonWriter(buffer, new JsonWriterOptions { MaxDepth = SnapshotMaxDepth }))
         {
-            WriteSnapshotField(writer, Descriptor.FindFieldByNumber(number), labels, values[number]);
+            WriteSnapshotField(writer, Descriptor.FindFieldByNumber(number), labels, values[number], audience);
         }
 
         bytes = ByteString.CopyFrom(buffer.WrittenSpan);
         return true;
     }
 
+    private static bool Included(EffectivePropertyLabels labels, PropertyVisibility? audience) =>
+        audience is { } minimum ? labels.Visibility >= minimum : labels.Persistent;
+
     private static void WriteSnapshotField(Utf8JsonWriter writer, FieldDescriptor field,
-        EffectivePropertyLabels labels, object value)
+        EffectivePropertyLabels labels, object value, PropertyVisibility? audience)
     {
         if (!field.IsRepeated)
         {
-            WriteSnapshotValue(writer, field, labels, value);
+            WriteSnapshotValue(writer, field, labels, value, audience);
             return;
         }
 
@@ -80,8 +88,8 @@ public abstract partial class PropertyNode
             foreach (var (key, item) in collection.ExportElements())
             {
                 writer.WriteStartArray();
-                WriteSnapshotValue(writer, keyField, labels, key!);
-                WriteSnapshotValue(writer, valueField, labels, item);
+                WriteSnapshotValue(writer, keyField, labels, key!, audience);
+                WriteSnapshotValue(writer, valueField, labels, item, audience);
                 writer.WriteEndArray();
             }
         }
@@ -89,7 +97,7 @@ public abstract partial class PropertyNode
         {
             foreach (var (_, item) in collection.ExportElements())
             {
-                WriteSnapshotValue(writer, field, labels, item);
+                WriteSnapshotValue(writer, field, labels, item, audience);
             }
         }
 
@@ -97,7 +105,7 @@ public abstract partial class PropertyNode
     }
 
     private static void WriteSnapshotValue(Utf8JsonWriter writer, FieldDescriptor field,
-        EffectivePropertyLabels labels, object value)
+        EffectivePropertyLabels labels, object value, PropertyVisibility? audience)
     {
         if (field.FieldType == FieldType.Bytes)
         {
@@ -117,10 +125,10 @@ public abstract partial class PropertyNode
         {
             var member = child.Descriptor.FindFieldByNumber(number);
             var effective = child.Schema.ResolveField(labels, member);
-            if (effective.Persistent && child.HasField(number))
+            if (Included(effective, audience) && child.HasField(number))
             {
                 writer.WritePropertyName(number.ToString(CultureInfo.InvariantCulture));
-                WriteSnapshotField(writer, member, effective, item);
+                WriteSnapshotField(writer, member, effective, item, audience);
             }
         }
 
