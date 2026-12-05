@@ -46,6 +46,26 @@ internal static class SceneViewChecks
                 throw new Exception("A position outside the circle must leave both views.");
             }
 
+            if (mode == "--aoi-edges")
+            {
+                world.ReadVisibilityChanges(first.Id, null, out var cursor, out _);
+                await Position(third, 0, 1);
+                await Position(third, 0, 2);
+                await Position(third, radius + 1, 0);
+                await Position(third, radius + 2, 0);
+                await Position(third, 0, 0);
+                await entities.DestroyAsync(third.Id);
+                var changes = world.ReadVisibilityChanges(first.Id, cursor, out var end, out var reset);
+                if (reset ||
+                    !changes.Select(item => item.Entered).SequenceEqual([true, false, true, false]) ||
+                    changes.Any(item => item.ActorId != third.Id) ||
+                    end != cursor + 4 ||
+                    world.VisibleTo(first.Id).Count != 0)
+                {
+                    throw new Exception("Expected ordered, distinct edges including a final destruction leave.");
+                }
+            }
+
             await points.CloseAsync(world);
             await points.CloseAsync(dungeon);
         });

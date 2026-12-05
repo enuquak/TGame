@@ -9,3 +9,4 @@ scenes:
 
 sceneSpace:
   visibleRadius: 12
+  historyCapacity: 128
