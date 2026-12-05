@@ -19,11 +19,13 @@
     </header>
     @if (snapshot is not null)
     {
-        <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" style="@TerrainStyle" aria-label="@snapshot.Name">
+        <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@snapshot.Name">
             @foreach (var entity in snapshot.Entities)
             {
                 var self = entity.Id == snapshot.Self.Id;
-                <div @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
+                poses.TryGetValue(entity.Id, out var actorPose);
+                var spriteKey = actorPose?.Motion is "hit" or "attack" ? actorPose : null;
+                <div data-motion="@actorPose?.Motion" @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
                      data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)" @onclick="() => SelectActor(entity, self)">
                     <span class="nameplate">@entity.Name
@@ -42,16 +44,34 @@
                     {
                         <button type="button" class="actor-target" aria-label="选择 @entity.Name"
                                 aria-pressed="@(entity.Id == selectedId ? "true" : "false")">
-                            <img src="@Sprite(entity, false)" alt="" draggable="false" />
+                            <img @key="spriteKey" src="@Sprite(entity, false)" alt="" draggable="false" />
                         </button>
                     }
                     else
                     {
-                        <img src="@Sprite(entity, self)" alt="" draggable="false" />
+                        <img @key="spriteKey" src="@Sprite(entity, self)" alt="" draggable="false" />
                     }
                 </div>
             }
+            @foreach (var terminal in poses.Values.Where(value => value.Motion == "death"))
+            {
+                <div @key="terminal" class="actor terminal" data-motion="death" style="@ActorStyle(terminal.Actor)" aria-hidden="true">
+                    <img src="@Sprite(terminal.Actor, false)" alt="" />
+                </div>
+            }
         </div>
+    }
+    @if (story is { } frame)
+    {
+        <section class="story-panel" aria-label="剧情" data-story="@frame.Id" data-cursor="@frame.Cursor">
+            <p role="status"><small>剧情 · @(frame.Cursor + 1) / @frame.Total</small> @frame.Caption</p>
+            <button disabled="@(!CanTravel || choosing || acting)" @onclick="() => ChooseAsync(renderedEntry, frame, false)">继续</button>
+            <button disabled="@(!CanTravel || choosing || acting)" @onclick="() => ChooseAsync(renderedEntry, frame, true)">跳过剧情</button>
+        </section>
+    }
+    @if (storyError is not null)
+    {
+        <p role="alert">@storyError <button disabled="@(!CanTravel || choosing || acting)" @onclick="() => ChooseAsync(renderedEntry, story, false, true)">重读进度</button></p>
     }
     @if (transferring)
     {
@@ -86,7 +106,7 @@
     {
         <div class="target-actions">
             <strong>@selected.Name</strong>
-            <button disabled="@(!CanTravel || acting)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+            <button disabled="@(!CanTravel || acting || choosing)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
         </div>
     }
     @if (deathMessage is not null)

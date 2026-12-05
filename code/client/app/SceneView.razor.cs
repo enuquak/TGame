@@ -159,6 +159,8 @@ public partial class SceneView
             lifetime.Token.ThrowIfCancellationRequested();
             snapshot = SceneSnapshot.Read(data, activeEntry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");
             Console.WriteLine($"Gate 场景已连接 scene={snapshot.SceneId} version={snapshot.Version} self={snapshot.Self.Id} x={Coord(snapshot.Self.X)} y={Coord(snapshot.Self.Y)}");
+            await ReadStoryAsync(activeEntry);
+            lifetime.Token.ThrowIfCancellationRequested();
             keyboard = ((IJSInProcessRuntime)JS).Invoke<IJSInProcessObjectReference>("tgameKeyboard");
             polling = PollAsync(activeEntry);
         }
@@ -193,14 +195,7 @@ public partial class SceneView
                 var next = SceneSnapshot.Read(data, source);
                 if (next is not null)
                 {
-                    foreach (var id in next.Deaths)
-                    {
-                        var fallen = snapshot?.Entities.FirstOrDefault(member => member.Id == id);
-                        if (fallen is not null)
-                        {
-                            deathMessage = $"{fallen.Name} 已倒下。";
-                        }
-                    }
+                    ObserveFrame(snapshot!, next);
 
                     snapshot = next;
                     if (Selected is null)
@@ -251,6 +246,7 @@ public partial class SceneView
 
     private void StopInput()
     {
+        ClearPerformance();
         keyboard?.InvokeVoid("stop");
         keyboard?.Dispose();
         keyboard = null;

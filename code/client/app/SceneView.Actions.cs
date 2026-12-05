@@ -63,7 +63,7 @@ public partial class SceneView
 
     private async Task ActAsync(Admission entry, SceneEntity target)
     {
-        if (acting || entry != activeEntry || Selected?.Id != target.Id || !CanTravel)
+        if (acting || choosing || entry != activeEntry || Selected?.Id != target.Id || !CanTravel)
         {
             return;
         }
@@ -88,7 +88,10 @@ public partial class SceneView
             {
                 ["targetId"] = target.Id, ["version"] = entry.Version, ["requestId"] = requestId
             }, lifetime.Token);
-            if (entry != activeEntry)
+            if (entry != activeEntry ||
+                keyboard is null ||
+                transferring ||
+                lifetime.IsCancellationRequested)
             {
                 return;
             }
@@ -105,6 +108,15 @@ public partial class SceneView
                 pendingActions.Remove(target.Id);
                 pendingAttack = null;
                 actionMessage = DescribeAttack(reply, target);
+                if (reply["accepted"]!.GetValue<bool>() && reply["hit"]!.GetValue<bool>())
+                {
+                    bool dead = reply["dead"]!.GetValue<bool>();
+                    Play("attack", snapshot!.Self);
+                    if (dead)
+                    {
+                        await ReadStoryAsync(entry);
+                    }
+                }
                 return;
             }
 

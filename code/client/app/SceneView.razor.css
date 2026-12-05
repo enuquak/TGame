@@ -1,3 +1,24 @@
+.story-panel { padding: .7rem 1rem; border-left: .3rem solid #d2a752; background: #243c36; color: #fff3cf; }
+.story-panel p { margin: 0 0 .6rem; }
+.story-panel small { color: #ead7a7; margin-right: .6rem; }
+.field[data-stage="cue"]::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse at center, #fff7aa50, transparent 26%, #172a3880 80%); animation: spotlight .6s ease-out; }
+.actor { transition: left 95ms linear, top 95ms linear; }
+[data-motion="walk"] img { animation: step .3s ease-in-out infinite alternate; }
+@keyframes step { to { transform: translateY(-5%); } }
+[data-motion="attack"] img { animation: strike .32s ease-out; }
+[data-motion="hit"] img { animation: recoil .42s ease-out; }
+.terminal img { animation: fall .68s ease-in forwards; }
+@keyframes strike { 45% { transform: translate(22%, -6%) rotate(12deg); } }
+@keyframes recoil { 35% { transform: translateX(14%); filter: brightness(1.8); } }
+@keyframes fall { 15% { filter: brightness(1.7); } to { transform: translateY(12%) rotate(65deg); opacity: 0; } }
+@keyframes spotlight { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) {
+    .actor { transition: none; }
+    [data-motion="walk"] .nameplate { border-bottom-color: #ffe0a0; }
+    [data-motion] img, .field[data-stage="cue"]::after { animation: none; }
+    [data-motion="hit"] img, [data-motion="attack"] img { outline: 2px solid #ffe0a0; }
+    .terminal img { filter: grayscale(1); opacity: .55; }
+}
 .actor-target { pointer-events: auto; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .actor-target[aria-pressed="true"], .actor-target:focus-visible { outline: 2px solid #ffd26e; outline-offset: 2px; }
 .target-actions { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; color: #203d36; }
