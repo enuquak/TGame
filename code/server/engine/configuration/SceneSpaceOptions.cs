@@ -18,6 +18,8 @@ public sealed class SceneSpaceOptions
 
     public int MonsterMaxHp { get; init; } = 12;
     public int AttackDamage { get; init; } = 4;
+    // 每个 SceneSvr 可接收的远端 World 块数；0 表示拒绝接管。
+    public int WorldHostCapacity { get; init; } = 8;
     public int AttackRange { get; init; } = 2;
     public int AttackIntervalMilliseconds { get; init; } = 600;
 
@@ -47,6 +49,11 @@ public sealed class SceneSpaceOptions
         if (MonsterTickMilliseconds <= 0 || MonsterSenseRadius < 0 || PathSearchCells <= 0)
         {
             throw new InvalidDataException("Invalid monster tick interval or sense radius.");
+        }
+
+        if (WorldHostCapacity < 0)
+        {
+            throw new InvalidDataException("World host capacity cannot be negative.");
         }
 
         if (StepSize <= 0 ||

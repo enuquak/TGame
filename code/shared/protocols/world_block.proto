@@ -1,0 +1,81 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene_view.proto";
+
+message WorldBlockKey {
+  string world = 1;
+  string scene_id = 2;
+  string entry_id = 3;
+  int64 block = 4;
+  int64 epoch = 5;
+}
+
+message WorldStock {
+  string spawn = 1;
+  int64 round = 2;
+  int32 remaining = 3;
+  int64 refill_at = 4;
+}
+
+message WorldGather {
+  string role = 1;
+  string request_id = 2;
+  string target = 3;
+  sint32 actor_x = 4;
+  sint32 actor_y = 5;
+}
+
+message WorldGrant {
+  string target = 1;
+  int64 round = 2;
+  string settlement = 3;
+  string item = 4;
+  int64 quantity = 5;
+}
+
+message WorldBlockImage {
+  map<string, WorldStock> stocks = 1;
+  map<string, WorldGrant> grants = 2;
+  repeated VisibleActor actors = 3;
+}
+
+message WorldObserve {
+  sint32 x = 1;
+  sint32 y = 2;
+}
+
+message WorldBlockCall {
+  WorldBlockKey key = 1;
+  oneof operation {
+    WorldBlockImage install = 2;
+    WorldGather gather = 3;
+    WorldObserve observe = 4;
+    bool freeze = 5;
+    bool drop = 6;
+    WorldActors mirror = 7;
+    bool read = 8;
+  }
+}
+message WorldActors {
+  int64 revision = 1;
+  repeated VisibleActor actors = 2;
+}
+message WorldBlockReply {
+  WorldBlockKey key = 1;
+  WorldBlockImage image = 2;
+  WorldGrant grant = 3;
+  repeated VisibleActor actors = 4;
+  int64 generation = 5;
+}
+// Scene 间沿已有 Router 链路转发。Router 从已握手链路填写来源。
+message RouteWorldBlock {
+  string destination = 1;
+  int64 generation = 2;
+  WorldBlockCall call = 3;
+}
+message DeliverWorldBlock {
+  string source = 1;
+  int64 generation = 2;
+  WorldBlockCall call = 3;
+}
