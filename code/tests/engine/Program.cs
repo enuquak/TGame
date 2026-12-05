@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--scene-roundtrip"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await SceneRoundtripChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS Gate/Base/Router/Scene round trip, isolated players, historical receipts and stale positions.");
+        return 0;
+    }
+
     if (args is ["--scene-transition"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
