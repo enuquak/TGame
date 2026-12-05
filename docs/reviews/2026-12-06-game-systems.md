@@ -1,6 +1,6 @@
 # TGame 游戏系统逐项评审
 
-可运行的累计代码位于 [story-STORY02](https://github.com/enuquak/TGame/tree/story-STORY02)。本批 55 项各自占一个远端分支、一个提交。点表中提案号即可查看它相对上一提交的差异。实体线程 E01–E25、场景、AOI、登录、客户端及基础玩法的 83 项另有逐项索引。[前一批评审清单](scene-gameplay.md)
+可运行的累计代码位于 [client-UIQ04](https://github.com/enuquak/TGame/tree/client-UIQ04)。本批 56 项各自占一个远端分支、一个提交。点表中提案号即可查看它相对上一提交的差异。实体线程 E01–E25、场景、AOI、登录、客户端及基础玩法的 83 项另有逐项索引。[前一批评审清单](scene-gameplay.md)
 
 ## 从哪一条链路开始看
 
@@ -16,6 +16,7 @@
 
 从仓库根目录先用 `dotnet publish code/client/app/TGame.Client.csproj -c Debug` 发布客户端，然后执行 `tools/scripts/StartAll.bat`，游戏地址在 GateSvr 的 `BROWSER_LISTEN` 日志中。MongoDB 凭据由运行环境提供。制作台用 `dotnet run --project tools/content-studio` 启动，控制台会打印本机地址。指定 `--config` 可以编辑独立环境。指定 `--published <quests.yaml>` 可以与已发布的任务定义做存档兼容检查。
 
+- 桌面与窄屏实测了树、草、鱼的直接点选、WASD 移动和副本往返。相邻资源名牌均可辨认。[地图画面与点选回执](live-client-layout.md)
 - 正式服务连接云端 ZooKeeper、MongoDB，停机时释放临时节点，重启后角色和背包可恢复。[部署及重启记录](live-deployment.md)
 - 制作台创建 13 HP 怪物和两波副本，两个真实客户端逐波击败怪物并看到死亡动画。剧情中途重登后继续播放。[从制作到实服通关](live-authoring.md) · [七类工具与实际预演](content-studio.md)
 - 三角色在两台 SceneSvr 之间互见，两个角色争抢最后一份鱼只有一个结算。冷却后自动归并。全场事件 SinglePoint 的世代实测从 1 变为 2，再回迁到 3，世界和逻辑入口 ID 保持稳定。[大世界实测](live-world.md)
@@ -80,6 +81,7 @@
 | [WH04](https://github.com/enuquak/TGame/commit/b084224803938883898ce63ffaf47f777c475d15) | `world-WH04` | 在分块工作进程重启后恢复归属并重放在途采集 |
 | [UIQ03](https://github.com/enuquak/TGame/commit/69b2bdd156fafe62edff5032d7af420b960e2ccb) | `client-UIQ03` | 提高交易所与公会正文对比度并适配窄屏 |
 | [STORY02](https://github.com/enuquak/TGame/commit/577d7638becb52573ef193c9a1d20f3959666a17) | `story-STORY02` | 依据权威击杀所在场景触发剧情并区分同名怪物 |
+| [UIQ04](https://github.com/enuquak/TGame/commit/48168493553cacc6b7ba08611cacb472a4294f77) | `client-UIQ04` | 分开场景格距与精灵大小并保持窄屏可点选 |
 
 WRED01 是地图资源工作流的设计提交，WRED02 起交付编译器、地图编辑和发布。同一组设计稿还包括世界分块、技能、任务、副本、等级表、剧情、邮件、好友、公会、聊天、交易、活动及排行榜。[WRED01 差异](https://github.com/enuquak/TGame/commit/62cfa1d59606) · [提案目录](../superpowers/plans)
 

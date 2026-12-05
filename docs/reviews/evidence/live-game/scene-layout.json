@@ -1,0 +1,172 @@
+{
+  "role": "测试layoutf2717624adaa",
+  "worldId": "122796672643248128",
+  "desktop": {
+    "viewport": [
+      1280,
+      800
+    ],
+    "map": [
+      1104,
+      464
+    ],
+    "selfVisible": true,
+    "targets": [
+      {
+        "kind": "tree",
+        "id": "122796673184313345",
+        "x": 344,
+        "y": 102,
+        "width": 52,
+        "gridX": -4,
+        "gridY": 2,
+        "clicked": true
+      },
+      {
+        "kind": "grass",
+        "id": "122796673305948161",
+        "x": 656,
+        "y": 50,
+        "width": 76,
+        "gridX": 2,
+        "gridY": 3,
+        "clicked": true
+      },
+      {
+        "kind": "fish",
+        "id": "122796673431777281",
+        "x": 811.99,
+        "y": 154,
+        "width": 85.08,
+        "gridX": 5,
+        "gridY": 1,
+        "clicked": true
+      }
+    ],
+    "pairs": [
+      {
+        "kinds": [
+          "tree",
+          "grass"
+        ],
+        "distancePx": 316.3,
+        "spriteWidths": 4.16,
+        "pxPerCell": 52,
+        "labelsOverlap": false
+      },
+      {
+        "kinds": [
+          "tree",
+          "fish"
+        ],
+        "distancePx": 470.87,
+        "spriteWidths": 5.53,
+        "pxPerCell": 52,
+        "labelsOverlap": false
+      },
+      {
+        "kinds": [
+          "grass",
+          "fish"
+        ],
+        "distancePx": 187.48,
+        "spriteWidths": 2.2,
+        "pxPerCell": 52,
+        "labelsOverlap": false
+      }
+    ]
+  },
+  "mobile": {
+    "viewport": [
+      390,
+      844
+    ],
+    "map": [
+      343,
+      489.52
+    ],
+    "selfVisible": true,
+    "targets": [
+      {
+        "kind": "tree",
+        "id": "122796673184313345",
+        "x": 79.5,
+        "y": 182.75,
+        "width": 32,
+        "gridX": -4,
+        "gridY": 2,
+        "clicked": true
+      },
+      {
+        "kind": "grass",
+        "id": "122796673305948161",
+        "x": 217.49,
+        "y": 159.75,
+        "width": 46.77,
+        "gridX": 2,
+        "gridY": 3,
+        "clicked": true
+      },
+      {
+        "kind": "fish",
+        "id": "122796673431777281",
+        "x": 286.49,
+        "y": 205.75,
+        "width": 52.36,
+        "gridX": 5,
+        "gridY": 1,
+        "clicked": true
+      }
+    ],
+    "pairs": [
+      {
+        "kinds": [
+          "tree",
+          "grass"
+        ],
+        "distancePx": 139.89,
+        "spriteWidths": 2.99,
+        "pxPerCell": 23,
+        "labelsOverlap": false
+      },
+      {
+        "kinds": [
+          "tree",
+          "fish"
+        ],
+        "distancePx": 208.26,
+        "spriteWidths": 3.98,
+        "pxPerCell": 23,
+        "labelsOverlap": false
+      },
+      {
+        "kinds": [
+          "grass",
+          "fish"
+        ],
+        "distancePx": 82.93,
+        "spriteWidths": 1.58,
+        "pxPerCell": 23,
+        "labelsOverlap": false
+      }
+    ]
+  },
+  "move": {
+    "key": "D",
+    "before": [
+      0,
+      0
+    ],
+    "after": [
+      1,
+      0
+    ],
+    "sequence": 1
+  },
+  "dungeonId": "122798175277821952",
+  "returnedWorldId": "122796672643248128",
+  "returnedXY": [
+    0,
+    0
+  ]
+}
