@@ -76,6 +76,11 @@ public sealed partial class SceneMonster
             return NodeStatus.Failure;
         }
 
+        if (point.Hosting?.RequireLocal(step.X, step.Y) == false)
+        {
+            return NodeStatus.Running;
+        }
+
         State.X = step.X;
         State.Y = step.Y;
         RefreshVisibility();

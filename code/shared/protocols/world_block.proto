@@ -82,6 +82,7 @@ message WorldBlockCall {
 message WorldActors {
   int64 revision = 1;
   repeated VisibleActor actors = 2;
+  WorldObserve observer = 3;
 }
 message WorldBlockReply {
   WorldBlockKey key = 1;

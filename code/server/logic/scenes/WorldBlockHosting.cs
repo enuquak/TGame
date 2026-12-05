@@ -112,6 +112,31 @@ public sealed partial class WorldBlockHosting
 
     internal bool Routed(int x, int y) => leases.ContainsKey(partitions.Locate(x, y));
 
+    // NPC 事件和怪物行为使用本机实体实现，执行前必须取回涉及分块的完整写权。
+    internal bool RequireLocal(int x, int y)
+    {
+        if (!leases.TryGetValue(partitions.Locate(x, y), out var lease))
+        {
+            return true;
+        }
+        lease.Returning = true;
+        return false;
+    }
+
+    internal async Task RecallAsync(int x, int y, CancellationToken stop)
+    {
+        if (!leases.TryGetValue(partitions.Locate(x, y), out var lease))
+        {
+            return;
+        }
+        lease.Returning = true;
+        if (lease.Install != null)
+        {
+            throw WorldBlockWorkers.Error(StatusCode.Unavailable, "Waiting for World installation receipt.");
+        }
+        await ReturnAsync(lease, stop);
+    }
+
     internal async Task RunAsync(CancellationToken stop)
     {
         partitions.CanChange = block =>
@@ -146,11 +171,15 @@ public sealed partial class WorldBlockHosting
         // 保留至少一块在世界入口宿主。接管仅在目标明确受理后发布。
         var blocks = partitions.Blocks;
         awaitingTopology.RemoveWhere(id => blocks.All(block => block.Id != id));
-        foreach (var block in blocks.Skip(1))
+        // 活跃怪物需要在实体宿主运行行为树，优先下放其余块；至少保留一个入口块。
+        var busy = point.Scene.VisibleMembers().OfType<SceneMonster>()
+            .Select(monster => partitions.Locate(monster.X, monster.Y)).ToHashSet();
+        var preferred = blocks.OrderBy(block => busy.Contains(block.Id)).ThenByDescending(block => block.Id).ToArray();
+        foreach (var block in preferred)
         {
             if (!leases.TryGetValue(block.Id, out var lease))
             {
-                if (awaitingTopology.Contains(block.Id))
+                if (busy.Contains(block.Id) || leases.Count >= blocks.Count - 1 || awaitingTopology.Contains(block.Id))
                 {
                     continue;
                 }
@@ -168,22 +197,20 @@ public sealed partial class WorldBlockHosting
 
                 lease = new Lease(key, candidate.Name, point.CaptureBlock(block.Id)) { Generation = candidate.Generation };
                 leases.Add(block.Id, lease);
-                epochs[block.Id] = epoch;
             }
 
             try
             {
-                if (lease.Returning)
-                {
-                    await ReturnAsync(lease, stop);
-                    continue;
-                }
-
                 if (lease.Install != null)
                 {
                     var reply = await SendAsync(lease, new WorldBlockCall { Install = lease.Install }, stop);
                     lease.Generation = reply.Generation;
                     lease.Install = null;
+                }
+                if (lease.Returning)
+                {
+                    await ReturnAsync(lease, stop);
+                    continue;
                 }
                 await PublishActorsAsync(lease, stop);
             }
@@ -223,6 +250,11 @@ public sealed partial class WorldBlockHosting
         await lease.Serial.WaitAsync(stop);
         try
         {
+            if (leases.GetValueOrDefault(lease.Key.Block) != lease)
+            {
+                return;
+            }
+
             if (lease.Frozen == null)
             {
                 var frozen = await SendAsync(lease, new WorldBlockCall { Freeze = true }, stop);
@@ -263,7 +295,7 @@ public sealed partial class WorldBlockHosting
         }
     }
 
-    private Task<WorldBlockReply> PublishActorsAsync(Lease lease, CancellationToken stop)
+    private async Task<WorldBlockReply> PublishActorsAsync(Lease lease, CancellationToken stop, WorldObserve? observer = null)
     {
         var frame = new WorldActors { Revision = ++lease.MirrorRevision };
         foreach (var member in point.Scene.VisibleMembers())
@@ -274,7 +306,25 @@ public sealed partial class WorldBlockHosting
                 frame.Actors.Add(SceneViewService.Capture(member, false));
             }
         }
-        return SendAsync(lease, new WorldBlockCall { Mirror = frame }, stop);
+        frame.Observer = observer;
+        await lease.Serial.WaitAsync(stop);
+        try
+        {
+            if (lease.Returning || leases.GetValueOrDefault(lease.Key.Block) != lease)
+            {
+                return new WorldBlockReply { Key = lease.Key };
+            }
+            var reply = await SendAsync(lease, new WorldBlockCall { Mirror = frame }, stop);
+            foreach (var stock in reply.Image.Stocks.Values)
+            {
+                point.ApplyStock(stock);
+            }
+            return reply;
+        }
+        finally
+        {
+            lease.Serial.Release();
+        }
     }
 
     internal async Task<ResourceHarvest> GatherAsync(PlayerSoul actor, SceneResource resource, string requestId, CancellationToken stop)

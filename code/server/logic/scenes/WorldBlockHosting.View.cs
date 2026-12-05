@@ -119,8 +119,13 @@ public sealed partial class WorldBlockHosting
         var block = partitions.Locate(soul.X, soul.Y);
         var owner = leases.GetValueOrDefault(block);
         view.BlockId = block;
-        view.BlockHost = owner?.Host ?? definition.Host;
-        view.BlockEpoch = owner?.Key.Epoch ?? epochs.GetValueOrDefault(block, 1);
+        view.BlockHost = definition.Host;
+        view.BlockEpoch = epochs.GetValueOrDefault(block, 1);
+        if (owner is { Install: null })
+        {
+            view.BlockHost = owner.Host;
+            view.BlockEpoch = owner.Key.Epoch;
+        }
         // 只替换本次 AOI 已授权的公开实体。自身仍使用带 OWNER 属性的本地回执。
         var members = view.Entities.Where(actor => actor.Id != soul.Id)
             .GroupBy(actor => partitions.Locate(actor.X, actor.Y)).ToArray();
@@ -134,17 +139,21 @@ public sealed partial class WorldBlockHosting
             {
                 continue;
             }
-            await PublishActorsAsync(lease, stop);
-            var mirror = await SendAsync(lease, new WorldBlockCall
+            var mirror = await PublishActorsAsync(lease, stop, new WorldObserve { X = soul.X, Y = soul.Y });
+            if (mirror.Image == null)
             {
-                Observe = new WorldObserve { X = soul.X, Y = soul.Y }
-            }, stop);
+                continue;
+            }
             var actors = mirror.Actors.ToDictionary(actor => actor.Id);
             foreach (var actor in group)
             {
                 if (actors.TryGetValue(actor.Id, out var observed))
                 {
                     view.Entities[view.Entities.IndexOf(actor)] = observed;
+                }
+                else
+                {
+                    view.Entities.Remove(actor);
                 }
             }
         }

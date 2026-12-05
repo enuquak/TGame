@@ -56,6 +56,11 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         var result = new InteractionResult { RequestId = request.RequestId, TargetId = target.Id, Version = request.Version };
         if (target is SceneNpc npc)
         {
+            if (point.Hosting is { } npcHost && npcHost.Routed(npc.X, npc.Y))
+            {
+                await npcHost.RecallAsync(npc.X, npc.Y, stop);
+                return await InteractAsync(peer, request, stop);
+            }
             return await TalkAsync(point, actor, npc, result, stop);
         }
 

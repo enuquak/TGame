@@ -64,6 +64,12 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--world-handoff"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await WorldHandoffChecks.RunAsync(services, timeout.Token);
+        return 0;
+    }
     if (args is ["--world-partitions"])
     {
         await WorldPartitionChecks.RunAsync(services);

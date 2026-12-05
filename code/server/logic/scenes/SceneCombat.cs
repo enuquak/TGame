@@ -63,10 +63,10 @@ public sealed partial class SceneVisit
         }
         else
         {
-            lastAttack = now;
             result.Accepted = true;
             result.Hit = true;
             monster.TakeHit(player, player.BaseAttack);
+            lastAttack = now;
             result.Hp = monster.Hp;
             result.MaxHp = monster.MaxHp;
             result.Dead = result.Hp == 0;
@@ -93,6 +93,11 @@ public sealed partial class SceneMonster
         if (Scene == null || Hp <= 0)
         {
             return;
+        }
+
+        if ((Scene.Entry as SceneSinglePoint)?.Hosting?.RequireLocal(X, Y) == false)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "World combat block is being recalled."));
         }
 
         State.Hp = Math.Max(0, Hp - damage);

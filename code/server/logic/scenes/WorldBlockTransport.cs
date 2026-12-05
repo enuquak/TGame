@@ -39,7 +39,8 @@ public sealed class WorldBlockTransport(ServerNode node, WorldBlockWorkers worke
                 RequireScene(delivery.Source);
                 RequireSource(delivery.Source, definition, delivery.Call!);
                 var call = delivery.Call!;
-                if (call.Install != null || call.Observe != null)
+                bool verifyDirectory = call.Install != null || call.HasProbe || call.Observe != null;
+                if (verifyDirectory)
                 {
                     var published = await directory.ResolveAsync(definition, stop);
                     if (published?.SceneId != call.Key.SceneId || published.EntryId != call.Key.EntryId)
@@ -48,7 +49,7 @@ public sealed class WorldBlockTransport(ServerNode node, WorldBlockWorkers worke
                     }
                 }
                 stop.ThrowIfCancellationRequested();
-                return workers.Apply(call);
+                return workers.Apply(call, delivery.Source == definition.Host ? delivery.Generation : null, verifyDirectory);
             });
         }
     }

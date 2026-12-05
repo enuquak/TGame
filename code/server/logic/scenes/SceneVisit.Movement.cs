@@ -61,6 +61,15 @@ public sealed partial class SceneVisit
             return;
         }
 
+        if (point?.Hosting is { } host)
+        {
+            var to = NextCell(new GridCell(position.X, position.Y), dx, dy, space);
+            if (host.Routed(position.X, position.Y) || host.Routed(to.X, to.Y))
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "World movement requires its owning block."));
+            }
+        }
+
         // 即使本步被节流也消费序号，防止其重试在稍后变成新移动。
         LastSequence = sequence;
         long now = clock.GetTimestamp();

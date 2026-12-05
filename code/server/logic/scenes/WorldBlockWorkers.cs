@@ -37,13 +37,53 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         return definition;
     }
 
-    internal WorldBlockReply Apply(WorldBlockCall call)
+    // 目录已确认新的入口世代后，旧世界的槽位可以释放。晚到的旧世代消息必须失败。
+    private readonly Dictionary<string, (long Generation, string World)> published = [];
+    private void CheckPublication(WorldBlockKey key, long generation, bool verified)
+    {
+        lock (gate)
+        {
+            if (published.TryGetValue(key.World, out var current))
+            {
+                if (generation < current.Generation ||
+                    (generation == current.Generation && current.World != key.SceneId) ||
+                    (!verified && generation != current.Generation))
+                {
+                    throw Error(StatusCode.FailedPrecondition, "Obsolete World publisher.");
+                }
+                if (generation == current.Generation)
+                {
+                    return;
+                }
+                foreach (var id in slots.Keys.Where(id => id.Scene == current.World).ToArray())
+                {
+                    slots.Remove(id);
+                }
+                foreach (var id in retired.Keys.Where(id => id.Scene == current.World).ToArray())
+                {
+                    retired.Remove(id);
+                }
+            }
+            else if (!verified)
+            {
+                throw Error(StatusCode.FailedPrecondition, "World publisher has not registered here.");
+            }
+            published[key.World] = (generation, key.SceneId);
+        }
+    }
+
+    internal WorldBlockReply Apply(WorldBlockCall call, long? generation, bool verified)
     {
         var definition = Definition(call.Key);
         var key = call.Key;
         var id = (key.SceneId, key.Block);
         lock (gate)
         {
+            if (generation.HasValue)
+            {
+                CheckPublication(key, generation.Value, verified);
+            }
+
             if (call.HasProbe)
             {
                 return new WorldBlockReply { Key = key.Clone(), RemainingCapacity = config.SceneSpace.WorldHostCapacity - slots.Count };
@@ -109,23 +149,46 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
                         slot.Image.Actors.Add(call.Mirror.Actors.Select(actor => actor.Clone()));
                         slot.Revision = call.Mirror.Revision;
                     }
-                    break;
-                case WorldBlockCall.OperationOneofCase.Observe:
-                    long radius = config.SceneSpace.VisibleRadius;
-                    foreach (var actor in slot.Image.Actors)
+                    reply.Image = new WorldBlockImage();
+                    foreach (var (target, stock) in slot.Image.Stocks)
                     {
-                        long dx = (long)actor.X - call.Observe.X;
-                        long dy = (long)actor.Y - call.Observe.Y;
-                        if (Math.Abs(dx) <= radius && Math.Abs(dy) <= radius && dx * dx + dy * dy <= radius * radius)
+                        var spawn = definition.Spawns.Single(value => value.Key == stock.Spawn);
+                        Refill(stock, spawn, clock.GetUtcNow().ToUnixTimeMilliseconds());
+                        reply.Image.Stocks.Add(target, stock.Clone());
+                        var visible = slot.Image.Actors.FirstOrDefault(actor => actor.Id == target);
+                        if (visible != null)
                         {
-                            reply.Actors.Add(actor.Clone());
+                            visible.Name = stock.Remaining > 0
+                                ? $"{spawn.Name} · {stock.Remaining}/{spawn.Capacity}"
+                                : $"{spawn.Name} · 待补充";
                         }
                     }
+                    if (call.Mirror.Observer != null)
+                    {
+                        Observe(reply, slot, call.Mirror.Observer);
+                    }
+                    break;
+                case WorldBlockCall.OperationOneofCase.Observe:
+                    Observe(reply, slot, call.Observe);
                     break;
                 default:
                     throw Error(StatusCode.FailedPrecondition, "Frozen block or invalid operation.");
             }
             return reply;
+        }
+    }
+
+    private void Observe(WorldBlockReply reply, Slot slot, WorldObserve observer)
+    {
+        long radius = config.SceneSpace.VisibleRadius;
+        foreach (var actor in slot.Image.Actors)
+        {
+            long dx = (long)actor.X - observer.X;
+            long dy = (long)actor.Y - observer.Y;
+            if (Math.Abs(dx) <= radius && Math.Abs(dy) <= radius && dx * dx + dy * dy <= radius * radius)
+            {
+                reply.Actors.Add(actor.Clone());
+            }
         }
     }
 
@@ -175,6 +238,16 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         return result.Clone();
     }
 
+    private static void Refill(WorldStock stock, SceneSpawn spawn, long now)
+    {
+        if (stock.Remaining == 0 && stock.RefillAt > 0 && now >= stock.RefillAt)
+        {
+            stock.Remaining = spawn.Capacity;
+            stock.Round++;
+            stock.RefillAt = 0;
+        }
+    }
+
     private WorldGrant Gather(Slot slot, SceneDefinition definition, WorldGather request)
     {
         var receipt = SceneSinglePoint.HarvestKey(request.Role, request.RequestId);
@@ -201,12 +274,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         }
 
         var now = clock.GetUtcNow();
-        if (stock.Remaining == 0 && stock.RefillAt > 0 && now.ToUnixTimeMilliseconds() >= stock.RefillAt)
-        {
-            stock.Remaining = spawn.Capacity;
-            stock.Round++;
-            stock.RefillAt = 0;
-        }
+        Refill(stock, spawn, now.ToUnixTimeMilliseconds());
 
         var grant = new WorldGrant { Target = request.Target, Round = stock.Round };
         if (stock.Remaining > 0)

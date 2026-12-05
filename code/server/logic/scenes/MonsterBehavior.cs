@@ -61,6 +61,12 @@ public sealed partial class SceneMonster
             return;
         }
 
+        var point = (SceneSinglePoint)scene.Entry;
+        if (point.Hosting?.RequireLocal(X, Y) == false)
+        {
+            return;
+        }
+
         Target = null;
         long radius = Math.Min(scene.Space.MonsterSenseRadius, scene.Space.VisibleRadius);
         long best = radius * radius;

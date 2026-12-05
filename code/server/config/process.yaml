@@ -3,6 +3,7 @@ processes:
   # 0 不阻塞首次启动或健康状态，仍持续发现并连接。
   RouterSvr: 1
   DBMgrSvr: 1
+  # 启用跨宿主 World 时设为 2；两实例分别与 Router 建立已有链路。
   SceneSvr: 1
   LoginSvr: 1
   BaseSvr: 1
