@@ -1,0 +1,42 @@
+using TGame.Business;
+using TGame.Server.Engine;
+using TGame.Server.Logic;
+
+namespace TGame.Server;
+
+internal static class RegistrationServices
+{
+    internal static void Add(IServiceCollection services)
+    {
+        services.AddSingleton<LoginAccounts>();
+        services.AddSingleton<IAccountStore, MongoAccountStore>();
+        services.AddSingleton<AccountDirectory>();
+    }
+
+    internal static void Bind(IServiceProvider services, ServerNode node)
+    {
+        if (node.Type == ProcessType.LoginSvr)
+        {
+            services.GetRequiredService<LoginAccounts>().Bind();
+        }
+
+        if (node.Type == ProcessType.DBMgrSvr)
+        {
+            BindDirectory(node, services.GetRequiredService<AccountDirectory>());
+        }
+    }
+
+    internal static void BindDirectory(ServerNode node, AccountDirectory directory)
+    {
+        node.Methods.Bind<RegisterAccount, AccountSummary>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
+            return directory.RegisterAsync(request, stop);
+        });
+        node.Methods.Bind<AuthenticateAccount, AccountSummary>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
+            return directory.AuthenticateAsync(request, stop);
+        });
+    }
+}

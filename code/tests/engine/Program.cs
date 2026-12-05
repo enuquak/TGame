@@ -43,6 +43,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--account-registration"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await AccountRegistrationChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS account registration, replay and authentication.");
+        return 0;
+    }
+
     if (args is ["--aoi-range" or "--aoi-edges" or "--aoi-transfer" or "--aoi-subscribe" or "--scene-move"])
     {
         await SceneViewChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));

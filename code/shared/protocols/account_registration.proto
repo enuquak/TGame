@@ -1,0 +1,40 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "google/protobuf/empty.proto";
+
+message AccountCredentials {
+  string login_name = 1;
+  string password = 2;
+}
+
+message RegisterAccount {
+  string request_id = 1;
+  AccountCredentials credentials = 2;
+}
+
+message AuthenticateAccount {
+  AccountCredentials credentials = 1;
+}
+
+message AccountSummary {
+  string account_id = 1;
+  repeated string player_ids = 2;
+}
+
+// 仅供原 Gate 实例在同一 Login 上使用；Gate 将其绑定到已认证连接。
+message AccountSession {
+  string token = 1;
+}
+
+message AuthenticatedAccount {
+  AccountSummary account = 1;
+  AccountSession session = 2;
+}
+
+service LoginRegistration {
+  rpc Register(RegisterAccount) returns (AccountSummary);
+  rpc Authenticate(AuthenticateAccount) returns (AuthenticatedAccount);
+  rpc Close(AccountSession) returns (google.protobuf.Empty);
+}

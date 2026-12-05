@@ -69,6 +69,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
 
     var node = app.Services.GetRequiredService<ServerNode>();
+    if (configuration.EntityStorage is not null)
+    {
+        RegistrationServices.Bind(app.Services, node);
+    }
+
     app.Services.GetRequiredService<EntityRouting>().Bind();
     app.Services.GetRequiredService<ProcessBroadcast>().Bind();
     var entityMethods = app.Services.GetRequiredService<EntityMethods>();
@@ -123,6 +128,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
 
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(connections.Token), lifetime));
+        if (process.Type == ProcessType.LoginSvr && configuration.EntityStorage is not null)
+        {
+            workers.Add(SuperviseAsync(app.Services.GetRequiredService<LoginAccounts>().ExpireAsync(stop), lifetime));
+        }
+
         var entities = app.Services.GetRequiredService<EntityManager>();
         workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(connections.Token), lifetime));
         if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is { } archive)

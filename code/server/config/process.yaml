@@ -14,7 +14,7 @@ connections:
   RouterSvr: []
   DBMgrSvr: [RouterSvr]
   SceneSvr: [RouterSvr]
-  LoginSvr: [RouterSvr]
+  LoginSvr: [RouterSvr, DBMgrSvr]
   BaseSvr: [RouterSvr, DBMgrSvr]
   ProfileSvr: [RouterSvr]
   GMSvr: [RouterSvr]

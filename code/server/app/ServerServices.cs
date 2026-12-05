@@ -60,6 +60,7 @@ internal static class ServerServices
         services.AddSingleton<ProcessBroadcast>();
         if (configuration.EntityStorage is { } storage)
         {
+            RegistrationServices.Add(services);
             services.AddSingleton(storage);
             services.AddSingleton<EntityStorageQueue>();
             services.AddSingleton<EntityArchiveClient>();
