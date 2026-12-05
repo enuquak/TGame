@@ -1,0 +1,45 @@
+{
+  "template": {
+    "id": "qamireguard",
+    "name": "验收雾沼卫士",
+    "maxHp": 13
+  },
+  "dungeon": "FirstDungeon",
+  "waves": [
+    {
+      "key": "reeds",
+      "spawn": "east-reed",
+      "x": -1,
+      "y": 0
+    },
+    {
+      "key": "warden",
+      "spawn": "reed-warden",
+      "x": 1,
+      "y": 0
+    }
+  ],
+  "storyId": "reed_warden_falls",
+  "story": {
+    "trigger": "monsterDeath",
+    "target": "reed-warden",
+    "steps": [
+      {
+        "kind": "text",
+        "text": "雾沼守卫倒下，石门前的灯亮了。"
+      },
+      {
+        "kind": "cue",
+        "cue": "spotlight"
+      }
+    ]
+  },
+  "level": 1,
+  "baseAttack": 4,
+  "reopened": [
+    "monsters",
+    "encounters",
+    "stories",
+    "levels"
+  ]
+}

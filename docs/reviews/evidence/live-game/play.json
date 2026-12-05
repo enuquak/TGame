@@ -1,0 +1,94 @@
+{
+  "dungeonId": "122782721696083968",
+  "hero": "122782909655416832",
+  "observer": "122782924993986561",
+  "waves": [
+    {
+      "wave": 1,
+      "target": "122782725433208833",
+      "hp": [
+        13,
+        9,
+        5,
+        1,
+        0
+      ],
+      "replay": {
+        "requestId": "20cd95de55194b41b1f5f409615e68c1",
+        "sequence": 10,
+        "targetId": "122782725433208833",
+        "hp": 0,
+        "dead": true,
+        "reason": "killed"
+      },
+      "sameReceipt": true,
+      "afterReplay": {
+        "wave": 2,
+        "completed": false,
+        "nextTargets": [
+          "122782948888948737"
+        ]
+      },
+      "observed": [
+        {
+          "soulId": "122782909655416832",
+          "deathEvents": 1,
+          "stableFrames": 3
+        },
+        {
+          "soulId": "122782924993986561",
+          "deathEvents": 1,
+          "stableFrames": 3
+        }
+      ]
+    },
+    {
+      "wave": 2,
+      "target": "122782948888948737",
+      "hp": [
+        13,
+        9,
+        5,
+        1,
+        0
+      ],
+      "replay": {
+        "requestId": "fb86297423904ac884d63384377088ac",
+        "sequence": 21,
+        "targetId": "122782948888948737",
+        "hp": 0,
+        "dead": true,
+        "reason": "killed"
+      },
+      "sameReceipt": true,
+      "afterReplay": {
+        "wave": 2,
+        "completed": true,
+        "nextTargets": []
+      },
+      "observed": [
+        {
+          "soulId": "122782909655416832",
+          "deathEvents": 1,
+          "stableFrames": 3
+        },
+        {
+          "soulId": "122782924993986561",
+          "deathEvents": 1,
+          "stableFrames": 3
+        }
+      ]
+    }
+  ],
+  "motion": [
+    "attack",
+    "hit",
+    "death"
+  ],
+  "storyId": "reed_warden_falls",
+  "caption": "雾沼守卫倒下，石门前的灯亮了。",
+  "confirmedCursor": 1,
+  "restoredCue": "spotlight",
+  "skipped": true,
+  "finishedAfterLogin": true
+}
