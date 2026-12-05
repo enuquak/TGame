@@ -52,6 +52,7 @@ public partial class SceneView
         {
             "player" => "traveler.png",
             "npc" => "keeper.png",
+            "monster" => "beast.png",
             "landmark" => "arch.png",
             _ => "relic.png"
         };

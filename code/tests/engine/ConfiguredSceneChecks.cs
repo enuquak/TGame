@@ -99,18 +99,18 @@ internal static class ConfiguredSceneChecks
                     {
                         throw new Exception("重复初始化改变了居民数量。");
                     }
-                    if (residents.OfType<SceneNpc>().FirstOrDefault() is { } npc)
+                    if (residents.Length > 0)
                     {
                         var observer = await entities.CreateAsync(id => new PlayerSoul(id, services.Ids.GenId(), logic, services.Ids));
                         observer.EnterScene(instance);
-                        if (!instance.VisibleTo(observer.Id).Contains(npc))
+                        if (!residents.ToHashSet<SceneMember>().SetEquals(instance.VisibleTo(observer.Id)))
                         {
-                            throw new Exception("出生点没有观察到附近的 NPC。");
+                            throw new Exception("出生点可见的实体与本场景居民不匹配。");
                         }
                         await observer.Visit.ReportPositionAsync(observer.Visit.Version, _ => Task.FromResult((100, 100)));
-                        if (instance.VisibleTo(observer.Id).Contains(npc))
+                        if (instance.VisibleTo(observer.Id).Count != 0)
                         {
-                            throw new Exception("离开视野后仍能观察到 NPC。");
+                            throw new Exception("离开视野后仍能观察到原居民。");
                         }
                         await entities.DestroyAsync(observer.Id);
                     }
