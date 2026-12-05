@@ -1,0 +1,11 @@
+activities:
+  river-harvest:
+    launch:
+      name: 河湾采集榜
+      startUtc: "2026-01-01T00:00:00Z"
+      endUtc: "2036-01-01T00:00:00Z"
+      itemId: fish
+      pointsPerUnit: 10
+      rewards:
+        - { throughRank: 1, itemId: wood, quantity: 5 }
+        - { throughRank: 3, itemId: wood, quantity: 2 }

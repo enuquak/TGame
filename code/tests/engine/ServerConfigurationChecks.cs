@@ -9,6 +9,11 @@ internal static class ServerConfigurationChecks
         var path = Path.GetTempFileName();
         var defaults = Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName);
         var baseline = ServerConfiguration.Load(defaults);
+        var period = baseline.Activities.Single();
+        if (period.Contains(period.Start - 1) || !period.Contains(period.Start) || period.Contains(period.End))
+        {
+            throw new Exception("活动时间必须使用左闭右开的 UTC 区间。");
+        }
         var document = ConfigurationFixture.CreateDocument();
         var baselineTargets = Enum.GetValues<ProcessType>().ToDictionary(type => type.ToString(),
             type => baseline.GetDialTargets(type).Select(target => target.ToString()).ToArray());

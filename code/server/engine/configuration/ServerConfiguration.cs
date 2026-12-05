@@ -104,6 +104,7 @@ public sealed partial class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
+        Activities = ParseActivities(document.Activities, Items);
         MarketRecoverySeconds = document.MarketRecoverySeconds;
         if (MarketRecoverySeconds <= 0)
         {
@@ -569,6 +570,7 @@ public sealed partial class ServerConfiguration
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
+        public Dictionary<string, Dictionary<string, HarvestPeriodOptions>> Activities { get; init; } = new();
         public WelcomeMailOptions? WelcomeMail { get; init; }
         public string? MarketCurrency { get; init; }
         public int MarketRecoverySeconds { get; init; } = 10;
