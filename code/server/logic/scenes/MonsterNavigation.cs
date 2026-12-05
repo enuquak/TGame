@@ -16,7 +16,7 @@ public sealed partial class SceneSinglePoint
         }
         if (!state.HasHp)
         {
-            state.Hp = Scene.Space.MonsterMaxHp;
+            state.Hp = spawn.Monster?.MaxHp ?? Scene.Space.MonsterMaxHp;
         }
         return new SceneMonster(id, spawn, this);
     }

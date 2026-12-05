@@ -1,0 +1,3 @@
+monsterTemplates:
+  reedling: { name: 芦芽怪, maxHp: 8 }
+  reedwarden: { name: 芦泽守卫, maxHp: 16 }

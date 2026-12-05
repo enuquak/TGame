@@ -20,6 +20,7 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
 public sealed partial class SceneMonster(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
     private MonsterStateState State => point.Properties.Monsters[Spawn.Key];
+    internal int MaxHp => Spawn.Monster?.MaxHp ?? point.Scene.Space.MonsterMaxHp;
     internal int Hp => State.Hp;
     protected override bool IsVisibleInScene => Hp > 0;
     public override int X => State.X;

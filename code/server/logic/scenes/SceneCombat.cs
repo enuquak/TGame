@@ -46,7 +46,7 @@ public sealed partial class SceneVisit
         {
             result.Reason = "dead";
             result.Dead = true;
-            result.MaxHp = rules.MonsterMaxHp;
+            result.MaxHp = monster.MaxHp;
         }
         else if (!scene.VisibleTo(player.Id).Contains(monster))
         {
@@ -68,7 +68,7 @@ public sealed partial class SceneVisit
             result.Hit = true;
             monster.TakeHit(rules.AttackDamage);
             result.Hp = monster.Hp;
-            result.MaxHp = rules.MonsterMaxHp;
+            result.MaxHp = monster.MaxHp;
             result.Dead = result.Hp == 0;
             result.Reason = result.Dead ? "killed" : "hit";
         }

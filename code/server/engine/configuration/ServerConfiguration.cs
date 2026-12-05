@@ -103,6 +103,7 @@ public sealed partial class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
+        MonsterTemplates = ParseTemplates(document.MonsterTemplates);
         Scenes = ParseScenes(document.Scenes);
         Quests = ParseQuests(document.Quests, Items, Scenes.Values);
         if (Scenes.Count > 0 || document.MainScene is not null)
@@ -178,11 +179,22 @@ public sealed partial class ServerConfiguration
             }
 
             var keys = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var spawn in spawns)
+            for (int i = 0; i < spawns.Length; i++)
             {
+                var spawn = spawns[i];
                 if (spawn is null)
                 {
                     throw new InvalidDataException($"Empty spawn in scene '{name}'.");
+                }
+                if (spawn.Template is { } template)
+                {
+                    if (spawn.Kind != SpawnKind.Monster || !MonsterTemplates.TryGetValue(template, out var monster))
+                    {
+                        throw new InvalidDataException($"Invalid monster template '{template}' for '{spawn.Key}'.");
+                    }
+
+                    spawn = spawn with { Name = monster.Name, Monster = monster };
+                    spawns[i] = spawn;
                 }
                 spawn.Validate(name, keys);
                 var origin = new GridCell(spawn.X, spawn.Y);
@@ -517,6 +529,7 @@ public sealed partial class ServerConfiguration
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
         public SceneSpaceOptions SceneSpace { get; init; } = new();
+        public Dictionary<string, MonsterTemplate> MonsterTemplates { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }

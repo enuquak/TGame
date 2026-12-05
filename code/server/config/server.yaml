@@ -5,7 +5,7 @@
 # 合并时任意来源的顶层字段重名即加载失败，不按顺序覆盖。
 # YAML 锚点和别名仅在各自文件内生效，不跨文件共享。
 
-include: [ops, process, scene, items, quests]
+include: [ops, process, scene, items, quests, monsters]
 
 environment: test
 

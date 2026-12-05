@@ -15,13 +15,17 @@ public readonly record struct GridCell(int X, int Y);
 
 public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish }
 
-public sealed class SceneSpawn
+public sealed record SceneSpawn
 {
     public string Key { get; init; } = "";
     public string Name { get; init; } = "";
     public SpawnKind Kind { get; init; }
     public int X { get; init; }
     public int Y { get; init; }
+
+    public string? Template { get; init; }
+    [YamlDotNet.Serialization.YamlIgnore]
+    public MonsterTemplate? Monster { get; internal init; }
 
     public string Dialogue { get; init; } = "";
     public string ItemId { get; init; } = "";
