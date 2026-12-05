@@ -1,0 +1,6 @@
+section { padding: 1rem; color: #f2e6c8; background: #263c35; border-radius: .4rem; }
+header, form, article { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap; }
+header { justify-content: space-between; }
+h2 { margin: 0; font-size: 1.1rem; }
+article { margin-top: .6rem; padding-top: .6rem; border-top: 1px solid #6c8174; }
+input { max-width: 100%; }

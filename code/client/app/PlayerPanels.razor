@@ -41,5 +41,6 @@
             <p role="status">正在读取任务…</p>
         }
     </section>
+    <FriendPanel @key="Owner" Main="Main" Owner="@Owner" Stop="Stop" />
 </section>
 <MailPanel Main="Main" Owner="@Owner" Stop="Stop" ItemName="ItemName" OnClaimed="RefreshAsync" />

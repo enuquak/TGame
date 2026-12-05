@@ -1,0 +1,44 @@
+<section aria-label="好友">
+    <header><h2>好友</h2><button disabled="@busy" @onclick="RefreshAsync">刷新</button></header>
+    <p>我的角色 ID <code>@Owner</code></p>
+    <form @onsubmit="ApplyAsync" @onsubmit:preventDefault>
+        <label>对方角色 ID <input @bind="otherId" @bind:event="oninput" inputmode="numeric" maxlength="19" disabled="@busy" /></label>
+        <button disabled="@(busy || string.IsNullOrWhiteSpace(otherId))">申请好友</button>
+    </form>
+    @if (notice != null)
+    {
+        <p role="status">@notice</p>
+    }
+    @if (error != null)
+    {
+        <p role="alert">@error</p>
+    }
+    @if (rows.Count == 0 && loaded)
+    {
+        <p>暂无好友或待处理申请</p>
+    }
+    @foreach (var row in rows)
+    {
+        <article @key="row.ApplicationId" data-friend-id="@row.OtherId">
+            <strong>@row.Name</strong> <small>@row.OtherId</small>
+            @if (row.Status == "Accepted")
+            {
+                <button disabled="@busy" @onclick='() => ChangeAsync("remove", row)'>移除好友</button>
+            }
+            else if (row.Incoming)
+            {
+                <span>申请加你为好友</span>
+                <button disabled="@busy" @onclick='() => ChangeAsync("accept", row)'>同意</button>
+                <button disabled="@busy" @onclick='() => ChangeAsync("reject", row)'>拒绝</button>
+            }
+            else
+            {
+                <span>等待对方确认</span>
+            }
+        </article>
+    }
+    @if (cursor.Length > 0)
+    {
+        <button disabled="@busy" @onclick="MoreAsync">更多好友和申请</button>
+    }
+</section>

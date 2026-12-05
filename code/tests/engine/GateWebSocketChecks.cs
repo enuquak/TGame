@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using TGame;
 using TGame.Server.Engine;
+using TGame.Business;
 using TGame.Server.Gate;
 
 internal static class GateWebSocketChecks
@@ -51,6 +52,7 @@ internal static class GateWebSocketChecks
         using var scene = await Connect("scene");
         await Reject(scene, "snapshot", new { }, StatusCode.FailedPrecondition);
         await Reject(scene, "attach", new { ticket = "invalid" }, StatusCode.Unauthenticated);
+        await Reject(main, "friends", new { action = "list" }, StatusCode.FailedPrecondition);
         var credentials = new { name = "tester", password = Guid.NewGuid().ToString() };
         var registered = await Ok(main, "register", new { credentials.name, credentials.password, requestId = "register-1" });
         Check(registered.GetProperty("accountId").GetString() == "account", "register");
@@ -64,6 +66,15 @@ internal static class GateWebSocketChecks
         await Reject(main, "selectRole", new { id = "other" }, StatusCode.FailedPrecondition);
         await Reject(main, "selectRole", select, StatusCode.Unavailable);
         var world = await Ok(main, "selectRole", select);
+        await Reject(main, "friends", new { action = "list", owner = "other" }, StatusCode.InvalidArgument);
+        await Reject(main, "friends", new { action = "unrecognized" }, StatusCode.InvalidArgument);
+        var friends = await Ok(main, "friends", new { action = "list" });
+        var entry = friends.GetProperty("entries")[0];
+        Check(entry.GetProperty("status").GetString() == "Pending" && entry.GetProperty("incoming").GetBoolean(), "friend row");
+        foreach (var action in new[] { "inspect", "apply", "accept", "reject", "remove" })
+        {
+            await Ok(main, "friends", new { action, otherId = "20", applicationId = "original", applyToken = "closed" });
+        }
         var firstTicket = world.GetProperty("ticket").GetString();
         Check(backend.Handoffs == 2 && backend.Entries == 2, "handoff retry");
         Check(world.GetProperty("version").GetString() == WorldVersion && world.GetProperty("kind").GetString() == "World", "world receipt");
@@ -174,7 +185,7 @@ internal static class GateWebSocketChecks
         internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref ticks, elapsed.Ticks);
     }
 
-    private sealed class ControlledBackend : IGatePlayerBackend
+    private sealed class ControlledBackend : IGatePlayerBackend, IGateFriends
     {
         private static readonly PeerIdentity LoginHost = new(new ServerProcess(ProcessType.LoginSvr, 1).Name, 1);
         private static readonly PeerIdentity BaseHost = new(new ServerProcess(ProcessType.BaseSvr, 1).Name, 1);
@@ -186,6 +197,22 @@ internal static class GateWebSocketChecks
         internal int Entries;
         internal int Changes;
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<FriendResult> FriendsAsync(Guid sessionId, GatePlayer actor, FriendCommand command, CancellationToken stop)
+        {
+            Check(sessionId == session && actor == player, "friend session identity");
+            if (command.Operation != FriendOperation.List)
+            {
+                Check(command.OtherId == "20" && command.ApplicationId == "original" && command.ApplyToken == "closed",
+                    "friend command generation");
+            }
+            var result = new FriendResult();
+            result.Entries.Add(new FriendEntry
+            {
+                OtherId = "20", ApplicationId = "original", OtherName = "松露", Status = FriendStatus.Pending, Incoming = true
+            });
+            return Task.FromResult(result);
+        }
 
         public Task<GateLogin> OpenLoginAsync(Guid sessionId, CancellationToken stop)
         {
