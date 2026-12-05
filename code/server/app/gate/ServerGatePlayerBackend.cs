@@ -8,7 +8,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Gate;
 
-public sealed class ServerGatePlayerBackend(ServerNode node, ServerConfiguration configuration, ISceneDirectory directory,
+public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfiguration configuration, ISceneDirectory directory,
     ZooKeeperProxy registry)
     : IGatePlayerBackend
 {

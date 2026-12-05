@@ -14,6 +14,7 @@ public partial class SceneView
     private readonly CancellationTokenSource lifetime = new();
     private Admission activeEntry = default!;
     private GateChannel? scene;
+    private PlayerPanels? panels;
     private SceneSnapshot? snapshot;
     private IJSInProcessObjectReference? keyboard;
     private long sequence;

@@ -1,0 +1,22 @@
+<section class="player-panels" aria-label="角色资料">
+    <section aria-label="背包">
+        <header><h2>背包</h2><button disabled="@loading" @onclick="RefreshAsync">刷新</button></header>
+        @if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (stock is not null)
+        {
+            <dl class="stock">
+                @foreach (var item in stock)
+                {
+                    <div @key="item.Id" data-item-id="@item.Id"><dt>@item.Name</dt><dd>@item.Quantity</dd></div>
+                }
+            </dl>
+        }
+        else if (loading)
+        {
+            <p role="status">正在读取背包…</p>
+        }
+    </section>
+</section>

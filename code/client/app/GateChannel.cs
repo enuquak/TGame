@@ -9,6 +9,7 @@ public sealed class GateChannel(Uri address) : IDisposable
 {
     private const int MaxMessageBytes = 1024 * 1024;
     private static readonly TimeSpan ReplyTimeout = TimeSpan.FromSeconds(12);
+    private readonly SemaphoreSlim calls = new(1, 1);
     private readonly ClientWebSocket socket = new();
     private readonly byte[] buffer = new byte[8192];
 
@@ -41,8 +42,21 @@ public sealed class GateChannel(Uri address) : IDisposable
         return endpoint.Uri;
     }
 
-    // 调用方按连接串行收发。超时或帧错误后关闭连接，避免下一次调用读到旧回执。
+    // 场景采样和动作、主通道查询和切场都可能交错，每条连接同时只收发一对帧。
     public async Task<JsonObject> CallAsync(string op, JsonObject data, CancellationToken token)
+    {
+        await calls.WaitAsync(token);
+        try
+        {
+            return await ExchangeAsync(op, data, token);
+        }
+        finally
+        {
+            calls.Release();
+        }
+    }
+
+    private async Task<JsonObject> ExchangeAsync(string op, JsonObject data, CancellationToken token)
     {
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token);
         deadline.CancelAfter(ReplyTimeout);

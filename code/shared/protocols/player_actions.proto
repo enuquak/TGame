@@ -1,0 +1,14 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+import "scene.proto";
+import "inventory.proto";
+
+message ReadGateInventory {
+  PlayerControl control = 1;
+}
+message PlayerInventoryView {
+  ItemCatalog catalog = 1;
+  InventorySnapshot inventory = 2;
+}

@@ -248,6 +248,19 @@ internal static class DistributedGateChecks
         await gate.CallMemberAsync<Empty>(gate.ConnectedPeers(ProcessType.SceneSvr).Single(), stale, stop);
         await gate.CallMemberAsync<Empty>(gate.ConnectedPeers(ProcessType.BaseSvr).Single(), stale, stop);
 
+        var inventory = await CallAsync(main, "inventory", new { });
+        if (inventory.GetProperty("inventory").GetProperty("baseId").GetString() != select.id ||
+            inventory.GetProperty("catalog").GetProperty("names").GetProperty("wood").GetString() != "原木")
+        {
+            throw new InvalidOperationException("主通道未返回所属角色和配置目录。");
+        }
+
+        var forged = await GateWebSocketChecks.CallAsync(main, "inventory", new { ownerBaseId = select.id }, stop);
+        if (forged.GetProperty("error").GetString() != nameof(StatusCode.InvalidArgument))
+        {
+            throw new InvalidOperationException("主通道不应接受客户端指定的角色。");
+        }
+
         using var second = await ConnectAsync("/play/main");
         await CallAsync(second, "login", login);
         var conflict = await GateWebSocketChecks.CallAsync(second, "selectRole", select, stop);

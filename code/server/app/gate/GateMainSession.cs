@@ -54,6 +54,9 @@ internal sealed partial class GateMainSession(IGatePlayerBackend backend, GateLo
             case GateOperation.SelectRole when accountId != null:
                 var role = request.Read<SelectRole>();
                 return await SelectAsync(GateWire.Required(role.Id), stop);
+            case GateOperation.Inventory when player != null:
+                request.Read<ReadPanel>();
+                return await Actions.ReadInventoryAsync(login.SessionId, player, stop);
             case GateOperation.EnterDungeon:
                 return await ChangeAsync(request, SceneKind.Dungeon, stop);
             case GateOperation.ExitDungeon:

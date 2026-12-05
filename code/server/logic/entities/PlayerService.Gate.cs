@@ -53,6 +53,7 @@ public sealed partial class PlayerService
             return Task.FromResult(new PlayerPair { BaseId = player.Id, SoulId = player.SoulId });
         });
 
+        BindQueries(node.Methods, local);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
