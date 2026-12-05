@@ -1,0 +1,4 @@
+levels:
+  1: { baseAttack: 4, requiredExperience: 2 }
+  2: { baseAttack: 6, requiredExperience: 3 }
+  3: { baseAttack: 9, requiredExperience: 0 }

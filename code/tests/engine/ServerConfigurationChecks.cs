@@ -24,6 +24,19 @@ internal static class ServerConfigurationChecks
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
             WriteConnections(baselineTargets);
             var configuration = ServerConfiguration.Load(path);
+            Check(configuration.Levels.Count == 1 && configuration.Levels[1].BaseAttack == configuration.SceneSpace.AttackDamage,
+                "Legacy configuration lost its attack damage.");
+            var original = File.ReadAllText(path);
+            foreach (var rows in new[] { "{}", "null", "{2: {baseAttack: 4, requiredExperience: 0}}",
+                "{1: {baseAttack: 0, requiredExperience: 0}}", "{1: {baseAttack: 4}}",
+                "{1: {baseAttack: 4, requiredExperience: 2}}",
+                "{1: {baseAttack: 4, requiredExperience: 0}, 2: {baseAttack: 5, requiredExperience: 0}}" })
+            {
+                File.WriteAllText(path, original + "\nlevels: " + rows);
+                Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
+            }
+            Check(baseline.Levels.Count > 1 && baseline.Levels[baseline.Levels.Count].RequiredExperience == 0,
+                "Expected the shipped level table.");
 
             File.WriteAllText(path, "{}");
             Check(configuration.GetDialTargets(ProcessType.BaseSvr).SequenceEqual(new[] { ProcessType.RouterSvr, ProcessType.DBMgrSvr }),

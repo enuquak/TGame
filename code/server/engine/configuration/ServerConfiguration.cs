@@ -96,6 +96,7 @@ public sealed partial class ServerConfiguration
         targets = ValidateTargets(ParseTargets(document.Connections));
         SceneSpace = document.SceneSpace ?? throw new InvalidDataException("sceneSpace cannot be null.");
         SceneSpace.Validate();
+        Levels = ParseLevels(document.Levels, root.Children.ContainsKey("levels"), SceneSpace.AttackDamage);
         if (document.Items is null || document.Items.Any(item =>
             string.IsNullOrWhiteSpace(item.Key) || item.Key.Trim() != item.Key || string.IsNullOrWhiteSpace(item.Value)))
         {
@@ -269,6 +270,12 @@ public sealed partial class ServerConfiguration
             if (stream.Documents.Count != 1 || stream.Documents[0].RootNode is not YamlMappingNode document)
             {
                 throw new InvalidDataException($"Configuration must contain one YAML mapping document: {path}.");
+            }
+
+            if (string.Equals(Path.GetFileName(path), "levels.yaml", StringComparison.OrdinalIgnoreCase) &&
+                (document.Children.Count != 1 || !document.Children.ContainsKey("levels")))
+            {
+                throw new InvalidDataException($"Expected levels as the only root in {path}.");
             }
 
             // 展开本文件的别名，避免合并后不同文件使用同名锚点时互相影响。
@@ -528,6 +535,7 @@ public sealed partial class ServerConfiguration
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
+        public Dictionary<int, LevelDefinition>? Levels { get; init; }
         public SceneSpaceOptions SceneSpace { get; init; } = new();
         public Dictionary<string, MonsterTemplate> MonsterTemplates { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
