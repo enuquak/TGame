@@ -18,6 +18,7 @@ message PlayerAttributes {
   // 缺席为未触发，非负值为当前步骤，-1 为永久结束。
   map<string, int32> story_cursors = 20 [(persistent) = true];
   map<string, bool> mail_claims = 30 [(persistent) = true];
+  map<string, bytes> market_receipts = 40 [(persistent) = true];
 }
 
 message SavedQuestProgress {

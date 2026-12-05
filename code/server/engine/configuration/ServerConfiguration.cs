@@ -104,6 +104,16 @@ public sealed partial class ServerConfiguration
         }
 
         Items = new ReadOnlyDictionary<string, string>(document.Items);
+        MarketRecoverySeconds = document.MarketRecoverySeconds;
+        if (MarketRecoverySeconds <= 0)
+        {
+            throw new InvalidDataException("marketRecoverySeconds must be positive.");
+        }
+        MarketCurrency = document.MarketCurrency;
+        if (MarketCurrency is not null && !Items.ContainsKey(MarketCurrency))
+        {
+            throw new InvalidDataException("marketCurrency must reference a catalog item.");
+        }
         WelcomeMail = document.WelcomeMail;
         WelcomeMail?.Validate(Items);
         MonsterTemplates = ParseTemplates(document.MonsterTemplates);
@@ -560,6 +570,8 @@ public sealed partial class ServerConfiguration
         public string? MainScene { get; init; }
         public string? DefaultDungeon { get; init; }
         public WelcomeMailOptions? WelcomeMail { get; init; }
+        public string? MarketCurrency { get; init; }
+        public int MarketRecoverySeconds { get; init; } = 10;
         public Dictionary<string, string> Items { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
         public MongoStorageSettings? Mongo { get; init; }

@@ -1,0 +1,49 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum MarketAction {
+  MARKET_ACTION_BROWSE = 0;
+  MARKET_ACTION_MINE = 1;
+  MARKET_ACTION_PENDING = 2;
+  MARKET_ACTION_LIST = 3;
+  MARKET_ACTION_BUY = 4;
+  MARKET_ACTION_CANCEL = 5;
+  MARKET_ACTION_RESUME = 6;
+}
+enum MarketStage {
+  MARKET_STAGE_ESCROW = 0;
+  MARKET_STAGE_OPEN = 1;
+  MARKET_STAGE_CHARGING = 2;
+  MARKET_STAGE_DELIVERING = 3;
+  MARKET_STAGE_PAYING = 4;
+  MARKET_STAGE_SOLD = 5;
+  MARKET_STAGE_RETURNING = 6;
+  MARKET_STAGE_CANCELLED = 7;
+  MARKET_STAGE_REJECTED = 8;
+}
+message MarketCommand {
+  MarketAction action = 1;
+  string order_id = 2;
+  string request_id = 3;
+  string item = 4;
+  int32 quantity = 5;
+  int32 price = 6;
+  string cursor = 7;
+}
+message GateMarket { PlayerControl control = 1; MarketCommand command = 2; }
+message StoredMarket { string owner = 1; MarketCommand command = 2; }
+message MarketOrder {
+  string id = 1;
+  string seller = 2;
+  string buyer = 3;
+  string item = 4;
+  int32 quantity = 5;
+  int32 price = 6;
+  string currency = 7;
+  MarketStage stage = 8;
+}
+message MarketResult { repeated MarketOrder orders = 1; string currency = 2; string cursor = 3; }
+message MarketAsset { string owner = 1; string receipt = 2; string item = 3; sint64 delta = 4; }
+message MarketAck { string item = 1; sint64 delta = 2; bool applied = 3; }
