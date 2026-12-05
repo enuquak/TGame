@@ -291,6 +291,8 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 
 第三阶段区分大世界和副本两种场景类型。首版让玩家从大世界主场景进入副本，再回到原主场景，两者各由一个 `SceneSvr` 实例整场承载。大世界的空间切分安排在后续阶段，副本默认整场承载。玩家 Base 与 Soul 的关系、部署选择和验收标准见[主场景与副本往返提案](docs/superpowers/plans/2026-12-05-scene-soul.md)。
 
+场景阶段及其独立专题完成后，再设计登录流程。登录涉及两类实体，`Account` 表示账号，`Player` 表示角色。届时再确定账号与角色如何关联，以及登录时如何让对应的 `Player` 通过 Base 和 Soul 进入主场景。
+
 | 事项 | 保留的约束 | 后续需要解决 |
 | --- | --- | --- |
 | Base / Scene 双实体 | 需要存盘的 Scene 实体对应可存盘的 Base。两者 ID 不同，存档键、DBMgr hash 和保存队列统一使用 BaseEntityId。普通 Scene 实体新建时分配 ID。玩家 Base 和 Soul 双向关联，主场景与副本往返沿用同一个 SoulId | 玩家 SoulId 的持久化、Base/Scene 属性归属、Scene 快照汇总到 Base、按进场版本校验迟到的回报 |
