@@ -24,6 +24,8 @@ message WorldGather {
   string target = 3;
   sint32 actor_x = 4;
   sint32 actor_y = 5;
+  int64 decision_unix_ms = 6;
+  string settlement = 7;
 }
 
 message WorldGrant {

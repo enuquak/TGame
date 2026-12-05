@@ -45,6 +45,8 @@ public sealed partial class SceneSinglePoint
         return image;
     }
 
+    internal void WakeRefills() => refillChanged.TrySetResult();
+
     internal void ApplyStock(WorldStock value)
     {
         var stock = Properties.ResourceStocks[value.Spawn];
@@ -83,6 +85,8 @@ public sealed partial class WorldBlockHosting
         internal WorldBlockKey Key { get; } = key;
         internal string Host { get; } = host;
         internal WorldBlockImage? Install = install;
+        // 与锚点 SinglePoint 同寿命，派发前写入，收妥扣减回执后清除。
+        internal WorldGather? Pending;
         internal long Generation;
         internal long MirrorRevision;
         internal bool Returning;
@@ -220,8 +224,45 @@ public sealed partial class WorldBlockHosting
             }
             catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
             {
-                // 可能已受理安装，保持源栅栏，后续沿同一世代重投。
+                await RecoverRestartAsync(lease, stop);
             }
+        }
+    }
+
+    // Probe 是唯一允许不指定代次的 RPC。已握手的新占号才能证明原工作宿主失效。
+    private async Task RecoverRestartAsync(Lease lease, CancellationToken stop)
+    {
+        await lease.Serial.WaitAsync(stop);
+        try
+        {
+            if (leases.GetValueOrDefault(lease.Key.Block) != lease)
+            {
+                return;
+            }
+
+            var witness = await transport.SendAsync(lease.Host, 0, new WorldBlockCall { Key = lease.Key, Probe = true }, stop);
+            if (witness.Generation <= lease.Generation)
+            {
+                return;
+            }
+
+            var image = lease.Frozen ?? point.CaptureBlock(lease.Key.Block);
+            if (lease.Pending is { } pending)
+            {
+                WorldBlockWorkers.Gather(image, definition, point.Scene.Space.InteractionRadius, pending);
+                // Gather 已将回执写入 image，统一在 FinishReturn 中发布。
+                lease.Pending = null;
+            }
+            lease.Frozen = image;
+            FinishReturn(lease);
+        }
+        catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            // 未连接或超时都不构成代次证明。
+        }
+        finally
+        {
+            lease.Serial.Release();
         }
     }
 
@@ -257,28 +298,35 @@ public sealed partial class WorldBlockHosting
 
             if (lease.Frozen == null)
             {
+                await FlushGatherAsync(lease, stop);
                 var frozen = await SendAsync(lease, new WorldBlockCall { Freeze = true }, stop);
                 lease.Frozen = frozen.Image;
             }
             await SendAsync(lease, new WorldBlockCall { Drop = true }, stop);
-            foreach (var stock in lease.Frozen.Stocks.Values)
-            {
-                point.ApplyStock(stock);
-            }
-            foreach (var (key, grant) in lease.Frozen.Grants)
-            {
-                var slash = key.IndexOf('/');
-                var gather = new WorldGather { Role = key[..slash], RequestId = key[(slash + 1)..], Target = grant.Target };
-                point.ApplyGrant(gather, new WorldBlockReply { Grant = grant, Image = lease.Frozen });
-            }
-            epochs[lease.Key.Block] = checked(lease.Key.Epoch + 1);
-            leases.Remove(lease.Key.Block);
-            awaitingTopology.Add(lease.Key.Block);
+            FinishReturn(lease);
         }
         finally
         {
             lease.Serial.Release();
         }
+    }
+
+    private void FinishReturn(Lease lease)
+    {
+        foreach (var stock in lease.Frozen!.Stocks.Values)
+        {
+            point.ApplyStock(stock);
+        }
+        foreach (var (key, grant) in lease.Frozen.Grants)
+        {
+            var slash = key.IndexOf('/');
+            var gather = new WorldGather { Role = key[..slash], RequestId = key[(slash + 1)..], Target = grant.Target };
+            point.ApplyGrant(gather, new WorldBlockReply { Grant = grant, Image = lease.Frozen });
+        }
+        epochs[lease.Key.Block] = checked(lease.Key.Epoch + 1);
+        leases.Remove(lease.Key.Block);
+        awaitingTopology.Add(lease.Key.Block);
+        point.WakeRefills();
     }
 
     private Task<WorldBlockReply> SendAsync(Lease lease, WorldBlockCall call, CancellationToken stop)
@@ -314,12 +362,8 @@ public sealed partial class WorldBlockHosting
             {
                 return new WorldBlockReply { Key = lease.Key };
             }
-            var reply = await SendAsync(lease, new WorldBlockCall { Mirror = frame }, stop);
-            foreach (var stock in reply.Image.Stocks.Values)
-            {
-                point.ApplyStock(stock);
-            }
-            return reply;
+            await FlushGatherAsync(lease, stop);
+            return await SendAsync(lease, new WorldBlockCall { Mirror = frame }, stop);
         }
         finally
         {
@@ -327,24 +371,61 @@ public sealed partial class WorldBlockHosting
         }
     }
 
+    internal void CheckRequest(string role, string requestId, string target)
+    {
+        if (leases.Values.Any(lease => lease.Pending is { } p && p.Role == role && p.RequestId == requestId && p.Target != target))
+        {
+            throw WorldBlockWorkers.Error(StatusCode.AlreadyExists, "Unconfirmed request belongs to another target.");
+        }
+    }
+
+    private async Task<ResourceHarvest?> FlushGatherAsync(Lease lease, CancellationToken stop)
+    {
+        if (lease.Pending is not { } request)
+        {
+            return null;
+        }
+        var result = await SendAsync(lease, new WorldBlockCall { Gather = request }, stop);
+        var receipt = point.ApplyGrant(request, result);
+        lease.Pending = null;
+        return receipt;
+    }
+
     internal async Task<ResourceHarvest> GatherAsync(PlayerSoul actor, SceneResource resource, string requestId, CancellationToken stop)
     {
+        var visit = actor.Visit.Version;
         var lease = leases[partitions.Locate(resource.X, resource.Y)];
         await lease.Serial.WaitAsync(stop);
         try
         {
             RequireActive(lease);
-            if (actor.Scene != point.Scene)
+            await FlushGatherAsync(lease, stop);
+            if (actor.Scene != point.Scene || actor.Visit.Version != visit)
             {
                 throw WorldBlockWorkers.Error(StatusCode.FailedPrecondition, "Actor left the world.");
             }
 
+            CheckRequest(actor.BaseId, requestId, resource.Id);
+            if (point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, requestId)))
+            {
+                throw WorldBlockWorkers.Error(StatusCode.AlreadyExists, "Request belongs to dialogue.");
+            }
+            if (point.FindHarvest(actor.BaseId, requestId) is { } saved)
+            {
+                if (saved.ResourceId != resource.Id)
+                {
+                    throw WorldBlockWorkers.Error(StatusCode.AlreadyExists, "Request belongs to another resource.");
+                }
+                return saved;
+            }
             var request = new WorldGather
             {
-                Role = actor.BaseId, RequestId = requestId, Target = resource.Id, ActorX = actor.X, ActorY = actor.Y
+                Role = actor.BaseId, RequestId = requestId, Target = resource.Id, ActorX = actor.X, ActorY = actor.Y,
+                DecisionUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Settlement = Guid.NewGuid().ToString("N")
             };
-            var result = await SendAsync(lease, new WorldBlockCall { Gather = request }, stop);
-            return point.ApplyGrant(request, result);
+            WorldBlockWorkers.ValidateGather(request, resource.Spawn, point.Scene.Space.InteractionRadius);
+            lease.Pending = request;
+            return (await FlushGatherAsync(lease, stop))!;
         }
         finally
         {

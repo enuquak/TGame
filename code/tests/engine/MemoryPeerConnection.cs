@@ -7,9 +7,9 @@ internal sealed class MemoryPeerConnection : IAsyncDisposable
     private readonly Task links;
 
     internal MemoryPeerConnection(ServerNode caller, long callerGeneration, ServerNode receiver,
-        long receiverGeneration, string linkId, CancellationToken stop)
+        long receiverGeneration, string linkId, CancellationToken stop, Func<TGame.Transport.Frame, TGame.Transport.Frame>? replyFilter = null)
     {
-        var incoming = new FrameStream { Input = outgoing.Output, Output = outgoing.Input };
+        var incoming = new FrameStream { Input = outgoing.Output, Output = outgoing.Input, Transform = replyFilter };
         outgoing.Output.Writer.TryWrite(TestNodes.Hello(caller.Name));
         var accepted = receiver.RunLinkAsync(caller.Name, linkId, incoming, incoming, stop,
             replyToHello: true, generation: callerGeneration);
@@ -17,6 +17,8 @@ internal sealed class MemoryPeerConnection : IAsyncDisposable
             generation: receiverGeneration);
         links = Task.WhenAll(accepted, connected);
     }
+
+    internal bool DeliverLate(TGame.Transport.Frame frame) => outgoing.Input.Writer.TryWrite(frame);
 
     public async ValueTask DisposeAsync()
     {

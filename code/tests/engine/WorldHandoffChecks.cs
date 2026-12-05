@@ -3,13 +3,14 @@ using Grpc.Core;
 using Microsoft.Extensions.DependencyInjection;
 using TGame;
 using TGame.Business;
+using TGame.Transport;
 using TGame.Server;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 
 internal static class WorldHandoffChecks
 {
-    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator = false)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart)
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         var config = Configuration();
@@ -19,8 +20,10 @@ internal static class WorldHandoffChecks
         var gate = new ServerProcess(ProcessType.GateSvr, 1);
         var gm = new ServerProcess(ProcessType.GMSvr, 1);
         var coordinatorDirectory = new WorldCoordinatorChecks.DelayedDirectory(directory);
+        var baseHost = new ServerProcess(ProcessType.BaseSvr, 1);
         var roots = new Dictionary<ServerProcess, ServiceProvider>();
-        var links = new Stack<MemoryPeerConnection>();
+        var links = new List<MemoryPeerConnection>();
+        ServiceProvider? retired = null;
         var generations = new Dictionary<string, long>();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         Task running = Task.CompletedTask;
@@ -29,16 +32,15 @@ internal static class WorldHandoffChecks
         try
         {
             await test.Ids.InitializeAsync(stop);
-            var processes = new List<ServerProcess> { router, anchor, worker, gate };
-            if (coordinator)
+            void Start(ServerProcess process)
             {
-                processes.Add(gm);
-            }
-            foreach (var process in processes)
-            {
-                generations.Add(process.Name, generations.Count + 1);
                 var services = new ServiceCollection();
                 ServerServices.AddProcessServices(services, config, test.Log);
+                if (process == baseHost)
+                {
+                    services.AddSingleton<IEntityArchiveStore>(_ => new MongoEntityArchiveStore(
+                        new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync));
+                }
                 services.AddSingleton(process);
                 services.AddSingleton(test.Ids);
                 services.AddSingleton(test.ZooKeeper);
@@ -54,14 +56,45 @@ internal static class WorldHandoffChecks
                 ServerServices.BindProcess(root, Node(process), config);
                 Node(process).UpdateRouterMembership([new DiscoveredProcess(router, "", generations[router.Name])]);
             }
-            void Connect(ServerProcess source, ServerProcess target) => links.Push(new MemoryPeerConnection(Node(source),
-                generations[source.Name], Node(target), generations[target.Name], test.Ids.GenId(), CancellationToken.None));
-            Connect(anchor, router);
-            Connect(worker, router);
+            foreach (var process in new[] { router, anchor, worker, gate })
+            {
+                generations.Add(process.Name, generations.Count + 1);
+                Start(process);
+            }
+            MemoryPeerConnection Connect(ServerProcess source, ServerProcess target, Func<Frame, Frame>? filter = null)
+            {
+                var link = new MemoryPeerConnection(Node(source), generations[source.Name], Node(target),
+                    generations[target.Name], test.Ids.GenId(), CancellationToken.None, filter);
+                links.Add(link);
+                return link;
+            }
+
+            Frame? delayed = null;
+            Frame LoseGrant(Frame frame)
+            {
+                var payload = frame.Reply?.Payload;
+                if (payload == null || !payload.Is(WorldBlockReply.Descriptor) || payload.Unpack<WorldBlockReply>().Grant == null)
+                {
+                    return frame;
+                }
+                Interlocked.CompareExchange(ref delayed, frame.Clone(), null);
+                return new Frame { Reply = new RpcReply { RequestId = frame.Reply!.RequestId,
+                    Error = new RpcError { StatusCode = (int)StatusCode.DeadlineExceeded, Detail = "Lost grant acknowledgement" } } };
+            }
+            var anchorLink = Connect(anchor, router, restart ? LoseGrant : null);
+            var workerLink = Connect(worker, router);
             Connect(gate, anchor);
             if (coordinator)
             {
+                generations.Add(gm.Name, generations.Count + 1);
+                Start(gm);
                 Connect(gm, router);
+            }
+            if (restart)
+            {
+                generations.Add(baseHost.Name, generations.Count + 1);
+                Start(baseHost);
+                Connect(baseHost, router);
             }
 
             running = roots[anchor].GetRequiredService<ConfiguredScenes>().RunAsync(lifetime.Token);
@@ -74,7 +107,8 @@ internal static class WorldHandoffChecks
 
             Task<(PlayerControl Control, string Version)> Player(int x) => logic.InvokeAsync(async () =>
             {
-                var soul = await entities.CreateAsync(id => new PlayerSoul(id, test.Ids.GenId(), logic, test.Ids), stop);
+                var baseId = restart ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
+                var soul = await entities.CreateAsync(id => new PlayerSoul(id, baseId, logic, test.Ids), stop);
                 var control = new PlayerControl { PlayerId = soul.BaseId, SoulId = soul.Id, SessionId = Guid.NewGuid().ToString("N") };
                 soul.EnterScene(scene, PlayerControlIdentity.ControllerId(gatePeer, control), soul.Id);
                 await soul.Visit.ReportPositionAsync(soul.Visit.Version, _ => Task.FromResult((x, 0)), stop);
@@ -143,6 +177,83 @@ internal static class WorldHandoffChecks
                     return null;
                 }
             }
+            if (restart)
+            {
+                var worldTransport = Transport(anchor);
+                long oldGeneration = generations[worker.Name];
+                await Reject(StatusCode.DeadlineExceeded, () => Gather(left, "last-unit"));
+                var old = await worldTransport.SendAsync(worker.Name, oldGeneration, new WorldBlockCall { Key = key, Read = true }, stop);
+                var issued = old.Image.Grants.Values.Single();
+                if (issued.Quantity != 1 || old.Image.Stocks[fish.Id].Remaining != 0)
+                {
+                    throw new Exception("Old worker did not consume the last unit.");
+                }
+                await logic.InvokeAsync(async () =>
+                {
+                    await point.Hosting!.ReconcileAsync(stop);
+                    if (!point.Hosting.Routed(fish.X, fish.Y) || point.FindHarvest(left.Control.PlayerId, "last-unit") != null)
+                    {
+                        throw new Exception("Timeout on the same generation published a result.");
+                    }
+                }, stop);
+                Task<InventorySnapshot> ReadBag() => rootScene.GetRequiredService<IEntityCalls>().CallAsync<InventorySnapshot>(
+                    left.Control.PlayerId, new GetInventory { OwnerBaseId = left.Control.PlayerId }, stop);
+                if ((await ReadBag()).Items.Count != 0)
+                {
+                    throw new Exception("Worker attempt settled inventory before anchor confirmation.");
+                }
+                await workerLink.DisposeAsync();
+                links.Remove(workerLink);
+                await logic.InvokeAsync(async () =>
+                {
+                    await point.Hosting!.ReconcileAsync(stop);
+                    if (!point.Hosting.Routed(fish.X, fish.Y))
+                    {
+                        throw new Exception("Disconnect released the write fence.");
+                    }
+                }, stop);
+                retired = roots[worker];
+                roots.Remove(worker);
+                generations[worker.Name] = oldGeneration + 10;
+                Start(worker);
+                Connect(worker, router);
+                SceneView recovered;
+                while (true)
+                {
+                    await Task.Delay(20, stop);
+                    try
+                    {
+                        recovered = await View(left);
+                        if (recovered.BlockHost == anchor.Name && recovered.BlockEpoch > key.Epoch)
+                        {
+                            break;
+                        }
+                    }
+                    catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable) { }
+                }
+                if (!anchorLink.DeliverLate(Volatile.Read(ref delayed)!) || recovered.BlockId != key.Block ||
+                    recovered.SceneId != scene.Id || recovered.LastSequence != movement.Sequence ||
+                    recovered.Version != left.Version || recovered.Entities.Single(x => x.Id == left.Control.SoulId).X != 0)
+                {
+                    throw new Exception("Recovery lost the visit, block or confirmed movement.");
+                }
+                await Reject(StatusCode.Unavailable, () => worldTransport.SendAsync(worker.Name, oldGeneration,
+                    new WorldBlockCall { Key = key, Gather = new WorldGather() }, stop));
+                var replayed = await Gather(left, "last-unit");
+                var duplicate = await Gather(left, "last-unit");
+                if (await Gather(right, "competing") != null || replayed?.Harvest.SettlementId != issued.Settlement ||
+                    duplicate?.Harvest.SettlementId != issued.Settlement || replayed.Harvest.Quantity != 1)
+                {
+                    throw new Exception("Recovered grant conflicts with original deduction.");
+                }
+                var bag = await ReadBag();
+                if (replayed.Pending || duplicate!.Pending || bag.Items.Single().Quantity != 1 || bag.Items.Single().ItemId != issued.Item)
+                {
+                    throw new Exception("Base inventory did not conserve the last unit.");
+                }
+                Console.WriteLine($"PASS worker restart {oldGeneration}->{generations[worker.Name]}, block epoch {key.Epoch}->{recovered.BlockEpoch}; delayed grant fenced, one settlement.");
+                return;
+            }
             var both = await Task.WhenAll(Gather(left, "left"), Gather(right, "right"));
             var winner = both.Single(result => result != null)!;
             var replay = both[0] == null ? await Gather(right, "right") : await Gather(left, "left");
@@ -199,7 +310,8 @@ internal static class WorldHandoffChecks
             catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
             {
             }
-            while (links.TryPop(out var link)) { await link.DisposeAsync(); }
+            foreach (var link in links.AsEnumerable().Reverse()) { await link.DisposeAsync(); }
+            if (retired != null) { await retired.DisposeAsync(); }
             foreach (var root in roots.Values) { await root.DisposeAsync(); }
         }
     }

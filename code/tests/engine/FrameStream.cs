@@ -6,6 +6,7 @@ internal sealed class FrameStream : IAsyncStreamReader<Frame>, IAsyncStreamWrite
 {
     public Channel<Frame> Input { get; init; } = Channel.CreateUnbounded<Frame>();
     public Channel<Frame> Output { get; init; } = Channel.CreateUnbounded<Frame>();
+    public Func<Frame, Frame>? Transform { get; init; }
     public Frame Current { get; private set; } = null!;
     public WriteOptions? WriteOptions { get; set; }
     public Task BeforeWrite { get; init; } = Task.CompletedTask;
@@ -15,7 +16,7 @@ internal sealed class FrameStream : IAsyncStreamReader<Frame>, IAsyncStreamWrite
     public async Task WriteAsync(Frame frame, CancellationToken stop)
     {
         await BeforeWrite.WaitAsync(stop);
-        await Output.Writer.WriteAsync(frame, stop);
+        await Output.Writer.WriteAsync(Transform?.Invoke(frame) ?? frame, stop);
     }
 
     public async Task<bool> MoveNext(CancellationToken stop)

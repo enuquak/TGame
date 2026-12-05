@@ -135,7 +135,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
                     reply.Moved = Move(slot, definition, call.Move);
                     break;
                 case WorldBlockCall.OperationOneofCase.Gather when !slot.Frozen:
-                    reply.Grant = Gather(slot, definition, call.Gather);
+                    reply.Grant = Gather(slot.Image, definition, config.SceneSpace.InteractionRadius, call.Gather);
                     reply.Image = new WorldBlockImage();
                     reply.Image.Stocks.Add(call.Gather.Target, slot.Image.Stocks[call.Gather.Target].Clone());
                     break;
@@ -150,11 +150,13 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
                         slot.Revision = call.Mirror.Revision;
                     }
                     reply.Image = new WorldBlockImage();
-                    foreach (var (target, stock) in slot.Image.Stocks)
+                    foreach (var (target, confirmed) in slot.Image.Stocks)
                     {
+                        // 观察只投影补货，采集按锚点保存的判定时间实际提交轮次。
+                        var stock = confirmed.Clone();
                         var spawn = definition.Spawns.Single(value => value.Key == stock.Spawn);
                         Refill(stock, spawn, clock.GetUtcNow().ToUnixTimeMilliseconds());
-                        reply.Image.Stocks.Add(target, stock.Clone());
+                        reply.Image.Stocks.Add(target, stock);
                         var visible = slot.Image.Actors.FirstOrDefault(actor => actor.Id == target);
                         if (visible != null)
                         {
@@ -248,14 +250,28 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         }
     }
 
-    private WorldGrant Gather(Slot slot, SceneDefinition definition, WorldGather request)
+    internal static void ValidateGather(WorldGather request, SceneSpawn spawn, long radius)
+    {
+        if (request.Settlement.Length == 0 || request.DecisionUnixMs <= 0)
+        {
+            throw Error(StatusCode.InvalidArgument, "Missing World gather intent.");
+        }
+        long dx = (long)request.ActorX - spawn.X;
+        long dy = (long)request.ActorY - spawn.Y;
+        if (Math.Abs(dx) > radius || Math.Abs(dy) > radius || dx * dx + dy * dy > radius * radius)
+        {
+            throw Error(StatusCode.OutOfRange, "Resource outside interaction radius.");
+        }
+    }
+
+    internal static WorldGrant Gather(WorldBlockImage image, SceneDefinition definition, long radius, WorldGather request)
     {
         var receipt = SceneSinglePoint.HarvestKey(request.Role, request.RequestId);
-        if (!slot.Image.Stocks.TryGetValue(request.Target, out var stock))
+        if (!image.Stocks.TryGetValue(request.Target, out var stock))
         {
             throw Error(StatusCode.NotFound, "Resource is not in this block.");
         }
-        if (slot.Image.Grants.TryGetValue(receipt, out var prior))
+        if (image.Grants.TryGetValue(receipt, out var prior))
         {
             if (prior.Target != request.Target)
             {
@@ -265,15 +281,9 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         }
 
         var spawn = definition.Spawns.Single(value => value.Key == stock.Spawn && value.IsResource);
-        long dx = (long)request.ActorX - spawn.X;
-        long dy = (long)request.ActorY - spawn.Y;
-        long radius = config.SceneSpace.InteractionRadius;
-        if (Math.Abs(dx) > radius || Math.Abs(dy) > radius || dx * dx + dy * dy > radius * radius)
-        {
-            throw Error(StatusCode.OutOfRange, "Resource outside interaction radius.");
-        }
+        ValidateGather(request, spawn, radius);
 
-        var now = clock.GetUtcNow();
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(request.DecisionUnixMs);
         Refill(stock, spawn, now.ToUnixTimeMilliseconds());
 
         var grant = new WorldGrant { Target = request.Target, Round = stock.Round };
@@ -284,11 +294,11 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
             {
                 stock.RefillAt = now.AddSeconds(spawn.RefillSeconds).ToUnixTimeMilliseconds();
             }
-            grant.Settlement = Guid.NewGuid().ToString("N");
+            grant.Settlement = request.Settlement;
             grant.Quantity = spawn.YieldQuantity;
             grant.Item = spawn.ItemId;
         }
-        slot.Image.Grants.Add(receipt, grant);
+        image.Grants.Add(receipt, grant);
         return grant.Clone();
     }
 }

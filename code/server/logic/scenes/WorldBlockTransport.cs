@@ -17,7 +17,9 @@ public sealed class WorldBlockTransport(ServerNode node, WorldBlockWorkers worke
                 var definition = workers.Definition(request.Call?.Key);
                 RequireSource(source.Name, definition, request.Call!);
                 var next = node.ConnectedPeers(ProcessType.SceneSvr).SingleOrDefault(peer => peer.Name == request.Destination);
-                if (next == null || (request.Generation != 0 && next.Generation != request.Generation))
+                if (next == null ||
+                    (request.Generation == 0 && !request.Call!.HasProbe) ||
+                    (request.Generation != 0 && next.Generation != request.Generation))
                 {
                     throw WorldBlockWorkers.Error(StatusCode.Unavailable, "World host generation unavailable.");
                 }
@@ -54,14 +56,19 @@ public sealed class WorldBlockTransport(ServerNode node, WorldBlockWorkers worke
         }
     }
 
-    internal Task<WorldBlockReply> SendAsync(string host, long generation, WorldBlockCall call, CancellationToken stop)
+    internal async Task<WorldBlockReply> SendAsync(string host, long generation, WorldBlockCall call, CancellationToken stop)
     {
         var router = node.ConnectedPeers(ProcessType.RouterSvr).OrderBy(peer => peer.Name).FirstOrDefault()
             ?? throw WorldBlockWorkers.Error(StatusCode.Unavailable, "No Router for World block.");
-        return node.CallMemberAsync<WorldBlockReply>(router, new RouteWorldBlock
+        var reply = await node.CallMemberAsync<WorldBlockReply>(router, new RouteWorldBlock
         {
             Destination = host, Generation = generation, Call = call
         }, stop);
+        if (!call.Key.Equals(reply.Key) || reply.Generation <= 0 || (generation != 0 && reply.Generation != generation))
+        {
+            throw WorldBlockWorkers.Error(StatusCode.Unavailable, "Unexpected World authority receipt.");
+        }
+        return reply;
     }
 
     private static void RequireScene(string host)

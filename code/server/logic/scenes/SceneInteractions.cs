@@ -53,6 +53,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
             throw new RpcException(new Status(StatusCode.OutOfRange, "Target is too far away."));
         }
 
+        point.Hosting?.CheckRequest(actor.BaseId, request.RequestId, target.Id);
         var result = new InteractionResult { RequestId = request.RequestId, TargetId = target.Id, Version = request.Version };
         if (target is SceneNpc npc)
         {

@@ -93,10 +93,11 @@ try
         Console.WriteLine("PASS isolated Mongo harvest ledger, stable rank pages and frozen period.");
         return 0;
     }
-    if (args is ["--world-handoff" or "--world-coordinator"])
+    if (args is ["--world-handoff" or "--world-coordinator" or "--world-worker-restart"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        await WorldHandoffChecks.RunAsync(services, timeout.Token, args[0] == "--world-coordinator");
+        await WorldHandoffChecks.RunAsync(services, timeout.Token,
+            coordinator: args[0] == "--world-coordinator", restart: args[0] == "--world-worker-restart");
         return 0;
     }
     if (args is ["--world-partitions"])
