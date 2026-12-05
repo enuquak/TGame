@@ -129,6 +129,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
 
                 current = result;
                 position = default;
+                Changed?.Invoke();
                 request.Completion.SetResult(result);
             }
             catch (OperationCanceledException error)
@@ -171,6 +172,20 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
         return true;
     }
 
+    internal bool End(string sceneId, string version)
+    {
+        logic.VerifyAccess();
+        if (SceneId != sceneId || !IsCurrent(version))
+        {
+            return false;
+        }
+
+        current = null;
+        position = default;
+        Changed?.Invoke();
+        return true;
+    }
+
     public void Close()
     {
         logic.VerifyAccess();
@@ -178,6 +193,7 @@ public sealed class SceneVisit(LogicThread logic, IdGenerator ids)
         current = null;
         position = default;
         requests.Clear();
+        Changed?.Invoke();
     }
 
     private bool IsCurrent(string version) => !closed && current is not null && current.Version == version;

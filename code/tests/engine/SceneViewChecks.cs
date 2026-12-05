@@ -66,6 +66,36 @@ internal static class SceneViewChecks
                 }
             }
 
+            if (mode == "--aoi-transfer")
+            {
+                await Position(third, 0, 0);
+                var oldVersion = third.Visit.Version;
+                var pending = new TaskCompletionSource<(int, int)>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var late = third.Visit.ReportPositionAsync(oldVersion, _ => pending.Task);
+                Task<SceneVisitResult> Transfer(SceneInstance target) =>
+                    third.Visit.TransitionAsync(third.Visit.Version, ids.GenId(), target.Id,
+                        _ => Task.FromResult((target.Id, target.Entry!.Id)), () => third.MoveTo(target));
+
+                var inDungeon = await Transfer(dungeon);
+                if (dungeon.VisibleTo(second.Id).Single() != third || world.VisibleTo(first.Id).Count != 0)
+                {
+                    throw new Exception("Transfer must replace old edges when the new version commits.");
+                }
+
+                var back = await Transfer(world);
+                pending.SetResult((radius + 1, 0));
+                if (await late ||
+                    third.TryLeaveScene(world.Id, oldVersion) ||
+                    third.TryLeaveScene(dungeon.Id, inDungeon.Version) ||
+                    world.VisibleTo(first.Id).Single() != third ||
+                    dungeon.VisibleTo(second.Id).Count != 0 ||
+                    !third.TryLeaveScene(world.Id, back.Version) ||
+                    world.VisibleTo(first.Id).Count != 0)
+                {
+                    throw new Exception("Only the current visit may change or release the rebuilt view.");
+                }
+            }
+
             await points.CloseAsync(world);
             await points.CloseAsync(dungeon);
         });

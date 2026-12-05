@@ -85,6 +85,17 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         }, stop);
     }
 
+    public bool TryLeaveScene(string sceneId, string version)
+    {
+        if (Scene?.Id != sceneId || !Visit.End(sceneId, version))
+        {
+            return false;
+        }
+
+        MoveTo(null);
+        return true;
+    }
+
     protected override Task OnDestroyAsync(CancellationToken stop)
     {
         Visit.Close();
