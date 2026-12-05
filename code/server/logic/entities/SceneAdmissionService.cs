@@ -6,10 +6,11 @@ namespace TGame.Server.Logic;
 
 public sealed class SceneAdmissionService(LogicThread logic, EntityManager entities, PlayerSouls souls)
 {
-    private sealed class Admission(SceneSinglePoint point, string baseId)
+    private sealed class Admission(SceneSinglePoint point, AdmitPlayer request)
     {
         internal SceneSinglePoint Point { get; } = point;
-        internal string BaseId { get; } = baseId;
+        internal AdmitPlayer Request { get; } = request;
+        internal string BaseId => Request.BaseId;
         internal bool Closing { get; set; }
         internal readonly List<CancellationToken> Callers = [];
         internal readonly CancellationTokenSource Stop = new();
@@ -22,6 +23,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
     {
         methods.BindRequest<SceneSinglePoint, AdmitPlayer, SceneAdmission>(AdmitAsync);
         methods.BindRequest<SceneSinglePoint, TransferPlayer, SceneAdmission>(TransferAsync);
+        methods.BindRequest<SceneSinglePoint, ReleaseScenePlayer, SceneAdmission>(ReleaseAsync);
         methods.BindRequest<PlayerSoul, GetSoulLocation, SoulLocation>((soul, _, stop) =>
         {
             stop.ThrowIfCancellationRequested();
@@ -84,7 +86,8 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         RequireWorldEntry(point, request.SceneId);
         if (point.Scene.FindMember(request.SoulId) is PlayerSoul member)
         {
-            if (member.BaseId != request.BaseId ||
+            if (member.Controller != request.Controller ||
+                member.BaseId != request.BaseId ||
                 member.Scene != point.Scene ||
                 entities.Find(member.Id) != member)
             {
@@ -96,7 +99,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
 
         if (!pending.TryGetValue(request.SoulId, out var admission))
         {
-            admission = new Admission(point, request.BaseId);
+            admission = new Admission(point, request);
             admission.Callers.Add(stop);
             pending.Add(request.SoulId, admission);
             admission.Work = BindAndEnterAsync(admission, request.SoulId);
@@ -108,7 +111,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
                 throw new RpcException(new Status(StatusCode.Unavailable, "Previous admission is rolling back."));
             }
 
-            if (admission.Point != point || admission.BaseId != request.BaseId)
+            if (admission.Point != point || !admission.Request.Equals(request))
             {
                 throw Conflict("The soul has another admission in progress.");
             }
@@ -179,7 +182,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
                 throw Conflict("The soul already belongs to another scene.");
             }
 
-            soul.EnterScene(point.Scene);
+            soul.EnterScene(point.Scene, admission.Request.Controller, admission.Request.DisplayName);
             return soul;
         }
         catch
@@ -191,6 +194,40 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
 
             throw;
         }
+    }
+
+    private async Task<SceneAdmission> ReleaseAsync(SceneSinglePoint point, ReleaseScenePlayer request, CancellationToken stop)
+    {
+        if (request.Controller.Length == 0 || !IdText.IsValid(request.BaseId) || !IdText.IsValid(request.SoulId))
+        {
+            throw Conflict("A scoped Player identity is required.");
+        }
+
+        if (pending.TryGetValue(request.SoulId, out var admission) && admission.Request.Controller == request.Controller)
+        {
+            // 等本次准入落定，防止已受理的异步绑定在关闭回执之后发布 Soul。
+            await admission.Work.WaitAsync(stop);
+        }
+
+        if (entities.Find(request.SoulId) is not PlayerSoul soul ||
+            soul.Controller != request.Controller ||
+            soul.BaseId != request.BaseId)
+        {
+            return new SceneAdmission();
+        }
+
+        if (soul.Scene?.Entry is not SceneSinglePoint entry)
+        {
+            throw Conflict("The controlled Soul has no active entry.");
+        }
+
+        if (request.Version != soul.Visit.Version)
+        {
+            return Result(entry, soul);
+        }
+
+        await entities.DestroyAsync(soul.Id, stop);
+        return new SceneAdmission();
     }
 
     private void RequireWorldEntry(SceneSinglePoint point, string sceneId)

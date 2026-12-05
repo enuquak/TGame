@@ -80,7 +80,12 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     if (process.Type == ProcessType.BaseSvr)
     {
         app.Services.GetRequiredService<PlayerSceneEntry>().Bind(entityMethods);
-        PlayerSceneEntry.BindGate(node, app.Services.GetRequiredService<EntityDispatcher>());
+        if (configuration.EntityStorage != null)
+        {
+            app.Services.GetRequiredService<PlayerService>().BindGate(node,
+                app.Services.GetRequiredService<EntityDispatcher>(), app.Services.GetRequiredService<IEntityCalls>(),
+                configuration, app.Services.GetRequiredService<ISceneDirectory>());
+        }
     }
     if (process.Type == ProcessType.SceneSvr)
     {
@@ -137,6 +142,8 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(connections.Token), lifetime));
         if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is { } archive)
         {
+            workers.Add(SuperviseAsync(app.Services.GetRequiredService<PlayerService>().ReapDisconnectedAsync(node,
+                app.Services.GetRequiredService<IEntityCalls>(), configuration, app.Services.GetRequiredService<ISceneDirectory>(), stop), lifetime));
             finalSaves = entities.DrainPersistentOnStopAsync(archive, process, log, stop);
         }
 

@@ -58,11 +58,18 @@ public sealed partial class PlayerService
         node.Methods.Bind<OpenAssignedPlayer, CharacterLocation>(async (peer, request, stop) =>
         {
             LoginAccounts.RequirePeer(peer, ProcessType.LoginSvr);
-            var player = await OpenAssignedAsync(request.PlayerId, request.CreateIfMissing, stop);
-            return await logic.InvokeAsync(() => Task.FromResult(new CharacterLocation
+            return await WithPlayerAsync(request.PlayerId, async () =>
             {
-                PlayerId = player.Id, SoulId = player.SoulId, BaseName = node.Name
-            }), stop);
+                var player = await OpenAssignedAsync(request.PlayerId, request.CreateIfMissing, stop);
+                var location = new CharacterLocation { PlayerId = player.Id, SoulId = player.SoulId, BaseName = node.Name };
+                // Login 仅探测/建立持久身份；尚未被 Gate 认领的 Player 不驻留。
+                if (!owners.ContainsKey(player.Id))
+                {
+                    await entities.DestroyAsync(player.Id);
+                }
+
+                return location;
+            }, stop);
         });
     }
 }

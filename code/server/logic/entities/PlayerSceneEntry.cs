@@ -9,36 +9,17 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
 {
     public void Bind(EntityMethods methods)
     {
-        methods.BindRequest<Player, EnterMainWorld, SceneAdmission>((player, _, stop) => EnterMainAsync(player, stop));
+        methods.BindRequest<Player, EnterMainWorld, SceneAdmission>((player, request, stop) => EnterMainAsync(player, stop, request));
         methods.BindRequest<Player, EnterDungeon, SceneAdmission>(EnterDungeonAsync);
         methods.BindRequest<Player, ExitDungeon, SceneAdmission>(ExitDungeonAsync);
     }
 
-    // Gate 已连接玩家所在 BaseSvr。通过本地实体分派保留 Player 生命周期和逻辑线程约束。
-    public static void BindGate(ServerNode node, EntityDispatcher local)
-    {
-        node.Methods.Bind<PlayerSceneRequest, SceneAdmission>((peer, request, stop) =>
-        {
-            if (ServerProcess.Parse(peer.Name).Type != ProcessType.GateSvr)
-            {
-                throw new RpcException(new Status(StatusCode.PermissionDenied, "Only GateSvr can call this player entry."));
-            }
-
-            IMessage operation = request.OperationCase switch
-            {
-                PlayerSceneRequest.OperationOneofCase.EnterMainWorld => request.EnterMainWorld,
-                PlayerSceneRequest.OperationOneofCase.EnterDungeon => request.EnterDungeon,
-                PlayerSceneRequest.OperationOneofCase.ExitDungeon => request.ExitDungeon,
-                _ => throw new RpcException(new Status(StatusCode.InvalidArgument, "A scene operation is required."))
-            };
-            return local.CallAsync<SceneAdmission>(request.BaseId, operation, stop);
-        });
-    }
-
-    public Task<SceneAdmission> EnterMainAsync(Player player, CancellationToken stop = default)
+    public Task<SceneAdmission> EnterMainAsync(Player player, CancellationToken stop = default, EnterMainWorld? request = null)
     {
         return CallEntryAsync(player, MainWorld(), location => new AdmitPlayer
         {
+            Controller = request?.Controller ?? "",
+            DisplayName = request?.DisplayName ?? "",
             BaseId = player.BaseId,
             SoulId = player.SoulId,
             SceneId = location.SceneId

@@ -33,7 +33,6 @@ internal static class SceneRoundtripChecks
         var sceneHost = Bind(scene, sceneLogic);
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         new PlayerSceneEntry(config, directory, baseHost.Calls).Bind(baseHost.Methods);
-        PlayerSceneEntry.BindGate(host, baseHost.Local);
         var souls = new PlayerSouls(sceneLogic, sceneHost.Entities, sceneHost.Calls, ids);
         new SceneAdmissionService(sceneLogic, sceneHost.Entities, souls).Bind(sceneHost.Methods);
 
@@ -43,8 +42,22 @@ internal static class SceneRoundtripChecks
         var schema = BusinessPropertySchema.Create();
         using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
         var players = new PlayerService(baseLogic, baseHost.Entities, schema, new EntityPersistence(baseLogic, ids, store), ids);
+        players.BindGate(host, baseHost.Local, baseHost.Calls, config, directory);
         var first = await players.CreateAsync(stop);
         var second = await players.CreateAsync(stop);
+        var controls = new Dictionary<string, PlayerControl>();
+        foreach (var player in new[] { first, second })
+        {
+            var control = new PlayerControl
+            {
+                PlayerId = player.Id,
+                SoulId = await baseLogic.InvokeAsync(() => Task.FromResult(player.SoulId), stop),
+                SessionId = Guid.NewGuid().ToString("N")
+            };
+            await gate.CallPeerAsync<Google.Protobuf.WellKnownTypes.Empty>(host.Name,
+                new ClaimGatePlayer { Control = control, DisplayName = player.Id }, stop);
+            controls.Add(player.Id, control);
+        }
         var instances = new SceneInstances(sceneLogic, ids);
         var points = new SceneSinglePoints(sceneLogic, instances, sceneHost.Entities);
         var scenes = new ConfiguredScenes(sceneLogic, points, directory, config, sceneProcess, schema, scene);
@@ -130,6 +143,11 @@ internal static class SceneRoundtripChecks
 
             await CheckLocationAsync(a2, 31, 47);
             await CheckLocationAsync(otherB, 11, 13);
+            foreach (var control in controls.Values)
+            {
+                await gate.CallPeerAsync<Google.Protobuf.WellKnownTypes.Empty>(host.Name,
+                    new ReleaseGatePlayer { Control = control, MayHaveEntered = true }, stop);
+            }
             Console.WriteLine($"Base={pair.BaseId} Soul={pair.SoulId} " +
                 $"World({a1.SceneId}, {a1.Version}) -> Dungeon({b.SceneId}, {b.Version}) -> World({a2.SceneId}, {a2.Version})");
         }
@@ -138,9 +156,6 @@ internal static class SceneRoundtripChecks
             running.Cancel();
             await lifetime.WaitAsync(stop);
         }
-
-        await baseHost.Entities.DestroyAsync(first.Id, stop);
-        await baseHost.Entities.DestroyAsync(second.Id, stop);
 
         (EntityManager Entities, EntityMethods Methods, EntityDispatcher Local, EntityRouting Calls) Bind(
             ServerNode node, LogicThread logic)
@@ -158,8 +173,11 @@ internal static class SceneRoundtripChecks
         PlayerSoul Soul(SceneAdmission visit) => sceneHost.Entities.Find(visit.SoulId) as PlayerSoul ??
             throw new Exception("SceneSvr 上缺少已登记的 Soul。");
 
-        Task<SceneAdmission> FromGateAsync(PlayerSceneRequest request) =>
-            gate.CallPeerAsync<SceneAdmission>(host.Name, request, stop);
+        Task<SceneAdmission> FromGateAsync(PlayerSceneRequest request)
+        {
+            request.SessionId = controls[request.BaseId].SessionId;
+            return gate.CallPeerAsync<SceneAdmission>(host.Name, request, stop);
+        }
 
         Task<SceneAdmission> MainAsync(string baseId) =>
             FromGateAsync(new PlayerSceneRequest { BaseId = baseId, EnterMainWorld = new EnterMainWorld() });

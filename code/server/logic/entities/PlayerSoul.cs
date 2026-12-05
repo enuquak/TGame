@@ -18,6 +18,7 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         }
 
         BaseId = baseId;
+        Name = id;
         Visit = new SceneVisit(logic, ids);
         Visit.Changed += RefreshVisibility;
     }
@@ -25,7 +26,8 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     private string? returnWorldId;
 
     public string Kind => "Player";
-    public string Name => Id;
+    internal string Controller { get; private set; } = "";
+    public string Name { get; private set; }
     protected override bool IsVisibleInScene => Scene is { } scene && scene.Id == Visit.SceneId;
     public int X => Visit.X;
     public int Y => Visit.Y;
@@ -34,7 +36,7 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     public string SoulId => Id;
     public SceneVisit Visit { get; }
 
-    internal void EnterScene(SceneInstance scene)
+    internal void EnterScene(SceneInstance scene, string controller = "", string displayName = "")
     {
         if (Scene == scene)
         {
@@ -42,6 +44,8 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         }
 
         var point = scene.Entry ?? throw new RpcException(new Status(StatusCode.Unavailable, "Scene entry is closed."));
+        Controller = controller;
+        Name = displayName.Length == 0 ? Id : displayName;
         MoveTo(scene);
         try
         {

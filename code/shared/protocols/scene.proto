@@ -9,7 +9,34 @@ message PlayerPair {
   string soul_id = 2;
 }
 
-message EnterMainWorld {}
+message EnterMainWorld {
+  string controller = 1;
+  string display_name = 2;
+}
+
+message PlayerControl {
+  string session_id = 1;
+  string player_id = 2;
+  string soul_id = 3;
+}
+
+message ClaimGatePlayer {
+  PlayerControl control = 1;
+  string display_name = 2;
+}
+
+message ReleaseGatePlayer {
+  PlayerControl control = 1;
+  bool may_have_entered = 2;
+}
+
+// 按控制者和版本撤销。如果切场回执丢失，Scene 返回当前版本供重放。
+message ReleaseScenePlayer {
+  string controller = 1;
+  string base_id = 2;
+  string soul_id = 3;
+  string version = 4;
+}
 
 message EnterDungeon {
   string dungeon = 1;
@@ -24,6 +51,7 @@ message ExitDungeon {
 
 message PlayerSceneRequest {
   string base_id = 1;
+  string session_id = 5;
   oneof operation {
     EnterMainWorld enter_main_world = 2;
     EnterDungeon enter_dungeon = 3;
@@ -32,6 +60,8 @@ message PlayerSceneRequest {
 }
 
 message AdmitPlayer {
+  string controller = 4;
+  string display_name = 5;
   string base_id = 1;
   string soul_id = 2;
   string scene_id = 3;
