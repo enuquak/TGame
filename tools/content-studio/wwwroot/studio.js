@@ -2,7 +2,8 @@ import { el } from './ui.js';
 
 const sections = {
   monsters: ['怪物模板','◇','monster'], encounters: ['副本波次','▤','encounter'],
-  levels: ['等级表','▦','level'], stories: ['剧情','✎','story']
+  levels: ['等级表','▦','level'], stories: ['剧情','✎','story'],
+  skills: ['技能','⚔','skill'], world: ['世界资源','⌖','world-resource']
 };
 const $ = selector => document.querySelector(selector);
 let active, ctx, dirty = false, busy = false;
@@ -31,7 +32,7 @@ async function open(key) {
   active = key;
   const [title,,moduleName] = sections[key];
   $('h1').textContent = title;
-  $('#file').textContent = key + '.yaml';
+  $('#file').textContent = ['world','skills'].includes(key) ? 'scene.yaml' : key + '.yaml';
   for (const node of $('nav').children) {
     node.setAttribute('aria-current', node.dataset.key === key ? 'page' : 'false');
   }

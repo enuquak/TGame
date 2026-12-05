@@ -11,7 +11,9 @@ sealed class Workspace
         ["monsters"] = "monsterTemplates",
         ["encounters"] = "encounters",
         ["levels"] = "levels",
-        ["stories"] = "stories"
+        ["stories"] = "stories",
+        ["world"] = "scenes",
+        ["skills"] = "sceneSpace"
     };
 
     private readonly string directory;
@@ -89,24 +91,44 @@ sealed class Workspace
         }
     }
 
+    private static string FileFor(string key) => key is "world" or "skills" ? "scene.yaml" : key + ".yaml";
+
+    private static JsonObject Levels(SortedDictionary<string, byte[]> files)
+    {
+        if (!YamlData.Includes(files, ServerConfiguration.FileName, "levels.yaml", []))
+        {
+            return new JsonObject();
+        }
+        return YamlData.Mapping(files, "levels.yaml", "levels");
+    }
+
     public object Read(string key) => Snapshot(key, Capture());
 
     private static object Snapshot(string key, SortedDictionary<string, byte[]> files)
     {
         var root = Sections[key];
-        var data = YamlData.Mapping(files, key + ".yaml", root);
+        var data = YamlData.Mapping(files, FileFor(key), root);
+        var levels = Levels(files);
+        if (key == "skills")
+        {
+            data = SkillMapping.Read(data, levels.Count > 0);
+        }
         var templates = YamlData.Mapping(files, "monsters.yaml", Sections["monsters"]);
         var scenes = YamlData.Mapping(files, "scene.yaml", "scenes");
         var dungeons = scenes.Where(pair => (string?)pair.Value?["kind"] == "Dungeon")
             .Select(pair => pair.Key).ToArray();
-        return new { data, version = Version(files), refs = new { dungeons, templates } };
+        var items = YamlData.Mapping(files, "items.yaml", "items");
+        var quests = YamlData.Mapping(files, "quests.yaml", "quests");
+        var sceneSpace = YamlData.Mapping(files, "scene.yaml", "sceneSpace");
+        sceneSpace["halfExtent"] ??= new SceneSpaceOptions().HalfExtent;
+        return new { data, version = Version(files), refs = new { dungeons, templates, scenes, items, quests, sceneSpace, levels } };
     }
 
     public object Save(string key, SectionUpdate update)
     {
         var root = Sections[key];
         ArgumentNullException.ThrowIfNull(update.Data);
-        var file = key + ".yaml";
+        var file = FileFor(key);
         // 多个制作台实例共享同一工作区写锁；外部编辑器的修改通过内容指纹检测。
         var identity = OperatingSystem.IsWindows() ? directory.ToUpperInvariant() : directory;
         using var mutex = new Mutex(false, "TGame.ContentStudio." +
@@ -132,7 +154,12 @@ sealed class Workspace
             try
             {
                 files.TryGetValue(file, out var original);
-                files[file] = YamlData.Replace(original, root, update.Data);
+                var replacement = update.Data;
+                if (key == "skills")
+                {
+                    replacement = SkillMapping.Apply(YamlData.Mapping(files, file, root), replacement, Levels(files).Count > 0);
+                }
+                files[file] = YamlData.Replace(original, root, replacement);
                 if (!YamlData.Includes(files, ServerConfiguration.FileName, file, []))
                 {
                     throw new InvalidDataException($"当前入口尚未 include {key}，请先接入对应运行时配置。");
