@@ -1,0 +1,60 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+message ActivityQuery {
+  string season = 1;
+  string cursor = 2;
+  int32 limit = 3;
+}
+message GateActivity {
+  PlayerControl control = 1;
+  ActivityQuery query = 2;
+}
+message StoredActivity {
+  string owner = 1;
+  ActivityQuery query = 2;
+}
+enum ActivityPhase {
+  UPCOMING = 0;
+  OPEN = 1;
+  CLOSED = 2;
+}
+enum RankReward {
+  PENDING_CLOSE = 0;
+  NO_REWARD = 1;
+  PENDING_MAIL = 2;
+  MAILED = 3;
+}
+message ActivityGift {
+  int32 through_rank = 1;
+  string item_id = 2;
+  int32 quantity = 3;
+}
+message ActivitySeason {
+  string key = 1;
+  string name = 2;
+  int64 start = 3;
+  int64 end = 4;
+  ActivityPhase phase = 5;
+  string item_id = 6;
+  int32 points_per_unit = 7;
+  repeated ActivityGift rewards = 8;
+}
+message ActivityRank {
+  string player = 1;
+  string name = 2;
+  string score = 3;
+  int64 rank = 4;
+  RankReward reward = 5;
+}
+message ActivityPage {
+  repeated ActivitySeason seasons = 1;
+  string season = 2;
+  repeated ActivityRank rows = 3;
+  ActivityRank mine = 4;
+  string next_cursor = 5;
+  bool frozen = 6;
+  string owner = 7;
+}

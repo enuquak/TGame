@@ -35,6 +35,11 @@ internal static class RegistrationServices
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
             services.GetRequiredService<MarketService>().Bind();
             var storage = services.GetRequiredService<MongoAccountStore>();
+            node.Methods.Bind<StoredActivity, ActivityPage>((peer, request, stop) =>
+            {
+                LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                return storage.RanksAsync(request, stop);
+            });
             node.Methods.Bind<StoreChat, ChatPage>((peer, request, stop) =>
             {
                 LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
