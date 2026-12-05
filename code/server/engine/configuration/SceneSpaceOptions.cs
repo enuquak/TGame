@@ -5,6 +5,8 @@ namespace TGame;
 public sealed class SceneSpaceOptions
 {
     public int ChallengeRetentionSeconds { get; init; } = 120;
+    public WorldPartitionOptions? WorldPartitions { get; init; }
+
     public int VisibleRadius { get; init; } = 12;
 
     public int InteractionRadius { get; init; } = 2;
@@ -29,6 +31,8 @@ public sealed class SceneSpaceOptions
         {
             throw new InvalidDataException("challengeRetentionSeconds must be positive.");
         }
+
+        WorldPartitions?.Validate();
 
         if (MonsterMaxHp <= 0 || AttackDamage <= 0)
         {

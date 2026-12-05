@@ -23,6 +23,15 @@ scenes:
 
 sceneSpace:
   challengeRetentionSeconds: 120
+  worldPartitions:
+    cellSize: 4
+    sampleMilliseconds: 500
+    splitResidents: 6
+    mergeResidents: 5
+    hotSamples: 3
+    coldSamples: 4
+    cooldownSamples: 2
+    maxBlocks: 8
   visibleRadius: 12
   interactionRadius: 2
   historyCapacity: 128

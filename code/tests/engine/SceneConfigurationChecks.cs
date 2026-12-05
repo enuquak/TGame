@@ -7,6 +7,10 @@ internal static class SceneConfigurationChecks
     {
         var defaults = new ServerConfiguration(Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName));
         var firstHost = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
+        if (defaults.SceneSpace.WorldPartitions is not { SplitResidents: 6, MergeResidents: 5 })
+        {
+            throw new Exception("Default world partition thresholds were not loaded.");
+        }
         if (defaults.MainScene?.Kind != SceneKind.World ||
             defaults.Scenes.Count != 2 ||
             defaults.Scenes.Values.Count(scene => scene.Kind == SceneKind.Dungeon) != 1 ||
