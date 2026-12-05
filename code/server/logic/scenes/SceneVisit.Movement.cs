@@ -13,7 +13,8 @@ public sealed partial class SceneVisit
         lastStep = null;
     }
 
-    internal void Move(int dx, int dy, long sequence, SceneSpaceOptions space, TimeProvider clock)
+    internal void Move(int dx, int dy, long sequence, SceneSpaceOptions space, TimeProvider clock,
+        SceneSinglePoint? point = null)
     {
         logic.VerifyAccess();
         bool horizontal = dx is -1 or 1 && dy == 0;
@@ -44,7 +45,13 @@ public sealed partial class SceneVisit
             return (int)Math.Clamp(next, -space.HalfExtent, space.HalfExtent);
         }
 
-        position = (Clamp(position.X, dx), Clamp(position.Y, dy));
+        var next = new GridCell(Clamp(position.X, dx), Clamp(position.Y, dy));
+        if (point != null && !point.CanWalkStraight(new GridCell(position.X, position.Y), next))
+        {
+            return;
+        }
+
+        position = (next.X, next.Y);
         Changed?.Invoke();
     }
 }

@@ -1,6 +1,7 @@
 mainScene: MainWorld
 scenes:
   MainWorld:
+    blockedCells: [{ x: 3, y: -3 }, { x: 3, y: -2 }, { x: 3, y: -4 }]
     kind: World
     host: SceneSvr1
     spawns:
@@ -10,10 +11,11 @@ scenes:
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
   FirstDungeon:
+    blockedCells: [{ x: 2, y: 2 }]
     kind: Dungeon
     host: SceneSvr1
     spawns:
-      - { key: emberling, kind: Monster, name: 余烬兽, x: 3, y: 2 }
+      - { key: emberling, patrol: { x: 5, y: 2 }, kind: Monster, name: 余烬兽, x: 3, y: 2 }
       - { key: pine, itemId: wood, capacity: 3, refillSeconds: 30, kind: Tree, name: 岩根木, x: -3, y: 2 }
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 洞蕨, x: 1, y: -3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
@@ -27,3 +29,4 @@ sceneSpace:
   moveIntervalMilliseconds: 100
   monsterTickMilliseconds: 500
   monsterSenseRadius: 8
+  pathSearchCells: 512

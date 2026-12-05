@@ -34,6 +34,7 @@ internal static class MonsterChecks
             {
                 player.TryLeaveScene(world.Id, player.Visit.Version);
                 monster.Tick(world);
+                monster.Tick(world);
                 var actor = SceneViewService.Capture(monster, false);
                 if (monster.Target != null || actor.Behavior != "Wait" || actor.BehaviorStatus != "Success")
                 {
@@ -41,6 +42,29 @@ internal static class MonsterChecks
                 }
             }
 
+            if (mode == "--monster-path")
+            {
+                for (int i = 0; i < 12; i++)
+                {
+                    var before = new GridCell(monster.X, monster.Y);
+                    monster.Tick(world);
+                    var at = new GridCell(monster.X, monster.Y);
+                    if (point.BlockedCells.Contains(at) || Math.Abs(before.X - at.X) + Math.Abs(before.Y - at.Y) > 1)
+                    {
+                        throw new Exception("Monster crossed a wall or skipped a grid step.");
+                    }
+                }
+                if (Math.Abs(monster.X) + Math.Abs(monster.Y) != 1 || monster.Status != NodeStatus.Success)
+                {
+                    throw new Exception("Expected the monster to reach an adjacent walkable cell.");
+                }
+
+                HashSet<GridCell> sealedRoom = [new(1, 0), new(0, 1), new(-1, 0), new(0, -1)];
+                if (SceneMonster.NextStep(default, new(3, 3), 0, config.SceneSpace, sealedRoom) != null)
+                {
+                    throw new Exception("An enclosed cell should produce no path.");
+                }
+            }
             await points.CloseAsync(world);
         });
     }

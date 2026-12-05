@@ -57,7 +57,7 @@ try
     }
 
     await using var services = new TestServices();
-    if (args is ["--monster-decision"])
+    if (args is ["--monster-decision" or "--monster-path"])
     {
         await MonsterChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
         Console.WriteLine($"PASS {args[0]}");

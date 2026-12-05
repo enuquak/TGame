@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using System.Collections.Frozen;
 using System.Collections.ObjectModel;
 using System.Linq;
 using TGame.Server.Engine;
@@ -135,7 +136,7 @@ public sealed partial class ServerConfiguration
         }
     }
 
-    private static IReadOnlyDictionary<string, SceneDefinition> ParseScenes(Dictionary<string, SceneDocument?> configured)
+    private IReadOnlyDictionary<string, SceneDefinition> ParseScenes(Dictionary<string, SceneDocument?> configured)
     {
         if (configured is null)
         {
@@ -167,6 +168,15 @@ public sealed partial class ServerConfiguration
             }
 
             var spawns = scene.Spawns ?? throw new InvalidDataException($"Invalid spawns in scene '{name}'.");
+            var cells = scene.BlockedCells ?? throw new InvalidDataException($"Missing grid in scene '{name}'.");
+            var blocked = cells.ToFrozenSet();
+            bool Outside(GridCell cell) => Math.Abs((long)cell.X) > SceneSpace.HalfExtent ||
+                Math.Abs((long)cell.Y) > SceneSpace.HalfExtent;
+            if (blocked.Contains(default) || blocked.Any(Outside))
+            {
+                throw new InvalidDataException($"Invalid blocked cell in '{name}'.");
+            }
+
             var keys = new HashSet<string>(StringComparer.Ordinal);
             foreach (var spawn in spawns)
             {
@@ -175,9 +185,19 @@ public sealed partial class ServerConfiguration
                     throw new InvalidDataException($"Empty spawn in scene '{name}'.");
                 }
                 spawn.Validate(name, keys);
+                var origin = new GridCell(spawn.X, spawn.Y);
+                if (Outside(origin) || blocked.Contains(origin))
+                {
+                    throw new InvalidDataException($"Spawn '{spawn.Key}' must occupy a walkable cell.");
+                }
+
+                if (spawn.Patrol is { } patrol && (spawn.Kind != SpawnKind.Monster || Outside(patrol) || blocked.Contains(patrol)))
+                {
+                    throw new InvalidDataException($"Invalid patrol cell for '{spawn.Key}'.");
+                }
             }
 
-            var definition = new SceneDefinition(name, kind, scene.Host);
+            var definition = new SceneDefinition(name, kind, scene.Host) { BlockedCells = blocked };
             if (spawns.Length > 0)
             {
                 definition = definition with { Spawns = Array.AsReadOnly(spawns) };
@@ -476,6 +496,7 @@ public sealed partial class ServerConfiguration
     {
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";
+        public GridCell[] BlockedCells { get; init; } = Array.Empty<GridCell>();
         public SceneSpawn[] Spawns { get; init; } = Array.Empty<SceneSpawn>();
     }
 

@@ -3,7 +3,7 @@ using TGame.Server.Engine;
 namespace TGame.Server.Logic;
 
 internal enum NodeStatus { Failure, Success, Running }
-internal enum MonsterIntent { Wait, Chase, ReturnHome }
+internal enum MonsterIntent { Wait, Chase, ReturnHome, Patrol }
 
 internal delegate NodeStatus BehaviorNode(SceneMonster monster);
 
@@ -44,6 +44,8 @@ public sealed partial class SceneMonster
     private static readonly BehaviorNode Decide = BehaviorTree.Selector(
         BehaviorTree.Sequence(BehaviorTree.Condition(monster => monster.Target != null),
             monster => monster.Act(MonsterIntent.Chase)),
+        BehaviorTree.Sequence(BehaviorTree.Condition(monster => monster.Spawn.Patrol.HasValue),
+            monster => monster.Act(MonsterIntent.Patrol)),
         BehaviorTree.Sequence(BehaviorTree.Condition(monster => monster.X != monster.Spawn.X || monster.Y != monster.Spawn.Y),
             monster => monster.Act(MonsterIntent.ReturnHome)),
         monster => monster.Act(MonsterIntent.Wait));
@@ -72,14 +74,30 @@ public sealed partial class SceneMonster
             long dx = (long)X - soul.X;
             long dy = (long)Y - soul.Y;
             long distance = dx * dx + dy * dy;
-            if (distance < best || distance == best && string.CompareOrdinal(soul.Id, Target?.Id) < 0 ||
-                distance == best && Target == null)
+            bool winsTie = Target == null || string.CompareOrdinal(soul.Id, Target.Id) < 0;
+            if (distance < best || distance == best && winsTie)
             {
                 Target = soul;
                 best = distance;
             }
         }
         Status = Decide(this);
+        if (Status == NodeStatus.Running)
+        {
+            Status = Walk(Intent);
+        }
+        if (Status == NodeStatus.Failure && Intent == MonsterIntent.Chase)
+        {
+            Target = null;
+            if (X == Spawn.X && Y == Spawn.Y)
+            {
+                Intent = MonsterIntent.Wait;
+                return;
+            }
+
+            Intent = MonsterIntent.ReturnHome;
+            Walk(Intent);
+        }
     }
 
     private NodeStatus Act(MonsterIntent intent)

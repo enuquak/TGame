@@ -7,8 +7,8 @@ public abstract class SpawnedResident(string id, SceneSpawn spawn) : SceneMember
 {
     public SceneSpawn Spawn { get; } = spawn;
     public virtual string Name => Spawn.Name;
-    public int X => Spawn.X;
-    public int Y => Spawn.Y;
+    public virtual int X => Spawn.X;
+    public virtual int Y => Spawn.Y;
     internal void Attach(SceneInstance scene) => MoveTo(scene);
 }
 
@@ -17,8 +17,11 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
     public string Kind => "npc";
 }
 
-public sealed partial class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(id, spawn), ISceneVisible
+public sealed partial class SceneMonster(string id, SceneSpawn spawn, MonsterStateState state) : SpawnedResident(id, spawn), ISceneVisible
 {
+    internal MonsterStateState State { get; } = state;
+    public override int X => State.X;
+    public override int Y => State.Y;
     public string Kind => "monster";
 }
 
@@ -37,6 +40,7 @@ public sealed partial class SceneSinglePoint
 
     internal async Task InitializeResidentsAsync(SceneDefinition definition, EntityManager entities, CancellationToken stop)
     {
+        BlockedCells = definition.BlockedCells;
         foreach (var spawn in definition.Spawns)
         {
             stop.ThrowIfCancellationRequested();
@@ -55,7 +59,7 @@ public sealed partial class SceneSinglePoint
         var resident = await entities.CreateAsync<SpawnedResident>(id => spawn.Kind switch
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
-            SpawnKind.Monster => new SceneMonster(id, spawn),
+            SpawnKind.Monster => CreateMonster(id, spawn),
             SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish => CreateResource(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);

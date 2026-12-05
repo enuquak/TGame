@@ -20,7 +20,7 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
         methods.Bind<MoveScenePlayer, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, soul =>
             {
-                soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock);
+                soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock, soul.Scene.Entry as SceneSinglePoint);
                 return Read(soul, request.HasAfterRevision ? request.AfterRevision : null);
             }, stop));
     }
