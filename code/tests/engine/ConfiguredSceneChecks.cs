@@ -116,6 +116,10 @@ internal static class ConfiguredSceneChecks
                     }
                     foreach (var resident in residents)
                     {
+                        if (resident.Spawn.Kind == SpawnKind.Monster && resident is not SceneMonster)
+                        {
+                            throw new Exception("Monster 生成点创建了错误的实体类型。");
+                        }
                         if (!residentIds.Add(resident.Id) ||
                             !routers.Contains(peer, resident.Id) ||
                             !definition.Spawns.Contains(resident.Spawn))
@@ -205,7 +209,8 @@ internal static class ConfiguredSceneChecks
         {
             [main] = new { kind = nameof(SceneKind.World), host = host.Name,
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
-            ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name },
+            ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
+                spawns = new[] { new { key = "emberling", kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 } } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };
         var path = Path.GetTempFileName();

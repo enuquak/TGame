@@ -5,9 +5,12 @@ scenes:
     host: SceneSvr1
     spawns:
       - { key: guide, kind: Npc, name: 守桥人, x: -3, y: -2 }
+      - { key: mossling, kind: Monster, name: 苔角兽, x: 4, y: -3 }
   FirstDungeon:
     kind: Dungeon
     host: SceneSvr1
+    spawns:
+      - { key: emberling, kind: Monster, name: 余烬兽, x: 3, y: 2 }
 
 sceneSpace:
   visibleRadius: 12

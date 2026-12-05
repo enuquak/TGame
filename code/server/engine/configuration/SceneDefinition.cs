@@ -9,7 +9,7 @@ public sealed record SceneDefinition(string Name, SceneKind Kind, string Host)
     public IReadOnlyList<SceneSpawn> Spawns { get; init; } = Array.Empty<SceneSpawn>();
 }
 
-public enum SpawnKind { Unspecified, Npc }
+public enum SpawnKind { Unspecified, Npc, Monster }
 
 public sealed class SceneSpawn
 {
@@ -23,7 +23,7 @@ public sealed class SceneSpawn
     {
         if (string.IsNullOrWhiteSpace(Key) ||
             string.IsNullOrWhiteSpace(Name) ||
-            Kind != SpawnKind.Npc ||
+            Kind is not (SpawnKind.Npc or SpawnKind.Monster) ||
             !keys.Add(Key))
         {
             throw new InvalidDataException($"Invalid or duplicate spawn '{Key}' in scene '{scene}'.");

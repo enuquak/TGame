@@ -16,6 +16,8 @@ public sealed class SceneNpc(string id, SceneSpawn spawn) : SpawnedResident(id, 
     public string Kind => "npc";
 }
 
+public sealed class SceneMonster(string id, SceneSpawn spawn) : SpawnedResident(id, spawn);
+
 public sealed partial class SceneSinglePoint
 {
     private readonly Dictionary<string, Task<SpawnedResident>> residents = new(StringComparer.Ordinal);
@@ -40,6 +42,7 @@ public sealed partial class SceneSinglePoint
         var resident = await entities.CreateAsync<SpawnedResident>(id => spawn.Kind switch
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
+            SpawnKind.Monster => new SceneMonster(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);
 
