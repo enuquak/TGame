@@ -315,3 +315,4 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 - [资源采集与 NPC 交谈](docs/superpowers/plans/2026-12-06-scene-interaction.md)
 - [触发器驱动的任务](docs/superpowers/plans/2026-12-06-trigger-quests.md)
 - [怪物行为树与网格寻路](docs/superpowers/plans/2026-12-06-monster-movement.md)
+- [简单战斗与界面反馈](docs/superpowers/plans/2026-12-06-scene-combat.md)
