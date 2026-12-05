@@ -30,6 +30,38 @@ internal static class CombatChecks
         SoulId = player.Id, SceneId = player.Scene!.Id, Version = player.Visit.Version, TargetId = monster.Id, Sequence = 1
     };
 
+    private static Task<SceneView> View(PeerRpcMethods methods, PlayerSoul player, long? after = null)
+    {
+        var request = new GetSceneView { SoulId = player.Id, SceneId = player.Scene!.Id, Version = player.Visit.Version };
+        if (after is { } revision)
+        {
+            request.AfterRevision = revision;
+        }
+        return Call<SceneView>(methods, request);
+    }
+
+    internal static async Task DamageAsync(LogicThread logic, EntityManager entities, PlayerSoul player,
+        PlayerSoul witness, SceneMonster monster)
+    {
+        var methods = new PeerRpcMethods();
+        new SceneViewService(logic, entities, new Clock()).Bind(methods);
+        var request = Target(player, monster);
+        var before = (await View(methods, witness)).Entities.Single(actor => actor.Id == monster.Id);
+        await player.Visit.ReportPositionAsync(request.Version, _ => Task.FromResult((monster.X, monster.Y)));
+        var calls = await Task.WhenAll(Call<AttackResult>(methods, request), Call<AttackResult>(methods, request));
+        var self = (await View(methods, player)).Entities.Single(actor => actor.Id == monster.Id);
+        var other = (await View(methods, witness)).Entities.Single(actor => actor.Id == monster.Id);
+        if (!calls[0].Hit ||
+            !calls[0].Equals(calls[1]) ||
+            calls[0].Hp != before.Hp - player.Scene!.Space.AttackDamage ||
+            calls[0].Hp != self.Hp ||
+            self.Hp != other.Hp ||
+            self.MaxHp != before.MaxHp)
+        {
+            throw new Exception("Concurrent replay must cause one hit with matching HP for both observers.");
+        }
+    }
+
     internal static async Task AdmissionAsync(LogicThread logic, EntityManager entities, PlayerSoul player, SceneMonster monster)
     {
         var clock = new Clock();

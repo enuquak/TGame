@@ -14,6 +14,10 @@ public sealed partial class SceneSinglePoint
             state = new MonsterStateState(logic, schema) { X = spawn.X, Y = spawn.Y };
             Properties.Monsters.Add(spawn.Key, state);
         }
+        if (!state.HasHp)
+        {
+            state.Hp = Scene.Space.MonsterMaxHp;
+        }
         return new SceneMonster(id, spawn, state);
     }
 

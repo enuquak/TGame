@@ -50,6 +50,7 @@ message MonsterState {
   optional sint32 x = 1;
   optional sint32 y = 2;
   optional bool returning = 3;
+  optional int32 hp = 4;
 }
 
 message ResourceStock {

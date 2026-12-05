@@ -13,6 +13,8 @@ public sealed class SceneSpaceOptions
     public int StepSize { get; init; } = 1;
     public int MoveIntervalMilliseconds { get; init; } = 100;
 
+    public int MonsterMaxHp { get; init; } = 12;
+    public int AttackDamage { get; init; } = 4;
     public int AttackRange { get; init; } = 2;
     public int AttackIntervalMilliseconds { get; init; } = 600;
 
@@ -22,6 +24,11 @@ public sealed class SceneSpaceOptions
 
     internal void Validate()
     {
+        if (MonsterMaxHp <= 0 || AttackDamage <= 0)
+        {
+            throw new InvalidDataException("Monster HP and attack damage must be positive.");
+        }
+
         if (AttackRange <= 0 || AttackIntervalMilliseconds <= 0)
         {
             throw new InvalidDataException("Invalid melee range or interval.");

@@ -29,6 +29,8 @@ message VisibleActor {
   map<int32, bytes> properties = 6;
   string behavior = 7;
   string behavior_status = 8;
+  optional int32 hp = 9;
+  optional int32 max_hp = 10;
 }
 
 message VisibilityEdge {

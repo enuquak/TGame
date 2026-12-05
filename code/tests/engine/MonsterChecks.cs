@@ -69,6 +69,12 @@ internal static class MonsterChecks
             {
                 await CombatChecks.AdmissionAsync(logic, entities, player, monster);
             }
+            if (mode == "--attack-damage")
+            {
+                var witness = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids));
+                witness.EnterScene(world);
+                await CombatChecks.DamageAsync(logic, entities, player, witness, monster);
+            }
             await points.CloseAsync(world);
         });
     }

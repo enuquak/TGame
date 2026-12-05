@@ -110,6 +110,8 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
         };
         if (member is SceneMonster monster)
         {
+            actor.Hp = monster.State.Hp;
+            actor.MaxHp = monster.Scene!.Space.MonsterMaxHp;
             actor.Behavior = monster.Intent.ToString();
             actor.BehaviorStatus = monster.Status.ToString();
         }

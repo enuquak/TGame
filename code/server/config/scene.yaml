@@ -32,3 +32,5 @@ sceneSpace:
   pathSearchCells: 512
   attackRange: 2
   attackIntervalMilliseconds: 600
+  monsterMaxHp: 12
+  attackDamage: 4

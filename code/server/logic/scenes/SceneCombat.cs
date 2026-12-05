@@ -44,6 +44,12 @@ public sealed partial class SceneVisit
         {
             result.Reason = "target_unavailable";
         }
+        else if (monster.State.Hp == 0)
+        {
+            result.Reason = "dead";
+            result.Dead = true;
+            result.MaxHp = rules.MonsterMaxHp;
+        }
         else if (Math.Abs((long)player.X - monster.X) + Math.Abs((long)player.Y - monster.Y) > rules.AttackRange)
         {
             result.Reason = "out_of_range";
@@ -57,7 +63,12 @@ public sealed partial class SceneVisit
         {
             lastAttack = now;
             result.Accepted = true;
-            result.Reason = "accepted";
+            result.Hit = true;
+            monster.State.Hp = Math.Max(0, monster.State.Hp - rules.AttackDamage);
+            result.Hp = monster.State.Hp;
+            result.MaxHp = rules.MonsterMaxHp;
+            result.Dead = result.Hp == 0;
+            result.Reason = "hit";
         }
 
         attackSequence = request.Sequence;
