@@ -42,6 +42,8 @@ app.MapPost("/api/sections/{key}/review", (string key, SectionUpdate update) => 
 app.MapPost("/api/sections/skills/preview", (SkillRequest request) => Handle(() =>
     SkillPreview.RunAsync(studio.Preview("skills", new(request.Version, request.Data)), request.Scene, request.Target, request.Level, request.RangeCheck)
         .GetAwaiter().GetResult()));
+app.MapPost("/api/sections/quests/preview", (QuestRequest request) => Handle(() =>
+    QuestPreview.RunAsync(studio.Preview("quests", new(request.Version, request.Data)), request).GetAwaiter().GetResult()));
 app.Lifetime.ApplicationStarted.Register(() =>
 {
     var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();

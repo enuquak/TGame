@@ -1,5 +1,7 @@
 import {el, group, field, button, orderTools, unique} from './ui.js';
 
+import {questPreview} from './quest-preview.js';
+
 export function mount(root, ctx) {
   const list = Object.entries(ctx.data).map(([id,value]) => ({id,value}));
   const items = ctx.refs.items;
@@ -72,4 +74,5 @@ export function mount(root, ctx) {
     ctx.data = Object.fromEntries(list.map(q => [q.id,q.value]));
   };
   render();
+  questPreview(root,ctx,() => selected);
 }
