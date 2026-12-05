@@ -139,6 +139,7 @@ internal static class ConfiguredSceneChecks
                         {
                             throw new Exception("服务端补充时没有正确推进轮次。");
                         }
+                        await HarvestChecks.RunAsync(point, entities, logic, services.Ids);
                     }
                     foreach (var resident in residents)
                     {
@@ -237,10 +238,10 @@ internal static class ConfiguredSceneChecks
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
                 spawns = new[] {
-                    new { key = "emberling", capacity = 0, refillSeconds = 1, kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
-                    new { key = "pine", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
-                    new { key = "reed", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
-                    new { key = "shoal", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
+                    new { key = "emberling", itemId = "", capacity = 0, refillSeconds = 1, kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
+                    new { key = "pine", itemId = "wood", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
+                    new { key = "reed", itemId = "grass", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
+                    new { key = "shoal", itemId = "fish", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Fish), name = "暗泉鱼群", x = -4, y = -2 }
                 } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }
         };

@@ -19,6 +19,8 @@ public sealed class SceneSpawn
     public int X { get; init; }
     public int Y { get; init; }
 
+    public string ItemId { get; init; } = "";
+    public int YieldQuantity { get; init; } = 1;
     public int Capacity { get; init; }
     public int RefillSeconds { get; init; }
     public bool IsResource => Kind is SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish;
@@ -34,9 +36,10 @@ public sealed class SceneSpawn
             throw new InvalidDataException($"Invalid or duplicate spawn '{Key}' in scene '{scene}'.");
         }
 
-        if (IsResource && (Capacity < 1 || RefillSeconds < 1))
+        var invalidYield = string.IsNullOrWhiteSpace(ItemId) || YieldQuantity < 1;
+        if (IsResource && (invalidYield || Capacity < 1 || RefillSeconds < 1))
         {
-            throw new InvalidDataException($"Resource '{Key}' requires positive capacity and refillSeconds.");
+            throw new InvalidDataException($"Resource '{Key}' requires an itemId, positive yieldQuantity, capacity and refillSeconds.");
         }
     }
 }

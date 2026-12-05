@@ -13,6 +13,18 @@ message SceneAttributes {
   option (property_root) = true;
   optional bool event_triggered = 1 [(persistent) = true];
   map<string, ResourceStock> resource_stocks = 2 [(persistent) = true];
+  map<string, HarvestRecord> harvest_records = 3 [(persistent) = true];
+}
+
+message HarvestRecord {
+  optional string base_id = 1;
+  optional string request_id = 2;
+  optional string resource_id = 3;
+  optional int64 round = 4;
+  optional string settlement_id = 5;
+  optional string item_id = 6;
+  optional int64 quantity = 7;
+  optional int64 balance_after = 8;
 }
 
 message ResourceStock {
