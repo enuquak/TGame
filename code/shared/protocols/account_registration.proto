@@ -9,9 +9,18 @@ message AccountCredentials {
   string password = 2;
 }
 
+message OpenLoginConnection {
+  string gate_session_id = 1;
+}
+
+message LoginConnectionOpened {
+  string account_entity_id = 1;
+}
+
 message RegisterAccount {
   string request_id = 1;
   AccountCredentials credentials = 2;
+  string gate_session_id = 3;
 }
 
 message AuthenticateAccount {
@@ -43,6 +52,7 @@ message AuthenticatedAccount {
 }
 
 service LoginRegistration {
+  rpc Open(OpenLoginConnection) returns (LoginConnectionOpened);
   rpc Register(RegisterAccount) returns (AccountSummary);
   rpc Authenticate(AuthenticateAccount) returns (AuthenticatedAccount);
   rpc Close(AccountSession) returns (google.protobuf.Empty);

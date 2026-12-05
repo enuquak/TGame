@@ -4,9 +4,14 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-// 每次注册或登录都经 EntityManager 创建并登记独立实体。只有验证成功才发布会话。
+// 主连接建立时登记实体，账号身份仅在 DBMgr 验证成功后生效。
 public sealed partial class Account : EntityBase
 {
+    internal static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
+    private sealed record Authentication(string AccountId, DateTimeOffset Expires);
+
+    private readonly DateTimeOffset pendingExpires = DateTimeOffset.UtcNow + SessionLifetime;
+    private volatile Authentication? verified;
     private readonly EntityManager entities;
     private readonly ServerNode node;
     private readonly string directory;
@@ -20,29 +25,40 @@ public sealed partial class Account : EntityBase
     }
 
     internal PeerIdentity Gate { get; }
-    internal DateTimeOffset Expires { get; private set; }
-    public string AccountId => Verified.AccountId;
-    private AccountSummary Verified => verified ?? throw new InvalidOperationException("Account is not authenticated.");
-    private AccountSummary? verified;
+    internal bool IsAuthenticated => verified is not null;
+    internal DateTimeOffset Expires => verified?.Expires ?? pendingExpires;
+    public string AccountId => verified?.AccountId ?? throw new InvalidOperationException("Account is not authenticated.");
 
     internal Task<AccountSummary> RegisterAsync(RegisterAccount request, CancellationToken stop) =>
-        entities.InvokeHandlerAsync(this, token => node.CallPeerAsync<AccountSummary>(directory, request, token), stop);
+        RunAsync(token => node.CallPeerAsync<AccountSummary>(directory, request, token), false, stop);
 
     internal Task<AccountSummary> AuthenticateAsync(AuthenticateAccount request, TimeSpan lifetime, CancellationToken stop) =>
-        entities.InvokeHandlerAsync(this, async token =>
+        RunAsync(async token =>
         {
             var summary = await node.CallPeerAsync<AccountSummary>(directory, request, token);
             token.ThrowIfCancellationRequested();
-            verified = summary;
-            Expires = DateTimeOffset.UtcNow + lifetime;
-            return summary.Clone();
-        }, stop);
+            if (Expires <= DateTimeOffset.UtcNow)
+            {
+                throw AccountDirectory.Error(StatusCode.Unauthenticated, "Account session expired.");
+            }
+
+            if (verified is { } previous && previous.AccountId != summary.AccountId)
+            {
+                throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Session already authenticated.");
+            }
+
+            verified ??= new Authentication(summary.AccountId, DateTimeOffset.UtcNow + lifetime);
+            return summary;
+        }, false, stop);
 
     internal Task<T> RunVerifiedAsync<T>(Func<CancellationToken, Task<T>> work, CancellationToken stop) =>
+        RunAsync(work, true, stop);
+
+    private Task<T> RunAsync<T>(Func<CancellationToken, Task<T>> work, bool requireVerified, CancellationToken stop) =>
         entities.InvokeHandlerAsync(this, async token =>
         {
             var remaining = Expires - DateTimeOffset.UtcNow;
-            if (verified is null || remaining <= TimeSpan.Zero)
+            if (remaining <= TimeSpan.Zero || (requireVerified && !IsAuthenticated))
             {
                 throw AccountDirectory.Error(StatusCode.Unauthenticated, "Invalid account session.");
             }

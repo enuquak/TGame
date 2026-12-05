@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text.Json;
@@ -16,6 +17,22 @@ using TGame.Server.Logic;
 
 internal static class DistributedGateChecks
 {
+    // 记录 Login 真正向 Router 发出且已确认的登记，包括随即卸载的临时实体。
+    private sealed class ObservedRouters(IEntityRouters inner, ConcurrentQueue<string> registrations) : IEntityRouters
+    {
+        public RouterSnapshot Snapshot => inner.Snapshot;
+        public bool IfCurrent(RouterSnapshot snapshot, Action action) => inner.IfCurrent(snapshot, action);
+
+        public async Task RegisterAsync(PeerIdentity router, string entityId, string registrationId, CancellationToken stop)
+        {
+            await inner.RegisterAsync(router, entityId, registrationId, stop);
+            registrations.Enqueue(entityId);
+        }
+
+        public Task WithdrawAsync(PeerIdentity router, string entityId, string registrationId, CancellationToken stop) =>
+            inner.WithdrawAsync(router, entityId, registrationId, stop);
+    }
+
     internal static async Task RunAsync(TestServices test, CancellationToken stop)
     {
         var config = TestNodes.LoadConfiguration();
@@ -24,6 +41,7 @@ internal static class DistributedGateChecks
         var roots = new Dictionary<ProcessType, ServiceProvider>();
         var generations = new Dictionary<string, long>();
         var links = new Stack<MemoryPeerConnection>();
+        var registrations = new ConcurrentQueue<string>();
         var memory = new MemoryArchiveCommands();
         using var archives = new MongoEntityArchiveStore(config.EntityStorage!.CollectionName, memory.ExecuteAsync);
         using var sceneStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -44,6 +62,11 @@ internal static class DistributedGateChecks
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult<long?>(generations[name])));
                 services.AddSingleton<IAccountStore>(new MemoryAccountStore());
                 services.AddSingleton(archives);
+                if (type == ProcessType.LoginSvr)
+                {
+                    services.AddSingleton<IEntityRouters>(p => new ObservedRouters(p.GetRequiredService<ServerNode>(), registrations));
+                }
+
                 var root = services.BuildServiceProvider();
                 roots.Add(type, root);
                 var node = root.GetRequiredService<ServerNode>();
@@ -81,7 +104,7 @@ internal static class DistributedGateChecks
             roots[ProcessType.GateSvr].GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
             await app.StartAsync(stop);
             await CheckBrowserAsync(new Uri(app.Urls.Single()), nodes[ProcessType.GateSvr],
-                roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(), stop);
+                roots[ProcessType.RouterSvr].GetRequiredService<RouterOwnership>(), roots[ProcessType.LoginSvr], registrations, stop);
             await app.StopAsync(stop);
         }
         finally
@@ -100,7 +123,8 @@ internal static class DistributedGateChecks
         }
     }
 
-    private static async Task CheckBrowserAsync(Uri address, ServerNode gate, RouterOwnership ownership, CancellationToken stop)
+    private static async Task CheckBrowserAsync(Uri address, ServerNode gate, RouterOwnership ownership,
+        ServiceProvider loginRoot, ConcurrentQueue<string> registrations, CancellationToken stop)
     {
         async Task<ClientWebSocket> ConnectAsync(string path)
         {
@@ -120,10 +144,62 @@ internal static class DistributedGateChecks
             return reply.GetProperty("data");
         }
 
+        var logic = loginRoot.GetRequiredService<LogicThread>();
+        var entities = loginRoot.GetRequiredService<EntityManager>();
+        async Task<Account> AwaitAccountAsync(int count)
+        {
+            while (registrations.Count < count)
+            {
+                await Task.Delay(5, stop);
+            }
+
+            var id = registrations.ToArray()[count - 1];
+            while (true)
+            {
+                var entity = await logic.InvokeAsync(() => Task.FromResult(entities.Find(id)), stop);
+                if (entity is Account account && (await ownership.ResolveAsync(id, stop))?.Name == loginRoot.GetRequiredService<ServerNode>().Name)
+                {
+                    return account;
+                }
+
+                await Task.Delay(5, stop);
+            }
+        }
+
+        async Task AwaitUnloadAsync(string id)
+        {
+            while (await ownership.ResolveAsync(id, stop) != null ||
+                await logic.InvokeAsync(() => Task.FromResult(entities.Find(id) != null), stop))
+            {
+                await Task.Delay(5, stop);
+            }
+        }
+
+        using (var idle = await ConnectAsync("/play/main"))
+        {
+            var pending = await AwaitAccountAsync(1);
+            if (pending.IsAuthenticated || registrations.Count != 1)
+            {
+                throw new Exception("提交凭据前应已登记唯一的未认证 Account。");
+            }
+            await idle.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
+            await AwaitUnloadAsync(pending.Id);
+        }
+
         using var main = await ConnectAsync("/play/main");
+        var original = await AwaitAccountAsync(2);
         var login = new { name = "loopback", password = Guid.NewGuid().ToString("N") };
-        await CallAsync(main, "register", new { login.name, login.password, requestId = "registration" });
+        var registered = await CallAsync(main, "register", new { login.name, login.password, requestId = "registration" });
+        if (original.IsAuthenticated || registrations.Count != 2)
+        {
+            throw new Exception("注册应复用主连接 Account，并保持待认证状态。");
+        }
+
         await CallAsync(main, "login", login);
+        if (original.AccountId != registered.GetProperty("accountId").GetString() || registrations.Count != 2)
+        {
+            throw new Exception("登录应认证已打开的同一个 Account。");
+        }
         var role = await CallAsync(main, "createRole", new { name = "山月", requestId = "role" });
         var select = new { id = role.GetProperty("id").GetString() };
         var loginPeer = gate.ConnectedPeers(ProcessType.LoginSvr).Single();
@@ -132,9 +208,18 @@ internal static class DistributedGateChecks
             Credentials = new AccountCredentials { LoginName = login.name, Password = login.password },
             GateSessionId = Guid.NewGuid().ToString("N")
         };
+        var open = new OpenLoginConnection { GateSessionId = auth.GateSessionId };
+        var opened = await Task.WhenAll(gate.CallMemberAsync<LoginConnectionOpened>(loginPeer, open, stop),
+            gate.CallMemberAsync<LoginConnectionOpened>(loginPeer, open, stop));
+        var retried = await AwaitAccountAsync(3);
+        if (opened.Any(reply => reply.AccountEntityId != retried.Id) || registrations.Count != 3)
+        {
+            throw new Exception("同一 Gate 会话重复开户只能登记一个实体。");
+        }
+
         var first = await gate.CallMemberAsync<AuthenticatedAccount>(loginPeer, auth, stop);
         var repeated = await gate.CallMemberAsync<AuthenticatedAccount>(loginPeer, auth, stop);
-        if (!first.Session.Equals(repeated.Session))
+        if (!first.Session.Equals(repeated.Session) || !retried.IsAuthenticated || registrations.Count != 3)
         {
             throw new InvalidOperationException("Replayed authentication opened a different Account session.");
         }
@@ -145,7 +230,13 @@ internal static class DistributedGateChecks
         await MongoArchiveChecks.ExpectErrorAsync(() => gate.CallMemberAsync<CharacterLocation>(loginPeer,
             new SelectCharacter { Session = first.Session, PlayerId = select.id }, stop), StatusCode.Unauthenticated);
 
+        await AwaitUnloadAsync(retried.Id);
         var admission = await CallAsync(main, "selectRole", select);
+        if (await ownership.ResolveAsync(original.Id, stop) != null ||
+            await logic.InvokeAsync(() => Task.FromResult(entities.Find(original.Id) != null), stop))
+        {
+            throw new Exception("移交完成时，原主连接的 Account 应已卸载。");
+        }
         var soulId = admission.GetProperty("soulId").GetString()!;
         var version = admission.GetProperty("version").GetString()!;
         var ticket = new { ticket = admission.GetProperty("ticket").GetString() };
@@ -202,5 +293,12 @@ internal static class DistributedGateChecks
         {
             await Task.Delay(10, stop);
         }
+
+        // 模拟 Gate 退出、未能送达 close；推进同一扫描入口，不等待实际十分钟。
+        var abandoned = new OpenLoginConnection { GateSessionId = Guid.NewGuid().ToString("N") };
+        var idleAccount = await gate.CallMemberAsync<LoginConnectionOpened>(loginPeer, abandoned, stop);
+        await loginRoot.GetRequiredService<LoginAccounts>().ExpireBeforeAsync(DateTimeOffset.UtcNow + Account.SessionLifetime);
+        await AwaitUnloadAsync(idleAccount.AccountEntityId);
+        await gate.CallMemberAsync<Empty>(loginPeer, new AccountSession { GateSessionId = abandoned.GateSessionId }, stop);
     }
 }

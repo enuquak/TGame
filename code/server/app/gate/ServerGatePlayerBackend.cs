@@ -28,13 +28,36 @@ public sealed class ServerGatePlayerBackend(ServerNode node, ServerConfiguration
 
     private readonly ConcurrentDictionary<Guid, Session> sessions = new();
 
-    public Task<GateLogin> OpenLoginAsync(Guid sessionId, CancellationToken stop)
+    public async Task<GateLogin> OpenLoginAsync(Guid sessionId, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        var peer = node.ConnectedPeers(ProcessType.LoginSvr).MinBy(p => p.Name, StringComparer.Ordinal)
-            ?? throw Unavailable("No connected LoginSvr.");
-        var session = sessions.GetOrAdd(sessionId, id => new Session(new GateLogin(id, peer)));
-        return Task.FromResult(session.Login);
+        var session = sessions.GetOrAdd(sessionId, id =>
+        {
+            var host = node.ConnectedPeers(ProcessType.LoginSvr).MinBy(p => p.Name, StringComparer.Ordinal)
+                ?? throw Unavailable("No connected LoginSvr.");
+            return new Session(new GateLogin(id, host));
+        });
+
+        // 即使开户回执丢失，主连接 finally 仍能按同一 Gate 会话关闭原 Login 实体。
+        session.LoginOpened = true;
+        var request = new OpenLoginConnection { GateSessionId = session.Key };
+        Task<LoginConnectionOpened> OpenAsync() => CallAsync<LoginConnectionOpened>(session.Login.LoginHost, request, stop);
+        LoginConnectionOpened opened;
+        try
+        {
+            opened = await OpenAsync();
+        }
+        catch (RpcException ex) when (!stop.IsCancellationRequested && ex.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
+        {
+            opened = await OpenAsync();
+        }
+
+        if (!IdText.IsValid(opened.AccountEntityId))
+        {
+            throw new InvalidDataException("Login returned an invalid Account entity ID.");
+        }
+
+        return session.Login;
     }
 
     public async Task<string> RegisterAsync(GateLogin login, string name, string password, string requestId, CancellationToken stop)
@@ -42,7 +65,7 @@ public sealed class ServerGatePlayerBackend(ServerNode node, ServerConfiguration
         var session = Get(login.SessionId);
         var reply = await CallAsync<AccountSummary>(session.Login.LoginHost, new RegisterAccount
         {
-            Credentials = new AccountCredentials { LoginName = name, Password = password }, RequestId = requestId
+            Credentials = new AccountCredentials { LoginName = name, Password = password }, RequestId = requestId, GateSessionId = session.Key
         }, stop);
         return reply.AccountId;
     }
@@ -50,7 +73,6 @@ public sealed class ServerGatePlayerBackend(ServerNode node, ServerConfiguration
     public async Task<GateAccount> LoginAsync(GateLogin login, string name, string password, CancellationToken stop)
     {
         var session = Get(login.SessionId);
-        session.LoginOpened = true;
         var result = await CallAsync<AuthenticatedAccount>(session.Login.LoginHost, new AuthenticateAccount
         {
             Credentials = new AccountCredentials { LoginName = name, Password = password }, GateSessionId = session.Key

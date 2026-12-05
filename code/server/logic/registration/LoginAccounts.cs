@@ -14,16 +14,15 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         internal volatile bool Closing;
     }
     private readonly ConcurrentDictionary<string, Session> sessions = new(StringComparer.Ordinal);
-    private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
     private const int SessionLockCount = 64;
     private readonly SemaphoreSlim[] sessionLocks = Enumerable.Range(0, SessionLockCount).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     public void Bind()
     {
+        node.Methods.Bind<OpenLoginConnection, LoginConnectionOpened>((gate, request, stop) =>
+            WithSessionAsync(gate, request.GateSessionId, token => OpenAsync(gate, token, stop), stop), queueOnReceive: true);
         node.Methods.Bind<RegisterAccount, AccountSummary>(RegisterAsync);
-        node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>((gate, request, stop) =>
-            WithSessionAsync(gate, request.GateSessionId, token => AuthenticateAsync(gate, request, token, stop), stop),
-            queueOnReceive: true);
+        node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>(AuthenticateAsync, queueOnReceive: true);
         node.Methods.Bind<AccountSession, Empty>((gate, handle, stop) =>
             WithSessionAsync(gate, handle.GateSessionId, token =>
                 CloseAsync(gate, token ?? handle.Token, stop), stop), queueOnReceive: true);
@@ -39,8 +38,37 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         return entities.CreateAsync(id => new Account(id, gate, node, storage.Members[0], entities), stop);
     }
 
+    private async Task<LoginConnectionOpened> OpenAsync(PeerIdentity gate, string? token, CancellationToken stop)
+    {
+        if (token is null)
+        {
+            throw AccountDirectory.Error(StatusCode.InvalidArgument, "Gate session ID is required.");
+        }
+
+        if (sessions.ContainsKey(token))
+        {
+            return new LoginConnectionOpened { AccountEntityId = GetLive(gate, token).Id };
+        }
+
+        var account = await CreateAsync(gate, stop);
+        if (!sessions.TryAdd(token, new Session(account)))
+        {
+            await entities.DestroyAsync(account.Id);
+            throw new InvalidOperationException("Account session collision.");
+        }
+
+        return new LoginConnectionOpened { AccountEntityId = account.Id };
+    }
+
     private async Task<AccountSummary> RegisterAsync(PeerIdentity gate, RegisterAccount request, CancellationToken stop)
     {
+        if (request.GateSessionId.Length > 0)
+        {
+            RequirePeer(gate, ProcessType.GateSvr);
+            var token = SessionToken(gate, ParseSessionId(request.GateSessionId));
+            return await GetLive(gate, token).RegisterAsync(request, stop);
+        }
+
         var account = await CreateAsync(gate, stop);
         try
         {
@@ -61,12 +89,8 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
             return await action(null);
         }
 
-        if (!Guid.TryParseExact(sessionId, "N", out var id))
-        {
-            throw AccountDirectory.Error(StatusCode.InvalidArgument, "Invalid Gate session.");
-        }
-
-        var token = PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(SHA256.HashData(id.ToByteArray()));
+        var id = ParseSessionId(sessionId);
+        var token = SessionToken(gate, id);
         var mutex = sessionLocks[(uint)id.GetHashCode() % SessionLockCount];
         await mutex.WaitAsync(stop);
         try
@@ -79,26 +103,28 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         }
     }
 
-    private async Task<AuthenticatedAccount> AuthenticateAsync(PeerIdentity gate, AuthenticateAccount request,
-        string? scopedToken, CancellationToken stop)
+    private static Guid ParseSessionId(string sessionId) =>
+        Guid.TryParseExact(sessionId, "N", out var id) ? id : throw AccountDirectory.Error(StatusCode.InvalidArgument, "Invalid Gate session.");
+
+    private static string SessionToken(PeerIdentity gate, Guid id) =>
+        PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(SHA256.HashData(id.ToByteArray()));
+
+    private async Task<AuthenticatedAccount> AuthenticateAsync(PeerIdentity gate, AuthenticateAccount request, CancellationToken stop)
     {
+        if (request.GateSessionId.Length > 0)
+        {
+            RequirePeer(gate, ProcessType.GateSvr);
+            var scopedToken = SessionToken(gate, ParseSessionId(request.GateSessionId));
+            var existing = GetLive(gate, scopedToken);
+            var summary = await existing.AuthenticateAsync(request, Account.SessionLifetime, stop);
+            return new AuthenticatedAccount { Account = summary, Session = new AccountSession { Token = scopedToken } };
+        }
+
         var account = await CreateAsync(gate, stop);
         try
         {
-            var summary = await account.AuthenticateAsync(request, SessionLifetime, stop);
-            var token = scopedToken ?? PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
-            if (scopedToken != null && sessions.ContainsKey(token))
-            {
-                var existing = GetVerified(gate, new AccountSession { Token = token });
-                if (existing.AccountId != summary.AccountId)
-                {
-                    throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Session already authenticated.");
-                }
-
-                await entities.DestroyAsync(account.Id);
-                return new AuthenticatedAccount { Account = summary, Session = new AccountSession { Token = token } };
-            }
-
+            var summary = await account.AuthenticateAsync(request, Account.SessionLifetime, stop);
+            var token = PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
             if (!sessions.TryAdd(token, new Session(account)))
             {
                 throw new InvalidOperationException("Account session collision.");
@@ -116,8 +142,18 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
     internal Account GetVerified(PeerIdentity gate, AccountSession? handle)
     {
         RequirePeer(gate, ProcessType.GateSvr);
-        if (handle is null ||
-            !sessions.TryGetValue(handle.Token, out var session) ||
+        var account = GetLive(gate, handle?.Token ?? "");
+        if (!account.IsAuthenticated)
+        {
+            throw AccountDirectory.Error(StatusCode.Unauthenticated, "Invalid account session.");
+        }
+
+        return account;
+    }
+
+    private Account GetLive(PeerIdentity gate, string token)
+    {
+        if (!sessions.TryGetValue(token, out var session) ||
             session.Closing ||
             session.Account.Gate != gate ||
             session.Account.Expires <= DateTimeOffset.UtcNow)
@@ -171,12 +207,17 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         using var timer = new PeriodicTimer(TimeSpan.FromMinutes(1));
         while (await timer.WaitForNextTickAsync(stop))
         {
-            foreach (var (token, session) in sessions)
+            await ExpireBeforeAsync(DateTimeOffset.UtcNow);
+        }
+    }
+
+    internal async Task ExpireBeforeAsync(DateTimeOffset cutoff)
+    {
+        foreach (var (token, session) in sessions)
+        {
+            if (session.Account.Expires <= cutoff)
             {
-                if (session.Account.Expires <= DateTimeOffset.UtcNow)
-                {
-                    await CloseSessionAsync(token, session);
-                }
+                await CloseSessionAsync(token, session);
             }
         }
     }
