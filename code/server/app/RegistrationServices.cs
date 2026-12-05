@@ -13,6 +13,7 @@ internal static class RegistrationServices
         services.AddSingleton<IGuildCommands>(provider => provider.GetRequiredService<MongoAccountStore>());
         services.AddSingleton<IAccountStore>(provider => provider.GetRequiredService<MongoAccountStore>());
         services.AddSingleton<AccountDirectory>();
+        services.AddSingleton<MarketService>();
     }
 
     internal static void Bind(IServiceProvider services, ServerNode node)
@@ -24,12 +25,15 @@ internal static class RegistrationServices
 
         if (node.Type == ProcessType.BaseSvr)
         {
-            services.GetRequiredService<PlayerService>().BindRegistration(node);
+            var players = services.GetRequiredService<PlayerService>();
+            players.BindRegistration(node);
+            players.BindMarketAssets(node);
         }
 
         if (node.Type == ProcessType.DBMgrSvr)
         {
             BindDirectory(node, services.GetRequiredService<AccountDirectory>());
+            services.GetRequiredService<MarketService>().Bind();
             var storage = services.GetRequiredService<MongoAccountStore>();
             node.Methods.Bind<StoreChat, ChatPage>((peer, request, stop) =>
             {

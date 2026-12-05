@@ -11,6 +11,22 @@ internal sealed partial class MongoAccountStore : IMarketOrders
     private static IMongoCollection<BsonDocument> Orders(Collections storage) =>
         storage.Characters.Database.GetCollection<BsonDocument>(storage.Characters.CollectionNamespace.CollectionName + "_market");
 
+    private Task? marketIndexes;
+    private Task EnsureMarketIndexesAsync(IMongoCollection<BsonDocument> orders, CancellationToken stop)
+    {
+        lock (gate)
+        {
+            if (marketIndexes == null || marketIndexes.IsFaulted || marketIndexes.IsCanceled)
+            {
+                var keys = Builders<BsonDocument>.IndexKeys;
+                var indexes = new[] { "stage", "buyer", "seller" }
+                    .Select(field => new CreateIndexModel<BsonDocument>(keys.Ascending(field).Ascending("_id")));
+                marketIndexes = orders.Indexes.CreateManyAsync(indexes, cancellationToken: stop);
+            }
+            return marketIndexes.WaitAsync(stop);
+        }
+    }
+
     private static BsonDocument Encode(Listing row) => new()
     {
         { "_id", row.Order.Id }, { "seller", row.Order.Seller }, { "buyer", row.Order.Buyer },
@@ -70,7 +86,9 @@ internal sealed partial class MongoAccountStore : IMarketOrders
                         (int)MarketStage.Delivering, (int)MarketStage.Paying, (int)MarketStage.Returning });
                 }
             }
-            var docs = await Orders(storage).Find(filter).SortBy(doc => doc["_id"]).Limit(limit).ToListAsync(stop);
+            var orders = Orders(storage);
+            await EnsureMarketIndexesAsync(orders, stop);
+            var docs = await orders.Find(filter).SortBy(doc => doc["_id"]).Limit(limit).ToListAsync(stop);
             return docs.Select(DecodeOrder).ToList();
         });
 }

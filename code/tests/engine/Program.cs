@@ -145,6 +145,15 @@ try
         return 0;
     }
 
+    if (args is ["--market"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await MarketChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS market escrow, race, cancellation and recovery.");
+        return 0;
+    }
+
     if (args is ["--inventory"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

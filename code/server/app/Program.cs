@@ -111,6 +111,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
             workers.Add(SuperviseAsync(app.Services.GetRequiredService<LoginAccounts>().ExpireAsync(stop), lifetime));
         }
 
+        if (process.Type == ProcessType.DBMgrSvr && configuration.EntityStorage != null && configuration.MarketCurrency != null)
+        {
+            workers.Add(SuperviseAsync(app.Services.GetRequiredService<MarketService>().RecoverAsync(stop), lifetime));
+        }
+
         var entities = app.Services.GetRequiredService<EntityManager>();
         workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(connections.Token), lifetime));
         if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is { } archive)

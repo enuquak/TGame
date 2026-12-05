@@ -69,6 +69,7 @@ public sealed partial class PlayerService
         BindFriends(node);
         BindGuilds(node);
         BindChat(node, routes);
+        BindMarket(node);
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
