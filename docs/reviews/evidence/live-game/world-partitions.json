@@ -1,0 +1,287 @@
+{
+  "passed": true,
+  "phases": [
+    {
+      "phase": "visible",
+      "role": "A",
+      "players": [
+        {
+          "id": "122788401521885184",
+          "x": -1,
+          "y": 0
+        },
+        {
+          "id": "122788421889425409",
+          "x": 1,
+          "y": 0
+        },
+        {
+          "id": "122788439199318017",
+          "x": -2,
+          "y": 0
+        }
+      ],
+      "resource": {
+        "id": "122788358136016897",
+        "name": "界河验收鱼群 · 1/1",
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "phase": "visible",
+      "role": "B",
+      "players": [
+        {
+          "id": "122788401521885184",
+          "x": -1,
+          "y": 0
+        },
+        {
+          "id": "122788421889425409",
+          "x": 1,
+          "y": 0
+        },
+        {
+          "id": "122788439199318017",
+          "x": -2,
+          "y": 0
+        }
+      ],
+      "resource": {
+        "id": "122788358136016897",
+        "name": "界河验收鱼群 · 1/1",
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "phase": "visible",
+      "role": "C",
+      "players": [
+        {
+          "id": "122788401521885184",
+          "x": -1,
+          "y": 0
+        },
+        {
+          "id": "122788421889425409",
+          "x": 1,
+          "y": 0
+        },
+        {
+          "id": "122788439199318017",
+          "x": -2,
+          "y": 0
+        }
+      ],
+      "resource": {
+        "id": "122788358136016897",
+        "name": "界河验收鱼群 · 1/1",
+        "x": 1,
+        "y": 0
+      }
+    },
+    {
+      "phase": "after race",
+      "roles": [
+        "A",
+        "B",
+        "C"
+      ],
+      "before": [
+        0,
+        0,
+        0
+      ],
+      "values": [
+        1,
+        0,
+        0
+      ],
+      "depleted": "122788358136016897"
+    },
+    {
+      "phase": "after merge",
+      "roles": [
+        "A",
+        "B",
+        "C"
+      ],
+      "before": [
+        0,
+        0,
+        0
+      ],
+      "values": [
+        1,
+        0,
+        0
+      ],
+      "depleted": "122788358136016897"
+    }
+  ],
+  "authority": [
+    {
+      "phase": "before split",
+      "role": "A",
+      "sceneId": "122788356697370624",
+      "selfId": "122788401521885184",
+      "version": "122788404906700800",
+      "blockId": 1,
+      "blockEpoch": 1,
+      "blockHost": "SceneSvr1",
+      "x": 0,
+      "y": 0
+    },
+    {
+      "phase": "cross-block AOI",
+      "role": "A",
+      "sceneId": "122788356697370624",
+      "selfId": "122788401521885184",
+      "version": "122788404906700800",
+      "blockId": 2,
+      "blockEpoch": 1,
+      "blockHost": "SceneSvr1",
+      "x": -1,
+      "y": 0
+    },
+    {
+      "phase": "cross-block AOI",
+      "role": "B",
+      "sceneId": "122788356697370624",
+      "selfId": "122788421889425409",
+      "version": "122788425702060032",
+      "blockId": 3,
+      "blockEpoch": 2,
+      "blockHost": "SceneSvr2",
+      "x": 1,
+      "y": 0
+    },
+    {
+      "phase": "cross-block AOI",
+      "role": "C",
+      "sceneId": "122788356697370624",
+      "selfId": "122788439199318017",
+      "version": "122788442999369728",
+      "blockId": 2,
+      "blockEpoch": 1,
+      "blockHost": "SceneSvr1",
+      "x": -2,
+      "y": 0
+    },
+    {
+      "phase": "after merge",
+      "role": "A",
+      "sceneId": "122788356697370624",
+      "selfId": "122788401521885184",
+      "version": "122788404906700800",
+      "blockId": 4,
+      "blockEpoch": 1,
+      "blockHost": "SceneSvr1",
+      "x": -1,
+      "y": 0
+    },
+    {
+      "phase": "after merge",
+      "role": "B",
+      "sceneId": "122788356697370624",
+      "selfId": "122788421889425409",
+      "version": "122788425702060032",
+      "blockId": 4,
+      "blockEpoch": 1,
+      "blockHost": "SceneSvr1",
+      "x": 1,
+      "y": 0
+    }
+  ],
+  "log": [
+    {
+      "time": "2026-12-05T19:57:27.3429483+00:00",
+      "pid": 23328,
+      "host": "SceneSvr1",
+      "scene": "MainWorld",
+      "worldId": "122788356697370624",
+      "revision": 2,
+      "removed": [
+        1
+      ],
+      "added": [
+        2,
+        3
+      ],
+      "blocks": 2
+    },
+    {
+      "time": "2026-12-05T19:57:33.3476593+00:00",
+      "pid": 23328,
+      "host": "SceneSvr1",
+      "scene": "MainWorld",
+      "worldId": "122788356697370624",
+      "revision": 3,
+      "removed": [
+        2,
+        3
+      ],
+      "added": [
+        4
+      ],
+      "blocks": 1
+    }
+  ],
+  "ready": [
+    {
+      "time": "2026-12-05T19:57:05.4870097+00:00",
+      "instance": "SceneSvr1",
+      "pid": 23328,
+      "ev": "PROCESS_READY"
+    },
+    {
+      "time": "2026-12-05T19:57:05.5966772+00:00",
+      "instance": "SceneSvr2",
+      "pid": 93496,
+      "ev": "PROCESS_READY"
+    }
+  ],
+  "worldId": "122788356697370624",
+  "race": [
+    {
+      "role": "A",
+      "ok": true,
+      "request": {
+        "op": "interact",
+        "requestId": "b58a7ed150964bd795ef44a6dcfecac3",
+        "targetId": "122788358136016897",
+        "version": "122788404906700800"
+      },
+      "harvest": {
+        "baseId": "122788401190559744",
+        "itemId": "fish",
+        "quantity": 1,
+        "settlementId": "c8d2e6429c4948f392f5aa246de1fb5a",
+        "balanceAfter": 1
+      },
+      "pending": false
+    },
+    {
+      "role": "B",
+      "ok": false,
+      "code": "ResourceExhausted",
+      "request": {
+        "op": "interact",
+        "requestId": "9cea6e94fe04449fb58b247956f2aba9",
+        "targetId": "122788358136016897",
+        "version": "122788425702060032"
+      }
+    }
+  ],
+  "dungeon": {
+    "sceneId": "122788356705759232",
+    "selfId": "122788439199318017",
+    "version": "122788462381248512",
+    "blockId": 0,
+    "blockEpoch": 0,
+    "blockHost": ""
+  },
+  "stage": "complete"
+}
