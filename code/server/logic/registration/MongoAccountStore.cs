@@ -11,11 +11,17 @@ internal sealed partial class MongoAccountStore(ServerConfiguration config, Enti
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
         IMongoCollection<BsonDocument> Characters)
     {
+        internal GuildStore Guilds { get; } = new(Characters.Database.GetCollection<BsonDocument>(GuildStore.CollectionName));
         internal IMongoCollection<BsonDocument> Mail => Characters.Database.GetCollection<BsonDocument>(
             Characters.CollectionNamespace.CollectionName + "_mail");
     }
 
     private readonly object gate = new();
+    internal Task<string?> FindGuildIdAsync(string baseId, CancellationToken stop) =>
+        ConfirmAsync(storage => storage.Guilds.FindGuildIdAsync(baseId, stop));
+
+    internal Task<TGame.Business.GuildResult> GuildAsync(TGame.Business.StoredGuildRequest request, CancellationToken stop) =>
+        ConfirmAsync(storage => storage.Guilds.ExecuteAsync(request.Actor, request.Command, stop));
     private Collections? collections;
     private int active;
     private bool disposed;

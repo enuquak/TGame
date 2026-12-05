@@ -71,6 +71,12 @@ try
         return 0;
     }
 
+    if (args is ["--guilds", var mongoPort] && ushort.TryParse(mongoPort, out var port) && port > 0)
+    {
+        await GuildChecks.RunAsync(port);
+        return 0;
+    }
+
     await using var services = new TestServices();
     if (args is ["--world-handoff"])
     {

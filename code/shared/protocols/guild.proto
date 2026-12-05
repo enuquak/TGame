@@ -1,0 +1,30 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum GuildOperation {
+  GUILD_OPERATION_MINE = 0;
+  GUILD_OPERATION_FIND = 1;
+  GUILD_OPERATION_CREATE = 2;
+  GUILD_OPERATION_JOIN = 3;
+  GUILD_OPERATION_TRANSFER = 4;
+  GUILD_OPERATION_REMOVE = 5;
+  GUILD_OPERATION_LEAVE = 6;
+}
+
+message GuildCommand {
+  GuildOperation operation = 1;
+  string guild_id = 2;
+  string name = 3;
+  string target = 4;
+  string request_id = 5;
+}
+message GateGuild { PlayerControl control = 1; GuildCommand command = 2; }
+message StoredGuildRequest { string actor = 1; GuildCommand command = 2; }
+message GuildResult {
+  string guild_id = 1;
+  string name = 2;
+  string leader = 3;
+  repeated string members = 4;
+}
