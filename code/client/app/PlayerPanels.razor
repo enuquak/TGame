@@ -42,5 +42,6 @@
         }
     </section>
     <FriendPanel @key="Owner" Main="Main" Owner="@Owner" Stop="Stop" />
+    <MarketPanel Main="Main" Owner="@Owner" Stop="Stop" AssetsChanged="RefreshAsync" />
 </section>
 <MailPanel Main="Main" Owner="@Owner" Stop="Stop" ItemName="ItemName" OnClaimed="RefreshAsync" />

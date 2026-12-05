@@ -1,0 +1,64 @@
+<section class="market" aria-label="交易所" data-market>
+    <header><h2>交易所</h2><button disabled="@busy" @onclick="ToggleAsync">@(open ? "收起" : "打开交易所")</button></header>
+    @if (open)
+    {
+        <div class="market-tools">
+            <strong>@Name(currency)余额　@Balance(currency)</strong>
+            <button disabled="@busy" @onclick="WelcomeAsync">领取欢迎礼</button>
+        </div>
+        <fieldset disabled="@busy">
+            <legend>整单上架</legend>
+            <label>背包物品<select @bind="item"><option value="">选择物品</option>
+                @foreach (var id in quantities.Keys.Where(key => key != currency && Balance(key) > 0))
+                {
+                    <option value="@id">@Name(id)（@Balance(id)）</option>
+                }
+            </select></label>
+            <label>数量<input type="number" min="1" @bind="quantity" /></label>
+            <label>整单售价<input type="number" min="1" @bind="price" /></label>
+            <button data-market-list disabled="@(quantity < 1 || price < 1 || quantity > Balance(item))" @onclick="ListAsync">确认上架</button>
+        </fieldset>
+        <nav aria-label="订单分类">
+            @foreach (var tab in Tabs)
+            {
+                <button disabled="@busy" aria-pressed="@(view == tab.Key)" @onclick="() => ShowAsync(tab.Key)">@tab.Value</button>
+            }
+            <button disabled="@busy" @onclick="() => ShowAsync(view)">刷新</button>
+        </nav>
+        @if (rows.Count == 0)
+        {
+            <p>当前没有订单。</p>
+        }
+        @foreach (var row in rows)
+        {
+            <article @key="row.Id" data-order-id="@row.Id">
+                <div><strong>@Name(row.Item) × @row.Quantity</strong>　@row.Price @Name(row.Currency)</div>
+                <small>@StageName(row.Stage) · 卖家 @row.Seller · 单号 @row.Id</small>
+                @if (row.Stage == "Open")
+                {
+                    @if (row.Seller == Owner)
+                    {
+                        <button disabled="@busy" @onclick='() => OrderAsync("cancel",row)'>撤单退回背包</button>
+                    }
+                    else
+                    {
+                        <button disabled="@busy" @onclick='() => OrderAsync("buy",row)'>确认购买（@row.Price @Name(row.Currency)）</button>
+                    }
+                }
+                else if (row.Stage is not ("Cancelled" or "Rejected" or "Sold"))
+                {
+                    <button disabled="@busy" @onclick='() => OrderAsync("resume",row)'>继续结算</button>
+                }
+            </article>
+        }
+        @if (cursor.Length > 0)
+        {
+            <button disabled="@busy" @onclick="NextAsync">加载更多</button>
+        }
+        @if (pending != null)
+        {
+            <button disabled="@busy" @onclick="RetryAsync">按原请求重试</button>
+        }
+        <p role="status" aria-live="polite">@notice</p>
+    }
+</section>
