@@ -1,0 +1,173 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using TGame;
+using YamlDotNet.RepresentationModel;
+
+sealed class Workspace
+{
+    private static readonly Dictionary<string, string> Sections = new(StringComparer.Ordinal)
+    {
+        ["monsters"] = "monsterTemplates",
+        ["encounters"] = "encounters",
+        ["levels"] = "levels",
+        ["stories"] = "stories"
+    };
+
+    private readonly string directory;
+    public string Entrypoint => Path.Combine(directory, ServerConfiguration.FileName);
+
+    public Workspace(string? config, string? draft)
+    {
+        var path = config ?? FindRepositoryConfig();
+        if (Directory.Exists(path))
+        {
+            path = Path.Combine(path, ServerConfiguration.FileName);
+        }
+        if (!File.Exists(path) || Path.GetFileName(path) != ServerConfiguration.FileName)
+        {
+            throw new FileNotFoundException("请选择存在的 server.yaml 配置入口。", path);
+        }
+
+        directory = Path.GetDirectoryName(Path.GetFullPath(path))!;
+        if (draft != null)
+        {
+            var destination = Path.GetFullPath(draft);
+            if (Directory.Exists(destination) || File.Exists(destination))
+            {
+                throw new IOException("草稿目录必须是新路径。");
+            }
+            var files = Capture();
+            Directory.CreateDirectory(destination);
+            WriteCopy(destination, files);
+            directory = destination;
+        }
+    }
+
+    private static string FindRepositoryConfig()
+    {
+        foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            for (var dir = new DirectoryInfo(start); dir != null; dir = dir.Parent)
+            {
+                var path = Path.Combine(dir.FullName, ServerConfiguration.ConfigurationPath);
+                if (File.Exists(path))
+                {
+                    return path;
+                }
+            }
+        }
+        throw new FileNotFoundException("请使用 --config 指定仓库的 server.yaml。");
+    }
+
+    private SortedDictionary<string, byte[]> Capture()
+    {
+        var files = new SortedDictionary<string, byte[]>(StringComparer.Ordinal);
+        foreach (var path in Directory.EnumerateFiles(directory, "*.yaml"))
+        {
+            files.Add(Path.GetFileName(path), File.ReadAllBytes(path));
+        }
+        return files;
+    }
+
+    private static string Version(SortedDictionary<string, byte[]> files)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        foreach (var (name, bytes) in files)
+        {
+            hash.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(name)));
+            hash.AppendData(SHA256.HashData(bytes));
+        }
+        return Convert.ToHexString(hash.GetHashAndReset());
+    }
+
+    private static void WriteCopy(string destination, SortedDictionary<string, byte[]> files)
+    {
+        foreach (var (name, bytes) in files)
+        {
+            File.WriteAllBytes(Path.Combine(destination, name), bytes);
+        }
+    }
+
+    public object Read(string key) => Snapshot(key, Capture());
+
+    private static object Snapshot(string key, SortedDictionary<string, byte[]> files)
+    {
+        var root = Sections[key];
+        var data = YamlData.Mapping(files, key + ".yaml", root);
+        var templates = YamlData.Mapping(files, "monsters.yaml", Sections["monsters"]);
+        var scenes = YamlData.Mapping(files, "scene.yaml", "scenes");
+        var dungeons = scenes.Where(pair => (string?)pair.Value?["kind"] == "Dungeon")
+            .Select(pair => pair.Key).ToArray();
+        return new { data, version = Version(files), refs = new { dungeons, templates } };
+    }
+
+    public object Save(string key, SectionUpdate update)
+    {
+        var root = Sections[key];
+        ArgumentNullException.ThrowIfNull(update.Data);
+        var file = key + ".yaml";
+        // 多个制作台实例共享同一工作区写锁；外部编辑器的修改通过内容指纹检测。
+        var identity = OperatingSystem.IsWindows() ? directory.ToUpperInvariant() : directory;
+        using var mutex = new Mutex(false, "TGame.ContentStudio." +
+            Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(identity))));
+        try
+        {
+            if (!mutex.WaitOne(0))
+            {
+                throw new WorkspaceConflict("工作区正在保存，请稍后重新加载。");
+            }
+        }
+        catch (AbandonedMutexException)
+        {
+            // 上次进程退出，当前线程已获得写锁，仍须核对全量指纹。
+        }
+
+        try
+        {
+            var files = Capture();
+            CheckVersion(files, update.Version);
+            var candidate = Directory.CreateTempSubdirectory("tgame-studio-");
+            var temp = Path.Combine(directory, $".{key}.{Guid.NewGuid():N}.tmp");
+            try
+            {
+                files.TryGetValue(file, out var original);
+                files[file] = YamlData.Replace(original, root, update.Data);
+                if (!YamlData.Includes(files, ServerConfiguration.FileName, file, []))
+                {
+                    throw new InvalidDataException($"当前入口尚未 include {key}，请先接入对应运行时配置。");
+                }
+
+                WriteCopy(candidate.FullName, files);
+                _ = new ServerConfiguration(Path.Combine(candidate.FullName, ServerConfiguration.FileName));
+                var result = Snapshot(key, files);
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                {
+                    stream.Write(files[file]);
+                    stream.Flush(flushToDisk: true);
+                }
+
+                CheckVersion(Capture(), update.Version);
+                File.Move(temp, Path.Combine(directory, file), overwrite: true);
+                return result;
+            }
+            finally
+            {
+                File.Delete(temp);
+                candidate.Delete(recursive: true);
+            }
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static void CheckVersion(SortedDictionary<string, byte[]> files, string expected)
+    {
+        if (Version(files) != expected)
+        {
+            throw new WorkspaceConflict("磁盘配置已变化。请保留当前草稿，重新载入后合并。");
+        }
+    }
+}

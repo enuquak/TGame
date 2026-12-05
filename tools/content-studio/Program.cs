@@ -1,0 +1,69 @@
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using YamlDotNet.Core;
+
+var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+{
+    Args = args,
+    WebRootPath = Path.Combine(AppContext.BaseDirectory, "wwwroot")
+});
+var studio = new Workspace(builder.Configuration["config"], builder.Configuration["draft"]);
+var port = builder.Configuration.GetValue<int>("port");
+builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, port));
+var app = builder.Build();
+app.Use(async (context, next) =>
+{
+    var request = context.Request;
+    if (request.Host.Host != "127.0.0.1" && request.Host.Host != "localhost")
+    {
+        context.Response.StatusCode = 403;
+        return;
+    }
+
+    if (request.Headers.TryGetValue("Origin", out var origin) &&
+        origin.ToString() != $"http://{request.Host}")
+    {
+        context.Response.StatusCode = 403;
+        return;
+    }
+
+    context.Response.Headers.CacheControl = "no-store";
+    context.Response.Headers.XContentTypeOptions = "nosniff";
+    await next();
+});
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapGet("/api/workspace", () => new { path = studio.Entrypoint });
+app.MapGet("/api/sections/{key}", (string key) => Handle(() => studio.Read(key)));
+app.MapPut("/api/sections/{key}", (string key, SectionUpdate update) => Handle(() => studio.Save(key, update)));
+app.Lifetime.ApplicationStarted.Register(() =>
+{
+    var addresses = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>();
+    Console.WriteLine($"内容制作台 {string.Join(", ", addresses!.Addresses)}   配置 {studio.Entrypoint}");
+});
+app.Run();
+
+static IResult Handle(Func<object> action)
+{
+    try
+    {
+        return Results.Ok(action());
+    }
+    catch (KeyNotFoundException)
+    {
+        return Results.NotFound();
+    }
+    catch (WorkspaceConflict error)
+    {
+        return Results.Conflict(new { error = error.Message });
+    }
+    catch (Exception error) when (error is IOException or InvalidDataException or ArgumentException or YamlException or InvalidOperationException or UnauthorizedAccessException)
+    {
+        return Results.UnprocessableEntity(new { error = error.GetBaseException().Message });
+    }
+}
+
+record SectionUpdate(string Version, JsonObject Data);
+sealed class WorkspaceConflict(string message) : Exception(message);
