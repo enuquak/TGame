@@ -1,11 +1,56 @@
 using TGame.Server.Engine;
 using TGame.Server.Logic;
+using TGame.Server.Gate;
 using TGame;
 
 namespace TGame.Server;
 
 internal static class ServerServices
 {
+    internal static void BindProcess(IServiceProvider services, ServerNode node, ServerConfiguration configuration)
+    {
+        if (configuration.EntityStorage is not null)
+        {
+            RegistrationServices.Bind(services, node);
+        }
+
+        services.GetRequiredService<EntityRouting>().Bind();
+        services.GetRequiredService<ProcessBroadcast>().Bind();
+        var entityMethods = services.GetRequiredService<EntityMethods>();
+        if (node.Type == ProcessType.BaseSvr)
+        {
+            services.GetRequiredService<PlayerSceneEntry>().Bind(entityMethods);
+            if (configuration.EntityStorage != null)
+            {
+                services.GetRequiredService<PlayerService>().BindGate(node,
+                    services.GetRequiredService<EntityDispatcher>(), services.GetRequiredService<IEntityCalls>(),
+                    configuration, services.GetRequiredService<ISceneDirectory>(), entityMethods);
+            }
+        }
+        if (node.Type == ProcessType.SceneSvr)
+        {
+            var admission = services.GetRequiredService<SceneAdmissionService>();
+            admission.Bind(entityMethods);
+            admission.BindGate(node);
+            services.GetRequiredService<SceneViewService>().Bind(node.Methods);
+        }
+
+        if (node.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
+        {
+            services.GetRequiredService<BaseEntityService>().Bind(node);
+        }
+
+        if (node.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
+        {
+            services.GetRequiredService<EntityArchiveEndpoint>().Bind();
+        }
+
+        if (node.Type == ProcessType.RouterSvr)
+        {
+            services.GetRequiredService<RouterOwnership>().Bind(node.Methods);
+        }
+    }
+
     internal static void AddProcessServices(IServiceCollection services, ServerConfiguration configuration, GameLog log)
     {
         services.AddSingleton(configuration);
@@ -21,6 +66,9 @@ internal static class ServerServices
         services.AddSingleton<IdGenerator>();
         services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
         services.AddSingleton<ServerNode>();
+        services.AddSingleton<ServerGatePlayerBackend>();
+        services.AddSingleton<IGatePlayerBackend>(provider => provider.GetRequiredService<ServerGatePlayerBackend>());
+        services.AddSingleton<GateWebSockets>();
         services.AddSingleton<IEntityRouters>(provider => provider.GetRequiredService<ServerNode>());
         services.AddSingleton<RouterOwnership>();
         services.AddSingleton<LogicThread>();

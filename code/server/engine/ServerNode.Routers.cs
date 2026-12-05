@@ -44,7 +44,7 @@ public partial class ServerNode : IEntityRouters
     public Task WithdrawAsync(PeerIdentity router, string entityId, string registrationId, CancellationToken stop) =>
         CallMemberAsync<Empty>(router, new EntityWithdrawal { EntityId = entityId, RegistrationId = registrationId }, stop);
 
-    internal Task<T> CallMemberAsync<T>(PeerIdentity peer, IMessage message, CancellationToken stop)
+    public Task<T> CallMemberAsync<T>(PeerIdentity peer, IMessage message, CancellationToken stop)
         where T : IMessage<T>, new()
     {
         stop.ThrowIfCancellationRequested();

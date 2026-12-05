@@ -42,7 +42,7 @@ internal static class SceneRoundtripChecks
         var schema = BusinessPropertySchema.Create();
         using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
         var players = new PlayerService(baseLogic, baseHost.Entities, schema, new EntityPersistence(baseLogic, ids, store), ids);
-        players.BindGate(host, baseHost.Local, baseHost.Calls, config, directory);
+        players.BindGate(host, baseHost.Local, baseHost.Calls, config, directory, baseHost.Methods);
         var first = await players.CreateAsync(stop);
         var second = await players.CreateAsync(stop);
         var controls = new Dictionary<string, PlayerControl>();

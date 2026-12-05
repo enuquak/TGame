@@ -51,6 +51,11 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "The admitted visit is no longer current."));
             }
 
+            if (soul.Controller.Length != 0 && !soul.Controller.StartsWith(PlayerControlIdentity.GatePrefix(peer), StringComparison.Ordinal))
+            {
+                throw new RpcException(new Status(StatusCode.PermissionDenied, "This Gate generation does not control the Soul."));
+            }
+
             return Task.FromResult(action(soul));
         }, stop);
     }

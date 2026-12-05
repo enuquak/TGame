@@ -15,12 +15,18 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
     }
     private readonly ConcurrentDictionary<string, Session> sessions = new(StringComparer.Ordinal);
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromMinutes(10);
+    private const int SessionLockCount = 64;
+    private readonly SemaphoreSlim[] sessionLocks = Enumerable.Range(0, SessionLockCount).Select(_ => new SemaphoreSlim(1, 1)).ToArray();
 
     public void Bind()
     {
         node.Methods.Bind<RegisterAccount, AccountSummary>(RegisterAsync);
-        node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>(AuthenticateAsync);
-        node.Methods.Bind<AccountSession, Empty>(CloseAsync);
+        node.Methods.Bind<AuthenticateAccount, AuthenticatedAccount>((gate, request, stop) =>
+            WithSessionAsync(gate, request.GateSessionId, token => AuthenticateAsync(gate, request, token, stop), stop),
+            queueOnReceive: true);
+        node.Methods.Bind<AccountSession, Empty>((gate, handle, stop) =>
+            WithSessionAsync(gate, handle.GateSessionId, token =>
+                CloseAsync(gate, token ?? handle.Token, stop), stop), queueOnReceive: true);
         node.Methods.Bind<CreateCharacter, CharacterLocation>((gate, request, stop) =>
             GetVerified(gate, request.Session).CreateCharacterAsync(request.RequestId, request.Name, stop));
         node.Methods.Bind<SelectCharacter, CharacterLocation>((gate, request, stop) =>
@@ -46,13 +52,53 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         }
     }
 
-    private async Task<AuthenticatedAccount> AuthenticateAsync(PeerIdentity gate, AuthenticateAccount request, CancellationToken stop)
+    private async Task<T> WithSessionAsync<T>(PeerIdentity gate, string sessionId, Func<string?, Task<T>> action,
+        CancellationToken stop)
+    {
+        RequirePeer(gate, ProcessType.GateSvr);
+        if (sessionId.Length == 0)
+        {
+            return await action(null);
+        }
+
+        if (!Guid.TryParseExact(sessionId, "N", out var id))
+        {
+            throw AccountDirectory.Error(StatusCode.InvalidArgument, "Invalid Gate session.");
+        }
+
+        var token = PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(SHA256.HashData(id.ToByteArray()));
+        var mutex = sessionLocks[(uint)id.GetHashCode() % SessionLockCount];
+        await mutex.WaitAsync(stop);
+        try
+        {
+            return await action(token);
+        }
+        finally
+        {
+            mutex.Release();
+        }
+    }
+
+    private async Task<AuthenticatedAccount> AuthenticateAsync(PeerIdentity gate, AuthenticateAccount request,
+        string? scopedToken, CancellationToken stop)
     {
         var account = await CreateAsync(gate, stop);
         try
         {
             var summary = await account.AuthenticateAsync(request, stop);
-            var token = GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var token = scopedToken ?? PlayerControlIdentity.GatePrefix(gate) + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            if (scopedToken != null && sessions.ContainsKey(token))
+            {
+                var existing = GetVerified(gate, new AccountSession { Token = token });
+                if (existing.AccountId != summary.AccountId)
+                {
+                    throw AccountDirectory.Error(StatusCode.FailedPrecondition, "Session already authenticated.");
+                }
+
+                await entities.DestroyAsync(account.Id);
+                return new AuthenticatedAccount { Account = summary, Session = new AccountSession { Token = token } };
+            }
+
             if (!sessions.TryAdd(token, new Session(account, DateTimeOffset.UtcNow + SessionLifetime)))
             {
                 throw new InvalidOperationException("Account session collision.");
@@ -82,10 +128,9 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         return session.Account;
     }
 
-    private async Task<Empty> CloseAsync(PeerIdentity gate, AccountSession handle, CancellationToken stop)
+    private async Task<Empty> CloseAsync(PeerIdentity gate, string token, CancellationToken stop)
     {
         RequirePeer(gate, ProcessType.GateSvr);
-        var token = handle.Token;
         if (sessions.TryGetValue(token, out var session))
         {
             if (session.Account.Gate != gate)
@@ -98,7 +143,7 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
         }
 
         // 关闭后不保存墓碑。即使 Login 重启，原 Gate 也能重放；旧版随机句柄随进程重启失效。
-        var prefix = GatePrefix(gate);
+        var prefix = PlayerControlIdentity.GatePrefix(gate);
         var suffix = token.AsSpan();
         if (token.StartsWith(prefix, StringComparison.Ordinal))
         {
@@ -112,9 +157,6 @@ internal sealed class LoginAccounts(ServerNode node, EntityManager entities, Ent
 
         return new Empty();
     }
-
-    private static string GatePrefix(PeerIdentity gate) =>
-        FormattableString.Invariant($"{gate.Name}/{gate.Generation}/");
 
     private async Task CloseSessionAsync(string token, Session session)
     {

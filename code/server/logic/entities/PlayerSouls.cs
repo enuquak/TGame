@@ -6,9 +6,9 @@ namespace TGame.Server.Logic;
 
 public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEntityCalls calls, IdGenerator ids)
 {
-    private readonly Dictionary<string, (string BaseId, Task<PlayerSoul> Binding)> pending = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string BaseId, string Controller, Task<PlayerSoul> Binding)> pending = new(StringComparer.Ordinal);
 
-    public async Task<PlayerSoul> BindAsync(string baseId, string soulId, CancellationToken stop = default)
+    public async Task<PlayerSoul> BindAsync(string baseId, string soulId, CancellationToken stop = default, string controller = "")
     {
         if (!IdText.IsValid(baseId) || !IdText.IsValid(soulId))
         {
@@ -22,7 +22,7 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
 
         try
         {
-            return await logic.InvokeAsync(() => BindOnLogicAsync(baseId, soulId, stop), stop);
+            return await logic.InvokeAsync(() => BindOnLogicAsync(baseId, soulId, controller, stop), stop);
         }
         catch (OperationCanceledException)
         {
@@ -34,11 +34,11 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
         }
     }
 
-    private async Task<PlayerSoul> BindOnLogicAsync(string baseId, string soulId, CancellationToken stop)
+    private async Task<PlayerSoul> BindOnLogicAsync(string baseId, string soulId, string controller, CancellationToken stop)
     {
         if (pending.TryGetValue(soulId, out var entry))
         {
-            if (entry.BaseId != baseId)
+            if (entry.BaseId != baseId || entry.Controller != controller)
             {
                 throw Conflict($"Soul {soulId} is being bound to another Player.");
             }
@@ -46,8 +46,8 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
             return await entry.Binding.WaitAsync(stop);
         }
 
-        var binding = VerifyAndBindAsync(baseId, soulId, stop);
-        pending.Add(soulId, (baseId, binding));
+        var binding = VerifyAndBindAsync(baseId, soulId, controller, stop);
+        pending.Add(soulId, (baseId, controller, binding));
         try
         {
             return await binding;
@@ -58,12 +58,15 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
         }
     }
 
-    private async Task<PlayerSoul> VerifyAndBindAsync(string baseId, string soulId, CancellationToken stop)
+    private async Task<PlayerSoul> VerifyAndBindAsync(string baseId, string soulId, string controller, CancellationToken stop)
     {
         PlayerPair pair;
         try
         {
-            pair = await calls.CallAsync<PlayerPair>(baseId, new GetPlayerPair(), stop);
+            Google.Protobuf.IMessage request = controller.Length == 0
+                ? new GetPlayerPair()
+                : new GetControlledPair { Controller = controller };
+            pair = await calls.CallAsync<PlayerPair>(baseId, request, stop);
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.Unimplemented)
         {

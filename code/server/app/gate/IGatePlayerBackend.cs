@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TGame.Server.Engine;
 
 namespace TGame.Server.Gate;
@@ -8,9 +9,15 @@ public sealed record GateAccount(string AccountId, IReadOnlyList<GateRole> Roles
 public sealed record GatePlayer(string RoleId, string BaseId, string SoulId, PeerIdentity BaseHost);
 public sealed record GateDestination(string SceneId, string Version, SceneKind Kind, string Name, PeerIdentity SceneHost);
 public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
-public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y);
+public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
+{
+    public IReadOnlyDictionary<int, JsonElement>? Properties { get; init; }
+}
 public sealed record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
-    IReadOnlyList<GateSceneEntity> Entities);
+    IReadOnlyList<GateSceneEntity> Entities)
+{
+    public long LastSequence { get; init; }
+}
 public sealed record GateMove(double Dx, double Dy, long Sequence, TimeSpan Elapsed);
 
 // SessionId 由 Gate 分配。RPC 失败用 RpcException 表达，只有状态码可以发给浏览器。

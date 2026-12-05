@@ -51,6 +51,15 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--gate-distributed"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await DistributedGateChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS distributed Gate registration, exclusive control, scene move, resume, transition and release.");
+        return 0;
+    }
+
     if (args is ["--character-registration"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

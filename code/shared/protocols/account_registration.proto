@@ -16,6 +16,7 @@ message RegisterAccount {
 
 message AuthenticateAccount {
   AccountCredentials credentials = 1;
+  string gate_session_id = 2;
 }
 
 message CharacterSummary {
@@ -32,6 +33,8 @@ message AccountSummary {
 // 仅供原 Gate 实例在同一 Login 上使用；Gate 将其绑定到已认证连接。
 message AccountSession {
   string token = 1;
+  // Gate 未收到认证回执时也可按自己的连接身份关闭。
+  string gate_session_id = 2;
 }
 
 message AuthenticatedAccount {

@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using TGame;
 using TGame.Server;
 using TGame.Server.Engine;
+using TGame.Server.Gate;
 using TGame.Server.Logic;
 
 const int ProcessArgumentCount = 1;
@@ -69,44 +70,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
 
     var node = app.Services.GetRequiredService<ServerNode>();
-    if (configuration.EntityStorage is not null)
-    {
-        RegistrationServices.Bind(app.Services, node);
-    }
-
-    app.Services.GetRequiredService<EntityRouting>().Bind();
-    app.Services.GetRequiredService<ProcessBroadcast>().Bind();
-    var entityMethods = app.Services.GetRequiredService<EntityMethods>();
-    if (process.Type == ProcessType.BaseSvr)
-    {
-        app.Services.GetRequiredService<PlayerSceneEntry>().Bind(entityMethods);
-        if (configuration.EntityStorage != null)
-        {
-            app.Services.GetRequiredService<PlayerService>().BindGate(node,
-                app.Services.GetRequiredService<EntityDispatcher>(), app.Services.GetRequiredService<IEntityCalls>(),
-                configuration, app.Services.GetRequiredService<ISceneDirectory>());
-        }
-    }
-    if (process.Type == ProcessType.SceneSvr)
-    {
-        app.Services.GetRequiredService<SceneAdmissionService>().Bind(entityMethods);
-        app.Services.GetRequiredService<SceneViewService>().Bind(node.Methods);
-    }
-
-    if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
-    {
-        app.Services.GetRequiredService<BaseEntityService>().Bind(node);
-    }
-
-    if (process.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
-    {
-        app.Services.GetRequiredService<EntityArchiveEndpoint>().Bind();
-    }
-
-    if (process.Type == ProcessType.RouterSvr)
-    {
-        app.Services.GetRequiredService<RouterOwnership>().Bind(node.Methods);
-    }
+    ServerServices.BindProcess(app.Services, node, configuration);
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
 
@@ -133,6 +97,10 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
 
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(connections.Token), lifetime));
+        if (process.Type == ProcessType.GateSvr)
+        {
+            workers.Add(SuperviseAsync(app.Services.GetRequiredService<ServerGatePlayerBackend>().RetryClosuresAsync(stop), lifetime));
+        }
         if (process.Type == ProcessType.LoginSvr && configuration.EntityStorage is not null)
         {
             workers.Add(SuperviseAsync(app.Services.GetRequiredService<LoginAccounts>().ExpireAsync(stop), lifetime));
@@ -143,7 +111,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         if (process.Type == ProcessType.BaseSvr && configuration.EntityStorage is { } archive)
         {
             workers.Add(SuperviseAsync(app.Services.GetRequiredService<PlayerService>().ReapDisconnectedAsync(node,
-                app.Services.GetRequiredService<IEntityCalls>(), configuration, app.Services.GetRequiredService<ISceneDirectory>(), stop), lifetime));
+                app.Services.GetRequiredService<IEntityCalls>(), configuration, app.Services.GetRequiredService<ISceneDirectory>(), zooKeeper, stop), lifetime));
             finalSaves = entities.DrainPersistentOnStopAsync(archive, process, log, stop);
         }
 
@@ -250,7 +218,12 @@ static async Task InitializeApplicationAsync(WebApplication app, ServerProcess p
     });
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 监听配置完成");
-    if (process.Type != ProcessType.GateSvr)
+    if (process.Type == ProcessType.GateSvr)
+    {
+        app.UseWebSockets();
+        app.Services.GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
+    }
+    else
     {
         app.MapGrpcService<LinkService>();
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "gRPC 服务映射完成");

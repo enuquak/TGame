@@ -23,7 +23,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
     {
         methods.BindRequest<SceneSinglePoint, AdmitPlayer, SceneAdmission>(AdmitAsync);
         methods.BindRequest<SceneSinglePoint, TransferPlayer, SceneAdmission>(TransferAsync);
-        methods.BindRequest<SceneSinglePoint, ReleaseScenePlayer, SceneAdmission>(ReleaseAsync);
+        methods.BindRequest<SceneSinglePoint, ReleaseScenePlayer, SceneAdmission>((_, request, stop) => ReleaseAsync(request, stop));
         methods.BindRequest<PlayerSoul, GetSoulLocation, SoulLocation>((soul, _, stop) =>
         {
             stop.ThrowIfCancellationRequested();
@@ -163,7 +163,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
     {
         var point = admission.Point;
         var existing = entities.Find(soulId);
-        var soul = await souls.BindAsync(admission.BaseId, soulId, admission.Stop.Token);
+        var soul = await souls.BindAsync(admission.BaseId, soulId, admission.Stop.Token, admission.Request.Controller);
         try
         {
             if (!admission.Callers.Any(token => !token.IsCancellationRequested))
@@ -196,7 +196,42 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         }
     }
 
-    private async Task<SceneAdmission> ReleaseAsync(SceneSinglePoint point, ReleaseScenePlayer request, CancellationToken stop)
+    // Base 代际已失效时，Gate 仍可经已有 Scene 链路收回自己的旧 Soul。
+    internal void BindGate(ServerNode node)
+    {
+        node.Methods.Bind<ReleaseGatePlayer, Google.Protobuf.WellKnownTypes.Empty>((peer, request, stop) =>
+        {
+            var key = request.Control;
+            PlayerControlIdentity.Validate(peer, key);
+            return logic.InvokeAsync(async () =>
+            {
+                var scoped = new ReleaseScenePlayer
+                {
+                    BaseId = key.PlayerId, SoulId = key.SoulId, Controller = PlayerControlIdentity.ControllerId(peer, key)
+                };
+                await ConfirmReleaseAsync(scoped, release => ReleaseAsync(release, stop));
+                return new Google.Protobuf.WellKnownTypes.Empty();
+            }, stop);
+        });
+    }
+
+    internal static async Task ConfirmReleaseAsync(ReleaseScenePlayer release, Func<ReleaseScenePlayer, Task<SceneAdmission>> send)
+    {
+        var found = await send(release);
+        if (found.Version.Length == 0)
+        {
+            return;
+        }
+
+        release.Version = found.Version;
+        var result = await send(release);
+        if (result.Version.Length != 0)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "Visit changed during release."));
+        }
+    }
+
+    private async Task<SceneAdmission> ReleaseAsync(ReleaseScenePlayer request, CancellationToken stop)
     {
         if (request.Controller.Length == 0 || !IdText.IsValid(request.BaseId) || !IdText.IsValid(request.SoulId))
         {

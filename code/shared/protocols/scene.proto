@@ -3,6 +3,7 @@ package tgame.business;
 option csharp_namespace = "TGame.Business";
 
 message GetPlayerPair {}
+message GetControlledPair { string controller = 1; }
 
 message PlayerPair {
   string base_id = 1;

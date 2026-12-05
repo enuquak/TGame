@@ -10,7 +10,7 @@ public sealed partial class PlayerService
 {
     private sealed record Owner(PeerIdentity Gate, PlayerControl Control, string DisplayName)
     {
-        public string Controller => FormattableString.Invariant($"{Gate.Name}/{Gate.Generation}/{Control.SessionId}");
+        public string Controller => PlayerControlIdentity.ControllerId(Gate, Control);
         public bool EnteredOrPending;
         public bool Closing;
         public string Version = "";
@@ -41,11 +41,21 @@ public sealed partial class PlayerService
     }
 
     internal void BindGate(ServerNode node, EntityDispatcher local, IEntityCalls routes,
-        ServerConfiguration configuration, ISceneDirectory directory)
+        ServerConfiguration configuration, ISceneDirectory directory, EntityMethods methods)
     {
+        methods.BindRequest<Player, GetControlledPair, PlayerPair>((player, request, _) =>
+        {
+            if (!owners.TryGetValue(player.Id, out var owner) || owner.Closing || owner.Controller != request.Controller)
+            {
+                throw AccountDirectory.Error(StatusCode.FailedPrecondition, "The admitting controller is no longer current.");
+            }
+
+            return Task.FromResult(new PlayerPair { BaseId = player.Id, SoulId = player.SoulId });
+        });
+
         node.Methods.Bind<ClaimGatePlayer, Empty>((peer, request, stop) =>
         {
-            Validate(peer, request.Control);
+            PlayerControlIdentity.Validate(peer, request.Control);
             return WithPlayerAsync(request.Control.PlayerId, async () =>
             {
                 var key = request.Control;
@@ -104,22 +114,11 @@ public sealed partial class PlayerService
 
         node.Methods.Bind<ReleaseGatePlayer, Empty>((peer, request, stop) =>
         {
-            Validate(peer, request.Control);
+            PlayerControlIdentity.Validate(peer, request.Control);
             return ReleaseAsync(peer, request, routes, configuration, directory, stop);
         }, queueOnReceive: true);
     }
 
-    private static void Validate(PeerIdentity peer, PlayerControl? key)
-    {
-        LoginAccounts.RequirePeer(peer, ProcessType.GateSvr);
-        if (key == null ||
-            !Guid.TryParseExact(key.SessionId, "N", out _) ||
-            !IdText.IsValid(key.PlayerId) ||
-            !IdText.IsValid(key.SoulId))
-        {
-            throw AccountDirectory.Error(StatusCode.InvalidArgument, "Invalid scoped control identity.");
-        }
-    }
 
     private Task<Empty> ReleaseAsync(PeerIdentity peer, ReleaseGatePlayer request, IEntityCalls routes,
         ServerConfiguration configuration, ISceneDirectory directory, CancellationToken stop)
@@ -145,16 +144,8 @@ public sealed partial class PlayerService
                 {
                     Controller = scope.Controller, BaseId = key.PlayerId, SoulId = key.SoulId, Version = scope.Version
                 };
-                var found = await routes.CallAsync<SceneAdmission>(entry.EntryId, release, stop);
-                if (found.Version.Length > 0)
-                {
-                    release.Version = found.Version;
-                    var result = await routes.CallAsync<SceneAdmission>(entry.EntryId, release, stop);
-                    if (result.Version.Length > 0)
-                    {
-                        throw AccountDirectory.Error(StatusCode.Unavailable, "Visit changed during release.");
-                    }
-                }
+                await SceneAdmissionService.ConfirmReleaseAsync(release,
+                    message => routes.CallAsync<SceneAdmission>(entry.EntryId, message, stop));
             }
 
             if (current)
@@ -168,7 +159,7 @@ public sealed partial class PlayerService
     }
 
     internal async Task ReapDisconnectedAsync(ServerNode node, IEntityCalls routes, ServerConfiguration configuration,
-        ISceneDirectory directory, CancellationToken stop)
+        ISceneDirectory directory, ZooKeeperProxy registry, CancellationToken stop)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(5));
         while (await timer.WaitForNextTickAsync(stop))
@@ -180,9 +171,15 @@ public sealed partial class PlayerService
             {
                 try
                 {
+                    if (!owner.Closing && await registry.GetProcessGenerationAsync(owner.Gate.Name, stop) == owner.Gate.Generation)
+                    {
+                        // 短暂断链仍可由原 Gate 重连，只有临时占号确已失效才回收。
+                        continue;
+                    }
+
                     await ReleaseAsync(owner.Gate, new ReleaseGatePlayer { Control = owner.Control }, routes, configuration, directory, stop);
                 }
-                catch (RpcException)
+                catch (Exception error) when (error is RpcException or IOException or TimeoutException or org.apache.zookeeper.KeeperException)
                 {
                     // 标记仍保留，下轮重试直到最终存档与 Soul 离场均已确认。
                 }

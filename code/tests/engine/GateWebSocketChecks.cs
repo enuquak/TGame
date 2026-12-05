@@ -122,7 +122,7 @@ internal static class GateWebSocketChecks
         await app.StopAsync(stop);
     }
 
-    private static async Task<JsonElement> CallAsync(ClientWebSocket socket, string op, object data, CancellationToken stop)
+    internal static async Task<JsonElement> CallAsync(ClientWebSocket socket, string op, object data, CancellationToken stop)
     {
         var id = Guid.NewGuid().ToString("N");
         var bytes = JsonSerializer.SerializeToUtf8Bytes(new { id, op, data });
