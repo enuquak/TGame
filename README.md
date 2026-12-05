@@ -312,3 +312,4 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 - [初版 Monster 生成与展示](docs/superpowers/plans/2026-12-06-scene-monster.md)
 - [树、草与鱼的场景资源](docs/superpowers/plans/2026-12-06-scene-resources.md)
 - [物品定义、背包与入包重试](docs/superpowers/plans/2026-12-06-items-inventory.md)
+- [资源采集与 NPC 交谈](docs/superpowers/plans/2026-12-06-scene-interaction.md)
