@@ -2,7 +2,7 @@
 
 以游戏服务器开发为主，配套一个在浏览器中运行的简易客户端，用于验证服务器功能和游戏逻辑。
 
-下一阶段见[实体系统规划](#第二阶段实体系统规划)。按小提案逐项实现、review 和合并；规划中的能力不代表当前已经实现。
+当前玩家入口与进程关系见[服务器架构与进程拓扑](code/agents/服务器架构与进程拓扑.md)。[实体系统规划](#第二阶段实体系统规划)保留 E01–E25 的提案范围与后续设想。
 
 ## 项目文件结构
 
@@ -19,6 +19,17 @@
 ## 查看提交差异
 
 在 GitHub 切换到事项分支后，打开 **Commits** 并选择某次提交，即可查看该次提交的文件增删。要查看分支尚未合入 `main` 的全部改动，使用 **Compare**，将 `base` 设为 `main`，`compare` 设为事项分支。分支合并后，单次提交的 diff 仍可查看。
+
+## 打开浏览器客户端
+
+从仓库根目录执行以下命令。首次启动前，按下节准备 ZooKeeper 和 MongoDB 连接，并为 DBMgr 配置 `TGAME_DBMGR_MONGO_PASSWORD`。
+
+```powershell
+dotnet publish code/client/app/TGame.Client.csproj -c Debug -p:PublishTrimmed=false -p:WasmBuildNative=false
+.\tools\scripts\StartAll.bat
+```
+
+等 GateSvr 的日志出现 `PROCESS_READY`，在同一实例的 `BROWSER_LISTEN` 记录中复制 `detail` 的地址，例如 `http://127.0.0.1:<本轮端口>/`，直接在本机浏览器打开。首页、WASM、`/play/main` 和 `/play/scene` 使用同一 HTTP/1 端口。每个进程的 `LISTEN` 记录及 ZooKeeper 发布的地址均指向内部 HTTP/2 LinkService。两个端口都由系统分配，可并行启动多个 GateSvr。GateSvr 只从仓库下的 `build/publish/TGame.Client/debug/wwwroot` 提供客户端文件；客户端尚未发布时首页返回 503，发布后重启 GateSvr 即可。其他进程可独立启动。
 
 ## 独立起停脚本
 
@@ -67,12 +78,12 @@ Windows 上双击 `tools\scripts\Start-ServerConsole.bat`，或在项目根目�
 
 服务端通过 `TGAME_SERVER_CONFIG` 显式选择 YAML 文件；未选择或基础配置不完整时拒绝启动。进程基础框架要求环境名、相对运行目录、进程数量与拓扑以及完整 `zooKeeperOptions` 配置，`loggingMinimumLevel` 可选，默认 `INFO`。启动不要求数据库地址、账号或密码；独立存储工具使用时自行校验所需配置与凭据。
 
-[server.yaml](code/server/config/server.yaml) 是本地默认入口，脚本与控制台优先使用 `TGAME_SERVER_CONFIG` 指定的入口。它通过 `include: [ops, process]` 引用同目录的两个文件；各文件独立解析后合并顶层字段，重名直接失败，YAML 锚点和别名只在单文件内有效。Engine 的 `ServerConfiguration` 一次解析、严格绑定并校验核心配置、数量和拓扑；宿主将该实例及其持有的 `Group`、ZooKeeper/ID 选项注册为 IoC 单例，不另建宿主配置对象，也不自动热重载。启动器直接传递源配置路径，重新接管和补起也读取源配置，不保存独立 YAML 快照。
+[server.yaml](code/server/config/server.yaml) 是本地默认入口，脚本与控制台优先使用 `TGAME_SERVER_CONFIG` 指定的入口。它通过 `include: [ops, process, scene]` 引用同目录的三个文件；各文件独立解析后合并顶层字段，重名直接失败，YAML 锚点和别名只在单文件内有效。Engine 的 `ServerConfiguration` 一次解析、严格绑定并校验核心配置、数量和拓扑；宿主将该实例及其持有的 `Group`、ZooKeeper/ID 选项注册为 IoC 单例，不另建宿主配置对象，也不自动热重载。启动器直接传递源配置路径，重新接管和补起也读取源配置，不保存独立 YAML 快照。
 
 总入口示例（其引用文件也必须存在）：
 
 ```yaml
-include: [ops, process]
+include: [ops, process, scene]
 environment: test
 loggingMinimumLevel: DEBUG
 runDirectory: logs/server-runs
@@ -104,7 +115,7 @@ dotnet run --project tools/server-console/tests/ServerConsole.Check.csproj -- --
 
 宿主启动依次完成日志 → 配置 → 构建 IoC 根容器 → ZooKeeper 会话与空地址临时占号 → ID → 监听及主动依赖连接 → 地址发布 → `PROCESS_READY`。首次启动要求每种主动目标类型达到配置数量，`FirstLinks` 达标后完成一次，`ServerNode.Ready` 由其完成状态派生并保持为真；无主动依赖的 RouterSvr 可直接就绪，不等入站。依赖断线只影响对应连接与 RPC，发现和重连持续运行。连接握手只交换进程身份。
 
-当前所有监听地址均为本机 HTTP，不加载或管理 TLS 证书。GateSvr 使用 HTTP/1.1，尚未接入客户端业务接口；其余进程使用 HTTP/2 承载内部 gRPC。
+所有进程（含 GateSvr）都在本机回环地址的随机端口提供内部 HTTP/2 `LinkService`。`LISTEN` 记录该内部地址。首次连接门槛满足后，宿主只将这个地址发布到 ZooKeeper。GateSvr 另用一个回环随机端口，以 HTTP/1.1 同源提供客户端首页、WASM 资源及 `/play/main`、`/play/scene` 两条 WebSocket。浏览器入口取自该 Gate 实例 `BROWSER_LISTEN` 记录的 `detail`。
 
 服务端入口 [Program.cs](code/server/app/Program.cs) 只接受 `<进程类型>`，例如 `SceneSvr`；运行目录优先读取 `TGAME_SERVER_RUN_DIRECTORY`，未设置时使用源配置的 `runDirectory`，相对进程工作目录解析。脚本与控制台均把工作目录设为仓库根目录，并预先创建本轮运行目录。类型启动后通过 ZooKeeper 自动抢占从 1 开始的空闲实例编号，统一生成为 `SceneSvr1`、`SceneSvr2` 等名称。空地址节点不参与服务发现，但可证明尚未发布地址的主动连接方持有合法身份。强制终止后，旧节点在会话过期时删除；期间新进程可抢占其他空闲编号。
 
@@ -121,7 +132,7 @@ dotnet build/bin/TGame.Server/debug/TGame.Server.dll RouterSvr
 
 独立引擎项目 [TGame.Server.Engine.csproj](code/server/engine/TGame.Server.Engine.csproj) 承担进程拓扑、gRPC 接入、连接管理、服务发现、基础 RPC、日志与 ID；可以单独构建，不引用宿主或业务 Shared。宿主 [TGame.Server.csproj](code/server/app/TGame.Server.csproj) 显式引用 Engine 与 Shared，使用 .NET 内置 IoC 容器组装进程服务；ZK、ID 和节点使用共享实例，使用方通过构造函数接收依赖。配置显式加载并注入；日志在配置加载前创建，注册到容器共享，由宿主最后释放以记录启动与清理失败。
 
-基础 RPC 通过 `ServerNode.CallPeerAsync<TReply>` 直接向已连接的进程实例发送请求，支持请求关联、错误、超时、取消和断线。当前没有业务处理入口，收到请求返回 `Unimplemented`；RouterSvr 不转发请求到第三个进程。连接服务和信封定义见 [transport.proto](code/server/engine/protocols/transport.proto)，通过 `Any` 承载负载。引擎协议生成到 `code/server/engine/generated/protocols/`，业务 [profile.proto](code/shared/protocols/profile.proto) 生成到 `code/shared/generated/protocols/`；控制台导出命令同时处理两者。
+基础 RPC 通过 `ServerNode.CallPeerAsync<TReply>` 直接向已连接的进程实例发送请求，支持请求关联、错误、超时、取消和断线。接收端按消息类型调用已绑定的方法，未绑定的方法返回 `Unimplemented`。实体 RPC 经 RouterSvr 查询归属并转发到持有实体的进程。连接服务和信封定义见 [transport.proto](code/server/engine/protocols/transport.proto)，通过 `Any` 承载负载。引擎协议生成到 `code/server/engine/generated/protocols/`，业务 [profile.proto](code/shared/protocols/profile.proto) 生成到 `code/shared/generated/protocols/`；控制台导出命令同时处理两者。
 
 唯一 ID 通过注入的 `IdGenerator` 实例调用 `ids.GenId()` 生成，宿主显式初始化容器中的共享实例，通过同一 ZooKeeper 代理申请雪花 worker 编号；worker 编号与进程实例编号独立。基础框架用于请求和连接 ID，保留的存储工具用于缓存占用标记，详见[统一 ID 生成](docs/雪花ID.md)。各进程需统一重新构建并重启，不能混用旧实体协议与当前基础协议。
 
@@ -129,7 +140,7 @@ dotnet build/bin/TGame.Server/debug/TGame.Server.dll RouterSvr
 
 [MongoStorageSettings](code/server/engine/configuration/MongoStorageSettings.cs) 是 Engine 中的纯配置类型；[MongoStorage](code/server/logic/storage/MongoStorage.cs) 在 logic 中负责客户端创建与连接检查。`MongoStorageSettings.Load` 要求完整有效的服务器配置，不接受只有 Mongo 节的片段；[ops.yaml](code/server/config/ops.yaml) 提供独立 MongoDB 配置示例。调用方显式提供密码，配置文件不保存密码。DBMgrSvr 进程启动不调用这些工具，也不以数据库检查决定就绪。
 
-[ProfileStore](code/server/logic/storage/ProfileStore.cs) 与 [StorageConnections](code/server/logic/storage/StorageConnections.cs) 保留 MongoDB/Redis 存储能力，使用时要求完整的存储字段与配置指定的凭据变量。本地示例变量为 `TGAME_MONGO_PASSWORD` 和 `TGAME_REDIS_PASSWORD`。这些工具没有进程 RPC 入口；只有独立存储操作和存储联调需要准备对应数据库及凭据。
+[ProfileStore](code/server/logic/storage/ProfileStore.cs) 与 [StorageConnections](code/server/logic/storage/StorageConnections.cs) 保留 MongoDB/Redis 存储能力，使用时要求完整的存储字段与配置指定的凭据变量。本地示例变量为 `TGAME_MONGO_PASSWORD` 和 `TGAME_REDIS_PASSWORD`。Profile 存储工具供独立调用。生产玩家流程由 DBMgrSvr 按需连接 MongoDB，账号、角色目录和 Player 存档使用 `mongo.passwordVariables.dbmgr` 指定的凭据。
 
 ## 云服务器连接
 
@@ -183,7 +194,7 @@ pwsh -NoProfile -File .\tools\scripts\powershell\Connect-Server.ps1 -RemoteComma
 
 ## 第二阶段实体系统规划
 
-本节记录实体系统的拆分提案与讨论结论。第一版覆盖进程逻辑线程、实体生命周期与通信、ProcessSinglePoint、属性封装及存盘。Scene 双实体关系、实体迁移、AOI 和客户端属性同步见后续规划。
+本节记录 E01–E25 当时的拆分提案与讨论结论。第一版覆盖进程逻辑线程、实体生命周期与通信、ProcessSinglePoint、属性封装及存盘。Scene 双实体关系、实体迁移、AOI 和客户端属性同步见后续规划。
 
 ### 提交、review 与合并方式
 
@@ -287,7 +298,9 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 - **E19–E20**：确定文档结构、字段标识、数据结构版本、存档版本以及保存请求标识；区分脏版本与数据库并发版本，明确超时后结果未知时的重试流程。存储请求建议复用 BaseSvr ↔ DBMgrSvr 直连作为进程级服务调用，不改变普通实体 RPC 经 RouterSvr 的规则。
 - **E21–E24**：定时和最终保存建议默认差量，首次保存全量；普通新建是否强制立即写库由业务入口明确。落实保存超时、队列容量、周期、最终保存失败后的重试与退出行为。正常销毁的最终存盘是已确定要求，不能退化为发出通知就释放对象。
 
-### 后续规划：本轮不实施
+### E25 当时的后续规划
+
+下表保留当时的设想。此后已落地场景实例 SinglePoint、玩家双实体和 AOI 可见状态同步。当前 `PlayerSoul` 使用 Player 存档里的固定 `SoulId`，角色在主场景与副本间往返时保留该 ID。
 
 | 事项 | 保留的约束 | 后续需要解决 |
 | --- | --- | --- |

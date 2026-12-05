@@ -5,6 +5,13 @@ const int ExternalTimeoutSeconds = 60;
 
 try
 {
+    if (args is ["--gate-client-host"])
+    {
+        await BrowserHost.RunAsync(null, 10, checkClient: true);
+        Console.WriteLine("PASS Gate internal HTTP/2 LinkService and isolated HTTP/1 browser assets and WebSockets.");
+        return 0;
+    }
+
     if (args is ["--browser-host", var webRoot, var duration] && int.TryParse(duration, out var seconds))
     {
         await BrowserHost.RunAsync(webRoot, seconds);

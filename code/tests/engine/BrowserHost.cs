@@ -1,7 +1,4 @@
-using System.Net;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,10 +10,10 @@ using TGame.Server.Logic;
 
 internal static class BrowserHost
 {
-    internal static async Task RunAsync(string webRoot, int seconds)
+    internal static async Task RunAsync(string? webRoot, int seconds, bool checkClient = false)
     {
-        webRoot = Path.GetFullPath(webRoot);
-        if (seconds is < 1 or > 600 || !File.Exists(Path.Combine(webRoot, "_framework", "blazor.webassembly.js")))
+        var publishedRoot = Path.GetFullPath(webRoot ?? GateWebSockets.ClientPublishRoot);
+        if (seconds is < 1 or > 600 || !File.Exists(Path.Combine(publishedRoot, "_framework", "blazor.webassembly.js")))
         {
             throw new ArgumentException("Expected the published Blazor wwwroot and a duration of 1–600 seconds.");
         }
@@ -103,17 +100,20 @@ internal static class BrowserHost
                 Console.WriteLine($"C05_SCENE {scene.Kind} {location.SceneId} {location.EntryId}");
             }
 
-            var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions { WebRootPath = webRoot });
+            var builder = WebApplication.CreateSlimBuilder();
             builder.Logging.ClearProviders();
-            builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+            builder.Services.AddGrpc();
+            builder.Services.AddSingleton(gateRoot.GetRequiredService<ServerNode>());
             await using var app = builder.Build();
-            app.UseDefaultFiles();
-            app.UseStaticFiles(new StaticFileOptions { ServeUnknownFileTypes = true,
-                ContentTypeProvider = new FileExtensionContentTypeProvider() });
-            app.UseWebSockets();
-            gateRoot.GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
-            await app.StartAsync(deadline.Token);
-            Console.WriteLine($"C05_URL {app.Urls.Single()}");
+            var addresses = await ProcessHost.StartAsync(app, gateRoot.GetRequiredService<GateWebSockets>(), webRoot, deadline.Token);
+            Console.WriteLine($"C05_URL {addresses.Browser}");
+            if (checkClient)
+            {
+                await GateClientHostChecks.RunAsync(new Uri(addresses.Browser!), new Uri(addresses.Peer), publishedRoot, deadline.Token);
+                await app.StopAsync(deadline.Token);
+                return;
+            }
+
             // 自动化通过子进程 stdin 请求正常停机；手动使用 Ctrl+C 或到期停机。
             if (Console.IsInputRedirected)
             {

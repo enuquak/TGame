@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net.WebSockets;
+using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.FileProviders;
 using Grpc.Core;
 
 namespace TGame.Server.Gate;
@@ -9,7 +11,37 @@ public sealed class GateWebSockets(IGatePlayerBackend backend, TimeProvider? tim
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, GateMainSession> tickets = new(StringComparer.Ordinal);
 
-    // 宿主在路由之前启用 UseWebSockets，并在 GateSvr 上映射此实例。
+    internal const string ClientPublishRoot = "build/publish/TGame.Client/debug/wwwroot";
+
+    internal void MapPlayerHost(IApplicationBuilder app, string? publishedRoot)
+    {
+        // 脚本与控制台把仓库根目录用作 ContentRoot；只挂载客户端的发布产物。
+        var environment = app.ApplicationServices.GetRequiredService<IWebHostEnvironment>();
+        var root = Path.GetFullPath(publishedRoot ?? ClientPublishRoot, environment.ContentRootPath);
+        var published = File.Exists(Path.Combine(root, "index.html")) && File.Exists(Path.Combine(root, "_framework", "blazor.webassembly.js"));
+        if (published)
+        {
+            var files = new PhysicalFileProvider(root);
+            app.ApplicationServices.GetRequiredService<IHostApplicationLifetime>().ApplicationStopped.Register(files.Dispose);
+            var types = new FileExtensionContentTypeProvider();
+            types.Mappings[".dat"] = "application/octet-stream";
+            app.UseDefaultFiles(new DefaultFilesOptions { FileProvider = files });
+            app.UseStaticFiles(new StaticFileOptions { FileProvider = files, ContentTypeProvider = types });
+        }
+
+        app.UseWebSockets();
+        app.UseRouting();
+        app.UseEndpoints(endpoints =>
+        {
+            if (!published)
+            {
+                endpoints.MapGet("/", () => Results.Text("请先发布客户端，再重启 GateSvr。", statusCode: StatusCodes.Status503ServiceUnavailable));
+            }
+
+            MapGateEndpoints(endpoints);
+        });
+    }
+
     public void MapGateEndpoints(IEndpointRouteBuilder endpoints)
     {
         string[] methods = [HttpMethods.Get, HttpMethods.Connect];

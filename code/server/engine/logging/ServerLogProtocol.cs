@@ -4,6 +4,7 @@ public static class ServerLogEvents
 {
     public const string InitStepCompleted = "INIT_STEP_COMPLETED";
     public const string Listen = "LISTEN";
+    public const string BrowserListen = "BROWSER_LISTEN";
     public const string ProcessFailed = "PROCESS_FAILED";
     public const string ProcessReady = "PROCESS_READY";
     public const string ZkRegister = "ZK_REGISTER";

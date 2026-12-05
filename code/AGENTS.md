@@ -14,11 +14,11 @@
 
 进程级服务由 App 的单个 IoC 根容器组装，通过构造函数接收依赖并调用实例方法，例如 `zooKeeper.RegisterProcessAsync(...)`、`ids.GenId()`；不保留静态服务入口或全局服务定位器，遵循[单例调用](agents/项目协作规范.md#单例调用)约定。日志在配置加载前创建并注册为共享实例，由 App 最后释放。
 
-配置统一由 Engine 的 `ServerConfiguration` 加载 `server.yaml` 及其 include 文件，同一实例持有配置值、数量计划和类型连接规则；App 将该实例及其持有的类型选项注册为根容器单例，运行期间不重复加载，配置只从 YAML 加载到内存，不提供文件写回接口；启动器直接传递源配置路径，不保存配置快照，本轮运行目录通过 `EngineEnvironment.RunDirectory` 传递。纯存储配置类型归属 Engine，数据库驱动与存储实现仍归属 logic。
+配置统一由 Engine 的 `ServerConfiguration` 加载 `server.yaml` 及其 include 文件，同一实例持有配置值、数量计划和类型连接规则；App 将该实例及其持有的类型选项注册为根容器单例，运行期间不重复加载，配置只从 YAML 加载到内存，不提供文件写回接口；启动器直接传递源配置路径，不保存配置快照，本轮运行目录通过 `EngineEnvironment.RunDirectory` 传递。纯存储配置类型归属 Engine，数据库驱动与存储实现仍归属 logic。DBMgrSvr 在账号、角色目录或实体存档首次访问 MongoDB 时校验所需配置和凭据。
 
 进程拓扑、连接管理、服务发现、基础通信、日志和 ID 放在 `server/engine/`；独立存储与业务逻辑放在 `server/logic/`。BaseSvr 和 DBMgrSvr 在地址发布并记录 `PROCESS_READY` 后各创建一个进程级 SinglePoint。SceneSvr 按场景配置创建本机实例，场景级 SinglePoint 完成 Router 登记后，才在 ZooKeeper 发布入口。实体经当前全部 RouterSvr 确认登记后才可调用，进程就绪独立于实体就绪。ProfileSvr 业务按需接入。`shared/` 仅承载业务共享协议、类型与数据；引擎协议和基础类型归属 Engine，引擎不得引用业务 Shared、宿主或业务实现。`app` 显式引用 Engine 与 Shared，负责启动与组装。
 
-启动依次完成日志、配置、ZooKeeper 会话与空地址临时占号、ID 初始化、监听及依赖连接，最后发布可发现的服务地址并记录 `PROCESS_READY`。主动连接依赖必须无环；`process.yaml` 的 `processes` 同时定义控制台初始启动数量与各类型首次连接门槛，由注入的 `ServerGroup` 提供。`FirstLinks` 在每种主动目标类型的已握手不同实例数达到门槛后完成一次；完成前 `Ready` 为假，完成后保持为真，运行期部分或全部依赖断开都不撤销就绪。门槛为 `0` 的类型不阻塞首次启动，仍持续发现并连接；无主动依赖可直接就绪，不等待入站连接。连接数量不设上限，全部断开不撤销 `FirstLinks` 或 `Ready`，仍接受入站连接并持续发现、重连；断线只影响对应连接和 RPC，未连接调用返回 `Unavailable`，待处理调用失败。入站接收端必须已就绪，主动连接方只需持有有效临时占号，无需提前发布地址。基础 RPC 通过 `CallPeerAsync` 向已连接的进程实例发送请求；未接入业务处理时返回 `Unimplemented`。
+启动依次完成日志、配置、ZooKeeper 会话与空地址临时占号、ID 初始化、监听及依赖连接，达到首次连接门槛后，将内部 HTTP/2 `LinkService` 地址发布到 ZooKeeper 并记录 `PROCESS_READY`。所有进程的 `LISTEN` 都记录内部地址。GateSvr 另用本机随机 HTTP/1.1 端口同源提供首页和两条玩家 WebSocket，地址记在 `BROWSER_LISTEN` 的 `detail` 中。主动连接依赖必须无环；`process.yaml` 的 `processes` 同时定义控制台初始启动数量与各类型首次连接门槛，由注入的 `ServerGroup` 提供。`FirstLinks` 在每种主动目标类型的已握手不同实例数达到门槛后完成一次；完成前 `Ready` 为假，完成后保持为真，运行期部分或全部依赖断开都不撤销就绪。门槛为 `0` 的类型不阻塞首次启动，仍持续发现并连接；无主动依赖可直接就绪，不等待入站连接。连接数量不设上限，全部断开不撤销 `FirstLinks` 或 `Ready`，仍接受入站连接并持续发现、重连；断线只影响对应连接和 RPC，未连接调用返回 `Unavailable`，待处理调用失败。入站接收端必须已就绪，主动连接方只需持有有效临时占号，无需提前发布地址。基础 RPC 通过 `CallPeerAsync` 向已连接的进程实例发送请求；未接入业务处理时返回 `Unimplemented`。
 
 代码按[可读性约定](agents/项目协作规范.md#代码可读性)组织：控制语句即使只有一条语句也要使用完整花括号；逻辑段落之间适当留空行，优先使用 early return 减少嵌套；复杂条件与赋值拆开书写，避免复合或嵌套三元表达式，多阶段链式表达式按步骤展开；超过两个 `||` 的判断每个条件独占一行，`||` 放在行尾，后续条件对齐；无依赖且可安全交换的相邻变量声明，建议按声明前缀长度从短到长排序。
 

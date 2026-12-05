@@ -1,7 +1,4 @@
-using System.Net;
 using System.Diagnostics;
-using Microsoft.AspNetCore.Server.Kestrel.Core;
-using Microsoft.Extensions.Options;
 using TGame;
 using TGame.Server;
 using TGame.Server.Engine;
@@ -77,7 +74,15 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     var logicThread = app.Services.GetRequiredService<LogicThread>();
     logicThread.Start();
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(LogicThread)} 已启动");
-    await InitializeApplicationAsync(app, process, log);
+    var gate = process.Type == ProcessType.GateSvr ? app.Services.GetRequiredService<GateWebSockets>() : null;
+    var addresses = await ProcessHost.StartAsync(app, gate);
+    log.Info(ServerLogEvents.Listen, process.Role, detail: addresses.Peer);
+    if (addresses.Browser != null)
+    {
+        log.Info(ServerLogEvents.BrowserListen, process.Role, detail: addresses.Browser);
+    }
+
+    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 初始化完成");
 
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping);
     var stop = lifetime.Token;
@@ -123,7 +128,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         using (var publicationTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
         {
             publicationTimeout.CancelAfter(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
-            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), publicationTimeout.Token);
+            await zooKeeper.RegisterProcessAsync(process, addresses.Peer, publicationTimeout.Token);
         }
 
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
@@ -209,31 +214,6 @@ static WebApplication CreateApplication(ServerConfiguration configuration, GameL
     return builder.Build();
 }
 
-static async Task InitializeApplicationAsync(WebApplication app, ServerProcess process, GameLog log)
-{
-    var serverOptions = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
-    serverOptions.Listen(IPAddress.Loopback, 0, listen =>
-    {
-        listen.Protocols = process.Type == ProcessType.GateSvr ? HttpProtocols.Http1 : HttpProtocols.Http2;
-    });
-
-    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 监听配置完成");
-    if (process.Type == ProcessType.GateSvr)
-    {
-        app.UseWebSockets();
-        app.Services.GetRequiredService<GateWebSockets>().MapGateEndpoints(app);
-    }
-    else
-    {
-        app.MapGrpcService<LinkService>();
-        log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "gRPC 服务映射完成");
-    }
-
-    await app.StartAsync();
-    var address = app.Urls.Single();
-    log.Info(ServerLogEvents.Listen, process.Role, detail: address);
-    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 初始化完成");
-}
 
 static async Task WatchZooKeeperSessionAsync(ZooKeeperProxy zooKeeper, CancellationToken stop)
 {
