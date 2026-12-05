@@ -66,7 +66,7 @@ public sealed partial class SceneVisit
             lastAttack = now;
             result.Accepted = true;
             result.Hit = true;
-            monster.TakeHit(player.BaseAttack);
+            monster.TakeHit(player, player.BaseAttack);
             result.Hp = monster.Hp;
             result.MaxHp = monster.MaxHp;
             result.Dead = result.Hp == 0;
@@ -84,7 +84,7 @@ public sealed partial class SceneVisit
 
 public sealed partial class SceneMonster
 {
-    internal void TakeHit(int damage)
+    internal void TakeHit(PlayerSoul attacker, int damage)
     {
         if (Scene == null || Hp <= 0)
         {
@@ -98,6 +98,7 @@ public sealed partial class SceneMonster
             Intent = MonsterIntent.Wait;
             Status = NodeStatus.Success;
             RefreshVisibility(terminal: true);
+            NotifyDeath(attacker);
         }
     }
 }

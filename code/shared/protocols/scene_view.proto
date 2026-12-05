@@ -42,7 +42,14 @@ message VisibilityEdge {
   optional int32 hp = 5;
 }
 
+message EncounterProgress {
+  int32 wave = 1;
+  int32 total_waves = 2;
+  bool completed = 3;
+}
+
 message SceneView {
+  EncounterProgress encounter = 9;
   string scene_id = 1;
   string version = 2;
   string self_id = 3;

@@ -109,20 +109,21 @@ public sealed partial class SceneMonster
 
 public sealed partial class SceneSinglePoint
 {
-    internal async Task RunSimulationAsync(SceneDefinition definition, TimeProvider clock, CancellationToken stop)
+    internal async Task RunSimulationAsync(SceneDefinition definition, EntityManager entities, TimeProvider clock, CancellationToken stop)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var refills = RunRefillsAsync(definition, lifetime.Token);
         var monsters = RunMonstersAsync(clock, lifetime.Token);
-        await Task.WhenAny(refills, monsters);
+        var waves = RunWavesAsync(entities, lifetime.Token);
+        await Task.WhenAny(refills, monsters, waves);
         lifetime.Cancel();
-        await Task.WhenAll(refills, monsters);
+        await Task.WhenAll(refills, monsters, waves);
     }
 
     private async Task RunMonstersAsync(TimeProvider clock, CancellationToken stop)
     {
         var monsters = residents.Values.Select(creation => creation.GetAwaiter().GetResult()).OfType<SceneMonster>().ToArray();
-        if (monsters.Length == 0)
+        if (monsters.Length == 0 && waveMonsters.Count == 0)
         {
             await Task.Delay(Timeout.InfiniteTimeSpan, stop);
             return;
@@ -133,6 +134,10 @@ public sealed partial class SceneSinglePoint
         {
             logic.VerifyAccess();
             foreach (var monster in monsters)
+            {
+                monster.Tick(Scene);
+            }
+            foreach (var monster in waveMonsters)
             {
                 monster.Tick(Scene);
             }

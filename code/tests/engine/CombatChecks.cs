@@ -30,7 +30,7 @@ internal static class CombatChecks
         SoulId = player.Id, SceneId = player.Scene!.Id, Version = player.Visit.Version, TargetId = monster.Id, Sequence = 1
     };
 
-    private static Task<SceneView> View(PeerRpcMethods methods, PlayerSoul player, long? after = null)
+    internal static Task<SceneView> View(PeerRpcMethods methods, PlayerSoul player, long? after = null)
     {
         var request = new GetSceneView { SoulId = player.Id, SceneId = player.Scene!.Id, Version = player.Visit.Version };
         if (after is { } revision)

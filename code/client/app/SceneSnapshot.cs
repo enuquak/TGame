@@ -19,7 +19,7 @@ public sealed record SceneEntity(string Id, string Kind, string Name, double X, 
     }
 }
 
-public sealed record SceneSnapshot(string SceneId, string Version, string Kind, string Name,
+public sealed partial record SceneSnapshot(string SceneId, string Version, string Kind, string Name,
     SceneEntity Self, IReadOnlyList<SceneEntity> Entities, IReadOnlyList<string> Deaths)
 {
     public const string World = "World";
@@ -58,6 +58,9 @@ public sealed record SceneSnapshot(string SceneId, string Version, string Kind, 
         }
 
         var deaths = data["deaths"]?.AsArray().Select(id => id!.GetValue<string>()).ToArray() ?? [];
-        return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths);
+        return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths)
+        {
+            Encounter = ReadEncounter(data)
+        };
     }
 }

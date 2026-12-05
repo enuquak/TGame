@@ -1,0 +1,10 @@
+encounters:
+  FirstDungeon:
+    waves:
+      - key: reeds
+        spawns:
+          - { key: east-reed, template: reedling, x: 2, y: 0 }
+          - { key: west-reed, template: reedling, x: -2, y: 0 }
+      - key: warden
+        spawns:
+          - { key: reed-warden, template: reedwarden, x: 1, y: 3 }

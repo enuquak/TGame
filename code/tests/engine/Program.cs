@@ -64,6 +64,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--dungeon-waves"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await EncounterChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS authored encounter waves, registration barrier, death replay and instance snapshots.");
+        return 0;
+    }
+
     if (args is ["--monster-decision" or "--monster-path" or "--attack-target" or "--attack-damage" or "--monster-death"])
     {
         await MonsterChecks.RunAsync(services, args[0]).WaitAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));

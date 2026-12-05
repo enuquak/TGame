@@ -106,6 +106,7 @@ public sealed partial class ServerConfiguration
         Items = new ReadOnlyDictionary<string, string>(document.Items);
         MonsterTemplates = ParseTemplates(document.MonsterTemplates);
         Scenes = ParseScenes(document.Scenes);
+        Encounters = ParseEncounters(document.Encounters);
         Quests = ParseQuests(document.Quests, Items, Scenes.Values);
         if (Scenes.Count > 0 || document.MainScene is not null)
         {
@@ -537,6 +538,7 @@ public sealed partial class ServerConfiguration
         public Dictionary<string, SceneDocument?> Scenes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<int, LevelDefinition>? Levels { get; init; }
         public SceneSpaceOptions SceneSpace { get; init; } = new();
+        public Dictionary<string, EncounterDocument> Encounters { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, MonsterTemplate> MonsterTemplates { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, QuestDocument> Quests { get; init; } = new(StringComparer.Ordinal);
         public string? MainScene { get; init; }

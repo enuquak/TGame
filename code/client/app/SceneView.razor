@@ -12,6 +12,10 @@
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
         }
+        @if (snapshot?.Encounter is { } progress)
+        {
+            <span role="status">@progress</span>
+        }
     </header>
     @if (snapshot is not null)
     {

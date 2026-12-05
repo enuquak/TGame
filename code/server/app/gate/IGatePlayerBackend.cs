@@ -15,7 +15,7 @@ public sealed record GateSceneEntity(string Id, string Kind, string Name, double
     public int? MaxHp { get; init; }
     public IReadOnlyDictionary<int, JsonElement>? Properties { get; init; }
 }
-public sealed record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
+public sealed partial record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
     IReadOnlyList<GateSceneEntity> Entities)
 {
     public long LastSequence { get; init; }

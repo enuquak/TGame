@@ -78,6 +78,7 @@ public sealed class SceneViewService(LogicThread logic, EntityManager entities, 
             Reset = reset
         };
 
+        view.Encounter = (scene.Entry as SceneSinglePoint)?.Encounter;
         view.Entities.Add(Capture(soul, true));
         foreach (var member in scene.VisibleTo(soul.Id))
         {

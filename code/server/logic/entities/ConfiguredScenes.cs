@@ -44,9 +44,15 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
             {
                 var point = (SceneSinglePoint)scene.Entry!;
                 await point.InitializeResidentsAsync(definition, entities, stop);
+                configuration.Encounters.TryGetValue(definition.Name, out var waves);
+                if (waves is not null)
+                {
+                    await point.PublishWaveAsync(waves, 0, entities, stop);
+                }
+
                 var location = new SceneLocation(scene.Id, point.Id);
                 await using var lease = await directory.PublishAsync(definition, location, stop);
-                await point.RunSimulationAsync(definition, clock ?? TimeProvider.System, stop);
+                await point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, stop);
             }
             finally
             {

@@ -233,6 +233,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             view.SelfId, actors)
         {
             LastSequence = view.LastSequence,
+            Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed) : null,
             Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()
         };
     }
