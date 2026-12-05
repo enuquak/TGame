@@ -1,0 +1,21 @@
+# 主场景与副本往返的分项提案
+
+**目标**　一名玩家从主场景进入一个小副本，再回到原主场景。两次切场沿用同一个玩家 Soul，任一时刻只有当前承载方可以执行它的场景逻辑。每个场景整体由一个 `SceneSvr` 实例维护。
+
+**角色与场景**　Base 在 `BaseSvr` 持有玩家身份和存档，Soul 在 `SceneSvr` 持有场景内状态。Base 持有 `SoulId`，Soul 持有 `BaseId`，两个实体分别寻址。场景实例 ID 标识具体的一场运行，进场版本区分同一玩家先后进入同一个场景的两次经历。
+
+**现有基础**　以 [E25 的 Base 实体与后续规划](../../../README.md#第二阶段实体系统规划) 为代码基线。复用每个进程的 `LogicThread`、全 Router 登记、实体 RPC、Base 存档以及内存连接检查。场景运行机制归 Engine，玩家与副本规则归 logic，业务消息归 Shared，App 负责组装。配置由现有 `ServerConfiguration` 读取。
+
+**代码落点**　S01、S02、S05 复用 `code/server/engine/entities/`。玩家类型和场景业务入口放在 `code/server/logic/`，业务协议放在 `code/shared/protocols/`。S03 的配置从 `code/server/config/` 加载，按角色在 `code/server/app/` 组装。X03 涉及现有 `RouterOwnership` 和注册维护。短测随各项放入 `code/tests/engine/`。
+
+**待定的部署选择**　S01–S08 是两种部署共用的前置项。两个场景都在同一进程时使用 L01，分别位于两个进程时使用 X01–X04。两条路径在 S09 汇合，S09–S11 使用相同的玩家入口和往返验收。选择只改变 Soul 的交接方式，每个场景始终完整地运行在一处。
+
+**提交与检查**　这份清单供设计 review，每个编号对应一个提案提交。进入实现后，`scene-soul-<编号>` 每个分支只增加本项的一条代码提交，一并交付协议、实现和本项短测。推送后再继续下一项，集中 review 后合并。文中的检查名称均为拟议入口，沿用 `dotnet run --project code/tests/engine/TGame.EngineTests.csproj -- <入口>`。跨进程行为可先用不同节点的内存连接验证。
+
+## S01 场景实例的创建与查询
+
+**前置**　E25。
+
+在 Engine 的场景容器中新增创建和按实例 ID 查询的入口。每次创建得到独立实例。由所属进程的 `LogicThread` 维护实例状态。主场景和副本是业务用途，实例的身份与承载进程名分开。
+
+**定向验收**　在一个逻辑线程上创建两个实例，按各自 ID 查回同一对象。停止其中一个空实例后，另一个仍可查询。 检查入口为 `--scene-instances`。

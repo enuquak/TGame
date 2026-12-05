@@ -289,6 +289,8 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 
 ### 后续规划：本轮不实施
 
+第三阶段的[主场景与副本往返提案](docs/superpowers/plans/2026-12-05-scene-soul.md)以 E25 为基础，记录玩家 Base 与 Soul 的关系、各项验收，以及待选择的场景部署方式。
+
 | 事项 | 保留的约束 | 后续需要解决 |
 | --- | --- | --- |
 | Base / Scene 双实体 | 需要存盘的 Scene 实体必须对应可存盘的 Base 实体；两者 ID 不同。BaseEntityId 固定，SceneEntityId 每次新建生成；存档键、DBMgr hash 和保存队列统一使用 BaseEntityId | 关联关系、Base/Scene 属性归属标签、Scene 快照汇总到 Base、旧 Scene 迟到数据校验 |
