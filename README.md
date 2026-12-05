@@ -289,7 +289,7 @@ E25 接入的 `BaseCounterEntity` 由 GateSvr 向已连接的 BaseSvr 发送 `Op
 
 ### 后续规划：本轮不实施
 
-第三阶段的[主场景与副本往返提案](docs/superpowers/plans/2026-12-05-scene-soul.md)以 E25 为基础，记录玩家 Base 与 Soul 的关系、各项验收，以及待选择的场景部署方式。
+第三阶段区分大世界和副本两种场景类型。首版让玩家从大世界主场景进入副本，再回到原主场景，两者各由一个 `SceneSvr` 实例整场承载。大世界的空间切分安排在后续阶段，副本默认整场承载。玩家 Base 与 Soul 的关系、部署选择和验收标准见[主场景与副本往返提案](docs/superpowers/plans/2026-12-05-scene-soul.md)。
 
 | 事项 | 保留的约束 | 后续需要解决 |
 | --- | --- | --- |
