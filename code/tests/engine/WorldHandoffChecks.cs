@@ -10,10 +10,10 @@ using TGame.Server.Logic;
 
 internal static class WorldHandoffChecks
 {
-    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart, bool fishing = false)
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
-        var config = Configuration();
+        var config = Configuration(fishing);
         var clock = new ServerClock();
         clock.ApplyOffset(TimeSpan.FromDays(1));
         var router = new ServerProcess(ProcessType.RouterSvr, 1);
@@ -33,7 +33,6 @@ internal static class WorldHandoffChecks
         WorldBlockTransport Transport(ServerProcess p) => roots[p].GetRequiredService<WorldBlockTransport>();
         try
         {
-            await test.Ids.InitializeAsync(stop);
             void Start(ServerProcess process)
             {
                 var services = new ServiceCollection();
@@ -93,7 +92,7 @@ internal static class WorldHandoffChecks
                 Start(gm);
                 Connect(gm, router);
             }
-            if (restart)
+            if (restart || fishing)
             {
                 generations.Add(baseHost.Name, generations.Count + 1);
                 Start(baseHost);
@@ -110,7 +109,7 @@ internal static class WorldHandoffChecks
 
             Task<(PlayerControl Control, string Version)> Player(int x) => logic.InvokeAsync(async () =>
             {
-                var baseId = restart ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
+                var baseId = restart || fishing ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
                 var soul = await entities.CreateAsync(id => new PlayerSoul(id, baseId, logic, test.Ids), stop);
                 var control = new PlayerControl { PlayerId = soul.BaseId, SoulId = soul.Id, SessionId = Guid.NewGuid().ToString("N") };
                 soul.EnterScene(scene, PlayerControlIdentity.ControllerId(gatePeer, control), soul.Id);
@@ -139,6 +138,18 @@ internal static class WorldHandoffChecks
             }
             var key = new WorldBlockKey { World = definition.Name, SceneId = scene.Id,
                 EntryId = location.EntryId, Block = remote.BlockId, Epoch = remote.BlockEpoch };
+            if (fishing)
+            {
+                var spot = remote.Entities.Single(actor => actor.Kind == "fishing");
+                var rod = definition.Spawns.Single(spawn => spawn.Key == spot.SpawnKey).Fishing!;
+                await FishingChecks.CheckHostedAsync(new InteractWithTarget { Control = right.Control, SceneId = scene.Id,
+                    Version = right.Version, TargetId = spot.Id, RequestId = "hosted-cast" },
+                    request => Node(gate).CallPeerAsync<InteractionResult>(anchor.Name, request, stop),
+                    () => View(left), () => View(right),
+                    () => clock.ApplyOffset(clock.Offset + TimeSpan.FromMilliseconds(rod.WaitMilliseconds)),
+                    () => Transport(anchor).SendAsync(worker.Name, generations[worker.Name], new WorldBlockCall { Key = key, Read = true }, stop));
+                return;
+            }
             var fish = remote.Entities.Single(actor => actor.Kind == "fish");
             var leftView = await View(left);
             if (leftView.BlockHost != anchor.Name || !leftView.Entities.Any(actor => actor.Id == right.Control.SoulId))
@@ -343,7 +354,7 @@ internal static class WorldHandoffChecks
         throw new Exception($"Expected {code}.");
     }
 
-    private static ServerConfiguration Configuration()
+    private static ServerConfiguration Configuration(bool fishing)
     {
         var temp = Directory.CreateTempSubdirectory("tgame-world-peer-");
         try
@@ -355,13 +366,15 @@ internal static class WorldHandoffChecks
             }
             var processes = Path.Combine(temp.FullName, "process.yaml");
             File.WriteAllText(processes, File.ReadAllText(processes).Replace("SceneSvr: 1", "SceneSvr: 2"));
-            File.WriteAllText(Path.Combine(temp.FullName, "scene.yaml"), """
+            var resource = fishing ? "key: river-bend, itemId: river_perch, fishing: { waitMilliseconds: 5000, biteMilliseconds: 5000 }"
+                : "key: shoal, itemId: fish";
+            File.WriteAllText(Path.Combine(temp.FullName, "scene.yaml"), $$"""
                 mainScene: MainWorld
                 scenes:
                   MainWorld:
                     kind: World
                     host: SceneSvr1
-                    spawns: [{ key: shoal, itemId: fish, capacity: 1, refillSeconds: 30, kind: Fish, name: fish, x: 0, y: 0 }]
+                    spawns: [{ {{resource}}, capacity: 1, refillSeconds: 30, kind: Fish, name: fish, x: 0, y: 0 }]
                   FirstDungeon: { kind: Dungeon, host: SceneSvr2 }
                 sceneSpace:
                   worldHostCapacity: 1

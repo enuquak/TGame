@@ -1,0 +1,27 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+enum FishingAction {
+  FISHING_ACTION_NONE = 0;
+  FISHING_ACTION_CAST = 1;
+  FISHING_ACTION_REEL = 2;
+}
+
+enum FishingPhase {
+  FISHING_PHASE_NONE = 0;
+  FISHING_PHASE_WAITING = 1;
+  FISHING_PHASE_BITE = 2;
+  FISHING_PHASE_EARLY = 3;
+  FISHING_PHASE_ESCAPED = 4;
+  FISHING_PHASE_SETTLING = 5;
+  FISHING_PHASE_CAUGHT = 6;
+  FISHING_PHASE_EMPTY = 7;
+}
+
+// 只向本次入场的本人返回浮漂状态。同一抛竿和收竿共用请求号。
+message FishingFloat {
+  string request_id = 1;
+  string target_id = 2;
+  FishingPhase phase = 3;
+}

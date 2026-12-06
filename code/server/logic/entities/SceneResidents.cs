@@ -32,7 +32,7 @@ public sealed partial class SceneMonster(string id, SceneSpawn spawn, SceneSingl
 
 public sealed class SceneResource(string id, SceneSpawn spawn, SceneSinglePoint point) : SpawnedResident(id, spawn), ISceneVisible
 {
-    public string Kind => Spawn.Kind.ToString().ToLowerInvariant();
+    public string Kind => Spawn.Fishing == null ? Spawn.Kind.ToString().ToLowerInvariant() : "fishing";
     public ResourceStockState Stock => (Scene?.Entry as SceneSinglePoint ?? point).Properties.ResourceStocks[Spawn.Key];
     public override string Name => Stock.Remaining > 0
         ? $"{Spawn.Name} · {Stock.Remaining}/{Spawn.Capacity}"

@@ -240,6 +240,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         {
             BlockId = view.BlockId, BlockEpoch = view.BlockEpoch, BlockHost = view.BlockHost,
             LastSequence = view.LastSequence,
+            Fishing = view.Fishing,
             Combat = GateCombat.From(view.Combat),
             Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed, info.ChallengeId) : null,
             Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()

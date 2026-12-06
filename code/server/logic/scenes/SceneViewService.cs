@@ -105,6 +105,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         };
 
         view.Combat = (scene.Entry as SceneSinglePoint)?.ReadCombat(soul);
+        view.Fishing = soul.ReadFishing();
         if (view.Combat?.Warning is { } warning)
         {
             warning.RemainingMs = Math.Max(0, warning.EndsAt - clock.GetUtcNow().ToUnixTimeMilliseconds());

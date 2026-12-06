@@ -67,6 +67,7 @@
                 var spriteKey = actorPose?.Motion is "hit" or "attack" ? actorPose : null;
                 <div data-motion="@actorPose?.Motion" @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
+                     data-spawn-key="@entity.SpawnKey"
                      data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)" @onclick="() => SelectActor(entity, self)">
                     @if (IsGuide(entity) && chapter?.LampLit == true)
                     {
@@ -97,6 +98,12 @@
                     else
                     {
                         <img @key="spriteKey" src="@Sprite(entity, self)" alt="" draggable="false" />
+                    }
+                    @if (FloatFor(entity) is { } line)
+                    {
+                        <span class="rod-float" data-fishing-phase="@line.Phase" role="status">
+                            <i aria-hidden="true"></i>@line.Caption
+                        </span>
                     }
                 </div>
             }
@@ -170,11 +177,23 @@
     {
         <div class="scene-status" role="alert">@travelError</div>
     }
-    @if (Selected is { } selected)
+    @if (ActionTarget is { } selected)
     {
         <div class="target-actions">
             <strong>@selected.Name</strong>
-            <button disabled="@(!CanTravel || acting || choosing || Down)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+            @if (selected.Kind == FishingKind)
+            {
+                <button data-fishing-action="@(FloatFor(selected)?.CanReel == true ? "reel" : "cast")"
+                        disabled="@(!CanUseNearby || !NearRod(selected))" @onclick="() => UseTargetAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+                @if (!NearRod(selected))
+                {
+                    <span>走近河岸再抛竿</span>
+                }
+            }
+            else
+            {
+                <button disabled="@(!CanTravel || acting || choosing || Down)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+            }
         </div>
     }
     @if (deathMessage is not null)

@@ -1,6 +1,7 @@
 syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
+import "fishing.proto";
 
 message GetSceneView {
   string soul_id = 1;
@@ -91,4 +92,5 @@ message SceneView {
   int64 block_id = 10;
   int64 block_epoch = 11;
   string block_host = 12;
+  FishingFloat fishing = 22;
 }

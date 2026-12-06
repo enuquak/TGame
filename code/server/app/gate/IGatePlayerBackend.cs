@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using TGame.Server.Engine;
 
 namespace TGame.Server.Gate;
@@ -29,6 +30,8 @@ public sealed partial record GateSnapshot(string SceneId, string Version, SceneK
     public long BlockEpoch { get; init; }
     public string? BlockHost { get; init; }
     public long LastSequence { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Business.FishingFloat? Fishing { get; init; }
     public IReadOnlyList<string> Deaths { get; init; } = [];
 }
 public sealed record GateMove(double Dx, double Dy, long Sequence, TimeSpan Elapsed);

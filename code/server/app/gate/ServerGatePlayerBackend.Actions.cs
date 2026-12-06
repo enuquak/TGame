@@ -78,12 +78,13 @@ public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
         return CallAsync<StoryFrame>(scene.Player.BaseHost, request, stop);
     }
 
-    public Task<InteractionResult> InteractAsync(GateSceneCall scene, string targetId, string requestId, CancellationToken stop) =>
+    public Task<InteractionResult> InteractAsync(GateSceneCall scene, string targetId, string requestId, CancellationToken stop,
+        FishingAction fishing = FishingAction.None) =>
         CallAsync<InteractionResult>(scene.Destination.SceneHost, new InteractWithTarget
         {
             Control = Control(Get(scene.SessionId), scene.Player),
             SceneId = scene.Destination.SceneId, Version = scene.Destination.Version,
-            TargetId = targetId, RequestId = requestId
+            TargetId = targetId, RequestId = requestId, Fishing = fishing
         }, stop);
 
     public Task<QuestSnapshot> ReadQuestsAsync(Guid sessionId, GatePlayer player, CancellationToken stop) =>

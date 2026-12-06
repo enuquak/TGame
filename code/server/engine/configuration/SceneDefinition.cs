@@ -19,6 +19,12 @@ public readonly record struct GridCell(int X, int Y);
 
 public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish }
 
+public sealed record FishingOptions
+{
+    public int WaitMilliseconds { get; init; }
+    public int BiteMilliseconds { get; init; }
+}
+
 public sealed record SceneSpawn
 {
     public string Key { get; init; } = "";
@@ -40,6 +46,7 @@ public sealed record SceneSpawn
 
     public int Capacity { get; init; }
     public int RefillSeconds { get; init; }
+    public FishingOptions? Fishing { get; init; }
     public bool IsResource => Kind is SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish;
 
     internal void Validate(string scene, HashSet<string> keys)
@@ -54,6 +61,10 @@ public sealed record SceneSpawn
         }
 
         var invalidYield = string.IsNullOrWhiteSpace(ItemId) || YieldQuantity < 1;
+        if (Fishing is { } rod && (Kind != SpawnKind.Fish || rod.WaitMilliseconds <= 0 || rod.BiteMilliseconds <= 0))
+        {
+            throw new InvalidDataException($"Fishing spot '{Key}' requires a fish resource and positive wait and bite durations.");
+        }
         if (IsResource && (invalidYield || Capacity < 1 || RefillSeconds < 1))
         {
             throw new InvalidDataException($"Resource '{Key}' requires an itemId, positive yieldQuantity, capacity and refillSeconds.");

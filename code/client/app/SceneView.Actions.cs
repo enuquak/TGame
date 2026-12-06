@@ -12,9 +12,18 @@ public partial class SceneView
     private readonly Dictionary<string, string> pendingActions = new(StringComparer.Ordinal);
     private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId)
         ?? (pendingAttack?.Id == selectedId ? pendingAttack : null);
-    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "npc" or "monster";
+    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or FishingKind or "npc" or "monster";
     private string ActionLabel(SceneEntity target)
     {
+        if (target.Kind == FishingKind)
+        {
+            return FloatFor(target) switch
+            {
+                { Phase: "settling" } => "确认入包",
+                { CanReel: true } => "收竿",
+                _ => "抛竿"
+            };
+        }
         if (pendingActions.ContainsKey(target.Id))
         {
             return "重试确认";
@@ -69,6 +78,13 @@ public partial class SceneView
         }
 
         acting = true;
+        var line = FloatFor(target);
+        var reel = line?.CanReel == true;
+        if (reel)
+        {
+            pendingActions[target.Id] = line!.RequestId;
+            SavePendingReel(new RodFloat(target.Id, line.RequestId, "settling"));
+        }
         if (!pendingActions.TryGetValue(target.Id, out var requestId))
         {
             requestId = Guid.NewGuid().ToString("N");
@@ -84,10 +100,15 @@ public partial class SceneView
                 pendingAttack = target;
             }
 
-            var reply = await scene!.CallAsync(attacking ? "attack" : "interact", new JsonObject
+            var command = new JsonObject
             {
                 ["targetId"] = target.Id, ["version"] = entry.Version, ["requestId"] = requestId
-            }, lifetime.Token);
+            };
+            if (target.Kind == FishingKind)
+            {
+                command["fishing"] = reel ? "Reel" : "Cast";
+            }
+            var reply = await scene!.CallAsync(attacking ? "attack" : "interact", command, lifetime.Token);
             if (entry != activeEntry ||
                 keyboard is null ||
                 transferring ||
@@ -124,6 +145,24 @@ public partial class SceneView
                 return;
             }
 
+            if (target.Kind == FishingKind)
+            {
+                var phase = Wire.Text(reply, "fishingPhase").ToLowerInvariant();
+                if (reel && phase != "settling")
+                {
+                    SavePendingReel(null);
+                }
+                if (!reel || snapshot!.Fishing is not { CanReel: true } active || active.RequestId == requestId)
+                {
+                    snapshot = snapshot! with { Fishing = new RodFloat(target.Id, requestId, phase) };
+                }
+                pendingActions.Remove(target.Id);
+                if (phase != "caught" || reply["harvest"] == null)
+                {
+                    actionMessage = null;
+                    return;
+                }
+            }
             if (reply["pending"]!.GetValue<bool>())
             {
                 actionMessage = target.Kind == "npc" ? "交谈已受理，等待任务确认。" : "已受理，等待入包确认。可按原请求重试。";
@@ -140,7 +179,9 @@ public partial class SceneView
                 var harvest = reply["harvest"];
                 var item = Wire.Text(harvest, "itemId");
                 var name = panels?.ItemName(item) ?? item;
-                actionMessage = $"已获得 {name} × {harvest!["quantity"]}，背包共 {harvest["balanceAfter"]}。";
+                actionMessage = target.Kind == FishingKind
+                    ? $"钓到{name} ×{harvest!["quantity"]}，背包共 {harvest["balanceAfter"]}。"
+                    : $"已获得 {name} × {harvest!["quantity"]}，背包共 {harvest["balanceAfter"]}。";
             }
 
             if (panels is not null)
@@ -150,6 +191,12 @@ public partial class SceneView
         }
         catch (GateRejectedException ex) when (ex.Message is not ("Unavailable" or "DeadlineExceeded"))
         {
+            if (reel && entry == activeEntry && !transferring &&
+                ex.Message is "FailedPrecondition" or "AlreadyExists" or "InvalidArgument")
+            {
+                SavePendingReel(null);
+                pendingActions.Remove(target.Id);
+            }
             // 距离拒绝也可能发生在原结算待确认时，保留原号供走近后重试。
             if (ex.Message is "ResourceExhausted" or "InvalidArgument" or "AlreadyExists")
             {
@@ -160,6 +207,7 @@ public partial class SceneView
                 "OutOfRange" => "距离太远，请走近目标。",
                 "NotFound" => "目标已离开视野。",
                 "ResourceExhausted" => "本轮资源已耗尽。",
+                "FailedPrecondition" when target.Kind == FishingKind => "本次鱼线已失效，请走近钓点重新抛竿。",
                 "FailedPrecondition" => "场景版本已更新。",
                 _ => $"操作被拒绝（{ex.Message}）。"
             };
