@@ -137,7 +137,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
 
             try
             {
-                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, clock), stop);
+                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, clock, configuration.Farm), stop);
             }
             catch (InvalidOperationException) when (snapshot.Changed.IsCompleted)
             {

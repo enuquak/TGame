@@ -85,3 +85,16 @@
     background: repeating-linear-gradient(90deg, transparent 0 12%, #64864b 12% 22%, transparent 22% 33%),
         repeating-linear-gradient(0deg, #775234 0 5px, #b38a58 5px 10px); }
 .farm-marker button:focus-visible { outline: 3px solid #ffdc83; }
+
+.map-weather { color: #f7e4aa; white-space: nowrap; }
+.map-weather[data-world-weather="rain"] { color: #c9e9f5; }
+.rain-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; background-color: #203f5a24; }
+.rain-layer::before {
+    content: ""; position: absolute; inset: -20% -15%; transform: skewX(-13deg);
+    background-image: radial-gradient(ellipse 1px 4px at 12px 18px, #d6f0ffb0 85%, transparent 100%),
+        radial-gradient(ellipse 1px 3px at 33px 9px, #b8deed94 85%, transparent 100%);
+    background-size: 61px 53px, 79px 67px;
+    animation: field-rain .65s linear infinite;
+}
+@keyframes field-rain { to { background-position: 0 53px, 0 67px; } }
+@media (prefers-reduced-motion: reduce) { .rain-layer::before { animation: none; } }

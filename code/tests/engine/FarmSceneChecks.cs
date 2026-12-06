@@ -7,6 +7,12 @@ using TGame.Server.Logic;
 
 internal static class FarmSceneChecks
 {
+    private sealed class CalendarClock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
     private sealed class BaseRoute(string owner) : IEntityCalls
     {
         internal int Calls;
@@ -41,7 +47,8 @@ internal static class FarmSceneChecks
             var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
             var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
             var scenes = new SceneSinglePoints(logic, new SceneInstances(logic, services.Ids, config.SceneSpace), entities);
-            SceneSinglePoint Point(string id, SceneInstance instance) => new(id, instance, logic, BusinessPropertySchema.Create());
+            var clock = new CalendarClock();
+            SceneSinglePoint Point(string id, SceneInstance instance) => new(id, instance, logic, BusinessPropertySchema.Create(), clock, farm);
             var world = await scenes.OpenAsync(SceneKind.World, Point, stop);
             var dungeon = await scenes.OpenAsync(SceneKind.Dungeon, Point, stop);
             var point = (SceneSinglePoint)world.Entry!;
@@ -57,6 +64,17 @@ internal static class FarmSceneChecks
             var methods = new PeerRpcMethods();
             var routes = new BaseRoute(baseId);
             new SceneInteractions(logic, entities, routes, config).Bind(methods);
+            new SceneViewService(logic, entities, clock).Bind(methods);
+            var sunny = await CombatChecks.View(methods, player);
+            clock.Now = clock.Now.AddSeconds(2L * farm.DaySeconds);
+            var rainy = await CombatChecks.View(methods, player);
+            if (!sunny.HasRaining ||
+                sunny.Raining ||
+                !rainy.HasRaining ||
+                !rainy.Raining)
+            {
+                throw new Exception("露天主场景的快照应随服务器换日从晴转雨。");
+            }
             Task<FarmResult> Call() => CombatChecks.Call<FarmResult>(methods, command);
             async Task Reject(StatusCode code)
             {
@@ -109,6 +127,10 @@ internal static class FarmSceneChecks
                 command.SceneId = dungeon.Id;
                 command.Version = player.Visit.Version;
                 ((SceneSinglePoint)dungeon.Entry!).Properties.DefinitionName = farm.Scene;
+                if ((await CombatChecks.View(methods, player)).HasRaining)
+                {
+                    throw new Exception("进入副本后仍收到露天的天气。");
+                }
                 await Reject(StatusCode.FailedPrecondition);
                 if (routes.Calls != 3)
                 {

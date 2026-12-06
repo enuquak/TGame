@@ -9,7 +9,11 @@ internal sealed record FarmJarRecipe(string Crop, string ProductItem, string Pro
 internal sealed record FarmJarBatch(string InputName, string ProductName, long ReadyAt, bool Ready);
 internal sealed record FarmView(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
     long ServerNow, long Revision, bool StarterClaimed, string CurrencyName, long Coins, long PendingCoins,
-    FarmPlot[] Plots, FarmCrop[] Crops, FarmJarRecipe[]? JarRecipes = null, FarmJarBatch? Jar = null);
+    FarmPlot[] Plots, FarmCrop[] Crops, FarmJarRecipe[]? JarRecipes = null, FarmJarBatch? Jar = null,
+    bool RainingToday = false, bool RainingTomorrow = false)
+{
+    public bool HasNextDay => NextDayAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+}
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true)]

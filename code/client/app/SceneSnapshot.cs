@@ -32,6 +32,7 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
     public const string World = "World";
     public const string Dungeon = "Dungeon";
     public RodFloat? Fishing { get; init; }
+    public bool? Raining { get; init; }
 
     internal static SceneSnapshot? Read(JsonObject data, Admission expected)
     {
@@ -71,6 +72,7 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
             ChallengeId = data["encounter"]?["challengeId"]?.GetValue<string>(),
             EncounterCompleted = data["encounter"]?["completed"]?.GetValue<bool>() == true,
             Encounter = ReadEncounter(data),
+            Raining = kind == World ? data["raining"]?.GetValue<bool>() : null,
             Combat = ReadCombat(data["combat"]),
             Fishing = RodFloat.Read(data["fishing"])
         };

@@ -23,6 +23,7 @@ async function run() {
         let inventories = 0;
         let rollover = false;
         let wrongRole = false;
+        let raining = false;
         await page.routeWebSocket(/\/play\/(main|scene)/, socket => {
             socket.onMessage(raw => {
                 const { id, op, data } = JSON.parse(raw.toString());
@@ -39,7 +40,7 @@ async function run() {
                 } else if (op === 'story') {
                     result = { storyId: '' };
                 } else if (['attach','snapshot','move'].includes(op)) {
-                    result = { ...entry, selfId: self.id, entities: [self], deaths: [] };
+                    result = { ...entry, selfId: self.id, entities: [self], deaths: [], raining };
                 } else if (op === 'farm') {
                     assert.match(socket.url(), /\/play\/scene$/);
                     if (data.action === 'read') {
@@ -102,6 +103,7 @@ async function run() {
                     }
                     const serverNow = Date.now();
                     result = { ...farm, baseId: wrongRole ? '999' : '1', serverNow,
+                        rainingToday: raining, rainingTomorrow: !raining,
                         nextDayAt: serverNow + (rollover ? 1100 : 60000) };
                 }
                 socket.send(JSON.stringify(result ? { id, ok: true, data: result } : { id, ok: false, error: 'Unavailable' }));
@@ -119,6 +121,8 @@ async function run() {
         await panel.locator('[data-plot="4"]').waitFor();
         assert.equal(await panel.locator('[data-plot]').count(), 4);
         assert.equal(await panel.getAttribute('data-day'), '45000001');
+        await panel.locator('[data-farm-weather][data-today="sun"][data-tomorrow="rain"]').waitFor();
+        await page.locator('[data-world-weather="sun"]').waitFor();
         assert.ok(!(await panel.innerText()).includes('45000001'));
         const before = inventories;
         await action('claim').click();
@@ -155,6 +159,11 @@ async function run() {
         await jar.locator('[data-jar-quantity]').fill('1');
         await action('ship-jar').click();
         await panel.getByText(/可用 0 · 待结算 25/).waitFor();
+        raining = true;
+        await action('read').click();
+        await panel.locator('[data-farm-weather][data-today="rain"][data-tomorrow="sun"]').waitFor();
+        await page.locator('[data-world-weather="rain"]').waitFor();
+        await page.locator('.field.world .rain-layer').waitFor();
         wrongRole = true;
         await action('read').click();
         await panel.getByRole('alert').waitFor();
@@ -163,7 +172,7 @@ async function run() {
         await panel.waitFor({state:'detached'});
         await page.locator('[data-farm-point]').click();
         await page.getByText('请走近菜圃再操作。').waitFor();
-        console.log('PASS 菜圃 E、原号重试、播种浇水、腌制收取与出货、服务端换日、角色和距离保护');
+        console.log('PASS 菜圃 E、原号重试、腌制出货、换日、天气预报与主场景雨幕、角色和距离保护');
     } finally {
         await browser.close();
     }

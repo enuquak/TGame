@@ -12,6 +12,12 @@
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
         }
+        @if (snapshot?.Raining is { } rain)
+        {
+            <span class="map-weather" data-world-weather="@(rain ? "rain" : "sun")">
+                <span aria-hidden="true">@(rain ? "☂" : "☀")</span> @(rain ? "雨天" : "晴天")
+            </span>
+        }
         @if (snapshot?.Combat is { } combat)
         {
             <div class="combat-health" data-player-hp="@combat.Hp" data-down="@(combat.Down ? "true" : "false")">
@@ -33,6 +39,10 @@
     @if (snapshot is not null)
     {
         <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@snapshot.Name">
+            @if (snapshot.Raining == true)
+            {
+                <div class="rain-layer" aria-hidden="true"></div>
+            }
             @if (showWorldBlocks && InWorld)
             {
                 <WorldOverlay Outline="worldOutline" CameraX="CameraX" CameraY="CameraY" Error="@worldReadError" />

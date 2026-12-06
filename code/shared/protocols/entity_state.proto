@@ -38,9 +38,11 @@ message SavedFarmJar {
 
 message SavedFarmPlot {
   optional string crop = 1;
-  // 含当日浇水；当日的这一次到下个日界才计为生长。
+  // 已结算的雨日和人工浇水次数。手浇当日即记入，到 growth_due_at 才计为生长。
   optional int32 water_count = 2;
   optional int64 growth_due_at = 3;
+  // 此 UTC 毫秒边界起的雨日尚未计入生长。
+  optional int64 rain_from_at = 4;
 }
 
 message SavedQuestProgress {

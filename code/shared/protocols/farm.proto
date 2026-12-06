@@ -72,6 +72,8 @@ message FarmResult {
   string version = 13;
   repeated FarmJarRecipeView jar_recipes = 14;
   FarmJarBatchView jar = 15;
+  bool raining_today = 20;
+  bool raining_tomorrow = 21;
 }
 
 message FarmJarRecipeView {

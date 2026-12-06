@@ -5,11 +5,25 @@ using TGame.Server.Logic.Properties;
 namespace TGame.Server.Logic;
 
 public sealed partial class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null, FarmOptions? farm = null)
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;
     internal TimeProvider GameClock { get; } = clock ?? TimeProvider.System;
+
+    internal bool? Raining
+    {
+        get
+        {
+            if (farm?.Weather is null || Scene.Kind != SceneKind.World || Properties.DefinitionName != farm.Scene)
+            {
+                return null;
+            }
+            long day = farm.GameDayAt(GameClock.GetUtcNow().ToUnixTimeMilliseconds());
+            return farm.RainsOn(day);
+        }
+    }
+
     internal WorldEventHandoff? Coordinator { get; set; }
     public SceneAttributesState Properties { get; } = new(logic, schema);
 
