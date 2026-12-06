@@ -9,6 +9,10 @@ export function mount(root, ctx) {
   const items = ctx.refs.items;
   const npcs = Object.fromEntries(Object.entries(ctx.refs.scenes).flatMap(([scene,def]) =>
     (def.spawns || []).filter(s => s.kind === 'Npc').map(s => [s.key,s.name + ' · ' + scene])));
+  const dungeons = Object.fromEntries(ctx.refs.dungeons
+    .filter(id => ctx.refs.encounters[id]?.waves?.length)
+    .map(id => [id,'副本通关']));
+  const targets = {Gather:items,Talk:npcs,DungeonCleared:dungeons};
   let selected = list[0];
   const pane = el('div');
   root.append(pane);
@@ -44,16 +48,16 @@ export function mount(root, ctx) {
     });
     pane.append(group('bar',el('h2','事件顺序'),append));
     value.steps.forEach((step,index) => {
-      const refs = step.source === 'Talk' ? npcs : items;
+      const refs = targets[step.source] || {};
       const target = field('目标引用',step.target,v => { step.target = v; ctx.changed(); },Object.keys(refs));
       for (const option of target.querySelector('select').options) {
         option.textContent = option.value + ' · ' + (refs[option.value] || '引用缺失');
       }
       const source = field('权威事件',step.source,v => {
         step.source = v;
-        step.target = Object.keys(v === 'Talk' ? npcs : items)[0] || '';
+        step.target = Object.keys(targets[v])[0] || '';
         redraw();
-      },['Gather','Talk']);
+      },Object.keys(targets));
       pane.append(group('panel',group('bar',el('h3','步骤 ' + (index+1)),orderTools(value.steps,index,redraw,'步骤')),
         group('fields',source,target,field('所需次数',step.required,v => { step.required = v; ctx.changed(); },'number'))));
     });
@@ -66,8 +70,8 @@ export function mount(root, ctx) {
       ids.add(id);
       if (!value.displayName?.trim() || !value.steps.length) { throw Error(id + ' 缺少名称或步骤'); }
       for (const [i,step] of value.steps.entries()) {
-        const refs = step.source === 'Talk' ? npcs : items;
-        if (!['Talk','Gather'].includes(step.source) || !Object.hasOwn(refs,step.target) ||
+        const refs = targets[step.source];
+        if (!refs || !Object.hasOwn(refs,step.target) ||
             !Number.isSafeInteger(step.required) || step.required < 1) {
           throw Error(id + ' 第 ' + (i+1) + ' 步的事件、目标或次数无效');
         }

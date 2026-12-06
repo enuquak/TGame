@@ -29,6 +29,7 @@ static class QuestPreview
         var player = await service.CreateAsync();
         var id = player.Id;
         var trace = new List<object>();
+        var previewChallenges = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var input in request.Events)
         {
             QuestEventResult? result = null;
@@ -51,6 +52,22 @@ static class QuestPreview
                         result = await calls.CallAsync<QuestEventResult>(id, new ConfirmedNpcTalk
                         {
                             BaseId = id, NpcId = input.Target, EventId = input.Id
+                        });
+                        break;
+                    case "DungeonCleared":
+                        if (!config.Encounters.ContainsKey(input.Target) || string.IsNullOrWhiteSpace(input.Id))
+                        {
+                            throw new InvalidDataException("通关预演需要已编排的副本和事件标识。");
+                        }
+                        // 预演只驱动临时 Player。同一输入事件始终关联同一挑战，以验证回执重放。
+                        if (!previewChallenges.TryGetValue(input.Id, out var challenge))
+                        {
+                            challenge = runtime.Ids.GenId();
+                            previewChallenges.Add(input.Id, challenge);
+                        }
+                        result = await calls.CallAsync<QuestEventResult>(id, new ConfirmedDungeonCleared
+                        {
+                            BaseId = id, DungeonKey = input.Target, SceneId = challenge, EventId = challenge
                         });
                         break;
                     default:
