@@ -70,6 +70,55 @@ internal static class ServerClockChecks
         await scheduled.Task.WaitAsync(stop);
         clock.ApplyOffset(TimeSpan.FromDays(202));
         await work.WaitAsync(stop);
+
+        await CheckCalendarLimitAsync(stop);
+        await CheckPhysicalJumpAsync(stop);
+    }
+
+    private static async Task CheckPhysicalJumpAsync(CancellationToken stop)
+    {
+        var physical = new AdjustableUtc();
+        var clock = new ServerClock(physical);
+        var deadline = clock.GetUtcNow().AddMinutes(10);
+        var pending = clock.DelayUntilAsync(deadline, stop);
+        physical.AdvanceUtc(TimeSpan.FromMinutes(11));
+
+        Check(clock.GetUtcNow() >= deadline && clock.Offset == TimeSpan.Zero, "宿主前拨须立即体现在服务器 UTC 上。");
+        await pending.WaitAsync(TimeSpan.FromSeconds(3), stop);
+    }
+
+    private static async Task CheckCalendarLimitAsync(CancellationToken stop)
+    {
+        var clock = new ServerClock();
+        var day = TimeSpan.FromDays(1);
+        var maxOffset = TimeSpan.FromTicks(DateTime.MaxValue.Ticks);
+        clock.ApplyOffset(maxOffset - TimeSpan.FromDays(3));
+        Check(clock.GetUtcNow() == DateTimeOffset.MaxValue, "加载有效偏移后，日历应停在可表示的上限。");
+
+        using var ticks = new SemaphoreSlim(0);
+        await using var repeat = clock.CreateTimer(_ => ticks.Release(), null, day, day);
+        clock.ApplyOffset(maxOffset);
+        await ticks.WaitAsync(stop);
+        await Task.Delay(TimeSpan.FromMilliseconds(15), clock, stop).WaitAsync(TimeSpan.FromSeconds(1), stop);
+        Check(ticks.CurrentCount == 0, "日历封顶后跨过三期只应触发一次。");
+
+        try
+        {
+            repeat.Change(TimeSpan.MaxValue, day);
+            throw new InvalidOperationException("超出物理 UTC 范围的延迟应在注册时拒绝。");
+        }
+        catch (ArgumentOutOfRangeException ex) when (ex.ParamName == "dueTime")
+        {
+        }
+    }
+
+    private sealed class AdjustableUtc : TimeProvider
+    {
+        private long stepTicks;
+
+        public void AdvanceUtc(TimeSpan step) => Interlocked.Add(ref stepTicks, step.Ticks);
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow().AddTicks(Volatile.Read(ref stepTicks));
     }
 
     private static void Check(bool condition, string message)

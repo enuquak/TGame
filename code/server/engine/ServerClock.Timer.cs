@@ -7,7 +7,7 @@ public sealed partial class ServerClock
         private const long Disabled = -1;
         // 系统定时器每次最多等待约 49.7 天。更远的服务器截止点由同一个定时器分段等待。
         private const long MaxWakeTicks = (uint.MaxValue - 1L) * TimeSpan.TicksPerMillisecond;
-        private readonly Timer wake;
+        private readonly ITimer wake;
         private readonly ServerClock clock;
         private readonly TimerCallback callback;
         private readonly object? state;
@@ -20,10 +20,11 @@ public sealed partial class ServerClock
             this.clock = clock;
             this.callback = callback;
             this.state = state;
-            wake = new Timer(static timer => ((ServerTimer)timer!).OnWake(), this, Timeout.Infinite, Timeout.Infinite);
+            wake = clock.physical.CreateTimer(static timer => ((ServerTimer)timer!).OnWake(), this,
+                Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         }
 
-        internal static void Validate(TimeSpan dueTime, TimeSpan period)
+        public bool Change(TimeSpan dueTime, TimeSpan period)
         {
             if (dueTime < TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan)
             {
@@ -33,16 +34,7 @@ public sealed partial class ServerClock
             {
                 throw new ArgumentOutOfRangeException(nameof(period));
             }
-        }
 
-        public bool Change(TimeSpan dueTime, TimeSpan period)
-        {
-            Validate(dueTime, period);
-            return SetRelative(dueTime, period);
-        }
-
-        internal bool SetRelative(TimeSpan dueTime, TimeSpan period)
-        {
             lock (clock.gate)
             {
                 if (disposed)
@@ -52,12 +44,17 @@ public sealed partial class ServerClock
                 if (dueTime == Timeout.InfiniteTimeSpan)
                 {
                     Disable();
-                    wake.Change(Timeout.Infinite, Timeout.Infinite);
+                    wake.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
                     return true;
                 }
 
-                long now = clock.GetUtcNow().UtcTicks;
-                SetDeadline(Add(now, dueTime.Ticks), Math.Max(0, period.Ticks), now);
+                long now = clock.GetTimerTicks();
+                long last = clock.LastReachableTimerTicks;
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(dueTime.Ticks, last - now, nameof(dueTime));
+
+                long deadline = now + dueTime.Ticks;
+                ArgumentOutOfRangeException.ThrowIfGreaterThan(period.Ticks, last - deadline, nameof(period));
+                SetDeadline(deadline, Math.Max(0, period.Ticks), now);
                 return true;
             }
         }
@@ -67,7 +64,7 @@ public sealed partial class ServerClock
         {
             dueTicks = deadline;
             periodTicks = period;
-            clock.scheduled.Add(this);
+            clock.Track(this, now);
             Arm(now);
         }
 
@@ -75,7 +72,7 @@ public sealed partial class ServerClock
         {
             long remaining = Math.Clamp(dueTicks - now, 0, MaxWakeTicks);
             long milliseconds = (remaining + TimeSpan.TicksPerMillisecond - 1) / TimeSpan.TicksPerMillisecond;
-            wake.Change(milliseconds, Timeout.Infinite);
+            wake.Change(TimeSpan.FromMilliseconds(milliseconds), Timeout.InfiniteTimeSpan);
         }
 
         private void OnWake()
@@ -87,34 +84,37 @@ public sealed partial class ServerClock
                     return;
                 }
 
-                long now = clock.GetUtcNow().UtcTicks;
+                long now = clock.GetTimerTicks();
                 if (now < dueTicks)
                 {
                     Arm(now);
                     return;
                 }
 
-                if (periodTicks == 0)
+                long nextDelay = 0;
+                if (periodTicks > 0)
+                {
+                    // 跨过的周期合并为一次，下一期仍对齐最初的时间表。
+                    nextDelay = periodTicks - (now - dueTicks) % periodTicks;
+                }
+
+                if (nextDelay == 0 || nextDelay > clock.LastReachableTimerTicks - now)
                 {
                     Disable();
                 }
                 else
                 {
-                    // 跳过的周期合并为一次，下一期仍对齐最初的时间表。
-                    long elapsedInPeriod = (now - dueTicks) % periodTicks;
-                    dueTicks = Add(now, periodTicks - elapsedInPeriod);
+                    dueTicks = now + nextDelay;
                     Arm(now);
                 }
             }
             callback(state);
         }
 
-        private static long Add(long now, long duration) => now + Math.Min(duration, long.MaxValue - now);
-
         private void Disable()
         {
             dueTicks = Disabled;
-            clock.scheduled.Remove(this);
+            clock.Untrack(this);
         }
 
         private void Detach()
