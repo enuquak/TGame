@@ -11,8 +11,9 @@ async function run() {
         page.setDefaultTimeout(10000);
         const admission = {ticket:'test',baseId:'1',soulId:'2',sceneId:'3',version:'4',kind:'Dungeon',name:'重击测试'};
         const actor = {id:'2',kind:'player',name:'旅人',x:1,y:0};
-        const endsAt = Date.now() + 30000;
-        let combat = {hp:100,maxHp:100,down:false,warning:{x:2,y:0,radius:1,endsAt}};
+        const remainingMs = 4000;
+        const endsAt = Date.now() + 3 * 86400000 + remainingMs;
+        let combat = {hp:100,maxHp:100,down:false,warning:{x:2,y:0,radius:1,endsAt,remainingMs}};
         const retries = [];
         await page.routeWebSocket(/\/play\/(main|scene)/, socket => {
             socket.onMessage(raw => {
@@ -39,6 +40,8 @@ async function run() {
         const circle = page.locator('.strike-warning');
         await circle.waitFor();
         assert.equal(await circle.getAttribute('data-ends-at'),String(endsAt));
+        const seconds = Number.parseFloat(await page.locator('[data-strike-notice] span').innerText());
+        assert.ok(seconds > 0 && seconds <= 4, '调快服务器时间后应显示预警的剩余秒数，实得 '+seconds);
         const bounds = await circle.boundingBox();
         assert.ok(bounds.width > 0 && Math.abs(bounds.width - bounds.height) < 2);
         combat = {hp:50,maxHp:100,down:false};

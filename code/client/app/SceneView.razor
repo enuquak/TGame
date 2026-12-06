@@ -126,7 +126,7 @@
     {
         <div class="combat-notice" data-strike-notice>
             <strong>重击预警</strong> 离开标记范围 · 中心 (@incoming.X, @incoming.Y) · 半径 @incoming.Radius 格
-            <span>@(Math.Max(0, (incoming.EndsAt - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0).ToString("0.0")) 秒</span>
+            <span>@incoming.SecondsLeft.ToString("0.0") 秒</span>
         </div>
     }
     @if (story is { } frame)

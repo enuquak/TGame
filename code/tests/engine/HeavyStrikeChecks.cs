@@ -58,7 +58,10 @@ internal static class HeavyStrikeChecks
                 Task<SceneView> View() => CombatChecks.View(methods, player);
                 Tick();
                 var warning = (await View()).Combat.Warning;
-                if (warning.X != player.X || warning.Y != player.Y || warning.EndsAt != clock.Now + strike.WindupMs)
+                if (warning.X != player.X ||
+                    warning.Y != player.Y ||
+                    warning.EndsAt != clock.Now + strike.WindupMs ||
+                    warning.RemainingMs != strike.WindupMs)
                 {
                     throw new Exception("预警坐标或截止时间错误。");
                 }

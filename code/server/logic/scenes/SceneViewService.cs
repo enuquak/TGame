@@ -90,7 +90,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         }, stop);
     }
 
-    private static Task<SceneView> ReadAsync(PlayerSoul soul, long? after, CancellationToken stop)
+    private Task<SceneView> ReadAsync(PlayerSoul soul, long? after, CancellationToken stop)
     {
         var scene = soul.Scene!;
         var edges = scene.ReadVisibilityChanges(soul.Id, after, out long revision, out bool reset);
@@ -105,6 +105,10 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         };
 
         view.Combat = (scene.Entry as SceneSinglePoint)?.ReadCombat(soul);
+        if (view.Combat?.Warning is { } warning)
+        {
+            warning.RemainingMs = Math.Max(0, warning.EndsAt - clock.GetUtcNow().ToUnixTimeMilliseconds());
+        }
         view.Encounter = (scene.Entry as SceneSinglePoint)?.Encounter;
         view.Entities.Add(Capture(soul, true));
         foreach (var member in scene.VisibleTo(soul.Id))

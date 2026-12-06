@@ -3,7 +3,8 @@ using TGame.Business;
 
 namespace TGame.Server.Gate;
 
-public sealed record GateWarning(int X, int Y, int Radius, long EndsAt);
+public sealed record GateWarning(int X, int Y, int Radius, long EndsAt,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] long? RemainingMs = null);
 
 public sealed record GateCombat(int Hp, int MaxHp, bool Down,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GateWarning? Warning)
@@ -13,7 +14,18 @@ public sealed record GateCombat(int Hp, int MaxHp, bool Down,
 
     internal static GateCombat? From(ChallengeCombat? state) => state == null ? null : new(
         state.Hp, state.MaxHp, state.Down,
-        state.Warning is { } w ? new GateWarning(w.X, w.Y, w.Radius, w.EndsAt) : null) { RetryToken = state.HasRetryToken ? state.RetryToken : null };
+        ReadWarning(state.Warning)) { RetryToken = state.HasRetryToken ? state.RetryToken : null };
+
+    private static GateWarning? ReadWarning(StrikeWarning? warning)
+    {
+        if (warning is null)
+        {
+            return null;
+        }
+
+        long? remaining = warning.HasRemainingMs ? warning.RemainingMs : null;
+        return new GateWarning(warning.X, warning.Y, warning.Radius, warning.EndsAt, remaining);
+    }
 }
 
 public sealed partial record GateSnapshot
