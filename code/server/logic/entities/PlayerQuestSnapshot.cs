@@ -27,7 +27,7 @@ public sealed partial class Player
         return progress.Count >= definition.Steps[index].Required ? index + 1 : index;
     }
 
-    internal async Task<QuestSnapshot> ReadQuestsAsync(string owner, ServerConfiguration config, CancellationToken stop)
+    internal async Task<QuestSnapshot> ReadQuestsAsync(string owner, ServerConfiguration config, CancellationToken stop, string sceneKey)
     {
         RequireOwner(owner);
         stop.ThrowIfCancellationRequested();
@@ -37,6 +37,10 @@ public sealed partial class Player
         }
 
         var snapshot = new QuestSnapshot { BaseId = Id, ArchiveVersion = Archive.DatabaseVersion };
+        if (HasBridgeChapter(config))
+        {
+            snapshot.Chapter = ReadBridge(sceneKey);
+        }
         foreach (var (id, definition) in config.Quests)
         {
             properties.Quests.TryGetValue(id, out var progress);

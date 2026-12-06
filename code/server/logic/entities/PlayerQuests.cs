@@ -11,7 +11,7 @@ public static class QuestProtocol
     public static void Bind(EntityMethods methods, ServerConfiguration config)
     {
         methods.BindRequest<Player, ConfirmedNpcTalk, QuestEventResult>((player, request, stop) =>
-            player.ApplyQuestEventAsync(request.BaseId, request.EventId, QuestEventSource.Talk, request.NpcId, config, stop));
+            player.ApplyQuestEventAsync(request.BaseId, request.EventId, QuestEventSource.Talk, request.NpcId, config, stop, request.SceneKey));
         methods.BindRequest<Player, ConfirmedDungeonCleared, QuestEventResult>((player, request, stop) =>
         {
             if (!IdText.IsValid(request.SceneId) || request.EventId != request.SceneId ||
@@ -23,7 +23,7 @@ public static class QuestProtocol
                 request.DungeonKey, config, stop);
         });
         methods.BindRequest<Player, GetQuests, QuestSnapshot>((player, request, stop) =>
-            player.ReadQuestsAsync(request.OwnerBaseId, config, stop));
+            player.ReadQuestsAsync(request.OwnerBaseId, config, stop, request.SceneKey));
         methods.BindRequest<Player, ConfirmedGather, QuestEventResult>((player, request, stop) =>
             player.ReplayGatherAsync(request, config, stop));
     }
@@ -45,7 +45,7 @@ public sealed partial class Player
     }
 
     internal async Task<QuestEventResult> ApplyQuestEventAsync(string owner, string eventId, QuestEventSource source,
-        string target, ServerConfiguration config, CancellationToken stop)
+        string target, ServerConfiguration config, CancellationToken stop, string sceneKey = "")
     {
         RequireOwner(owner);
         stop.ThrowIfCancellationRequested();
@@ -68,6 +68,11 @@ public sealed partial class Player
         }
 
         var result = new QuestEventResult { EventId = eventId, Source = source.ToString(), TargetId = target };
+        if (HasBridgeChapter(config))
+        {
+            result.ChapterDialogue = AdvanceBridge(source, target, sceneKey);
+        }
+
         foreach (var (id, definition) in config.Quests)
         {
             properties.Quests.TryGetValue(id, out var progress);

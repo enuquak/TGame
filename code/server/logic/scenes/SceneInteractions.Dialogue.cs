@@ -31,11 +31,16 @@ public sealed partial class SceneInteractions
         {
             dialogue.Confirmation = await routes.CallAsync<QuestEventResult>(actor.BaseId, new ConfirmedNpcTalk
             {
-                BaseId = actor.BaseId, EventId = dialogue.EventId, NpcId = dialogue.NpcId
+                BaseId = actor.BaseId, EventId = dialogue.EventId, NpcId = dialogue.NpcId,
+                SceneKey = point.Properties.DefinitionName
             }, stop);
             if (dialogue.Confirmation.EventId != dialogue.EventId || dialogue.Confirmation.TargetId != dialogue.NpcId)
             {
                 throw new InvalidDataException("Quest confirmation conflicts with the NPC dialogue.");
+            }
+            if (dialogue.Confirmation.ChapterDialogue.Length > 0)
+            {
+                dialogue.Text = dialogue.Confirmation.ChapterDialogue;
             }
         }
         catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)

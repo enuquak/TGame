@@ -154,6 +154,15 @@ try
         return 0;
     }
 
+    if (args is ["--bridge-chapter"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await BridgeChapterChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS bridge chapter, atomic hand-in, legacy progress and replay.");
+        return 0;
+    }
+
     if (args is ["--quests"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

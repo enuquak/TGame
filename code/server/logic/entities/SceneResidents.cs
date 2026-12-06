@@ -45,6 +45,10 @@ public sealed partial class SceneSinglePoint
 
     internal async Task InitializeResidentsAsync(SceneDefinition definition, EntityManager entities, CancellationToken stop)
     {
+        if (!Properties.HasDefinitionName)
+        {
+            Properties.DefinitionName = definition.Name;
+        }
         BlockedCells = definition.BlockedCells;
         var existing = Scene.SnapshotMembers().OfType<SpawnedResident>().ToDictionary(member => member.Spawn.Key);
         foreach (var spawn in definition.Spawns)

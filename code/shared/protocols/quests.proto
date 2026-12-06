@@ -7,6 +7,7 @@ message ConfirmedNpcTalk {
   string event_id = 1;
   string base_id = 2;
   string npc_id = 3;
+  string scene_key = 4;
 }
 
 // 重投已入包的采集事件时，从角色收据读取实际目标。
@@ -26,11 +27,22 @@ message ConfirmedDungeonCleared {
 message GetQuests {
   // 服务端入口从已绑定角色取得该值。
   string owner_base_id = 1;
+  string scene_key = 2;
 }
 message QuestSnapshot {
   string base_id = 1;
   repeated QuestProgress quests = 2;
   int64 archive_version = 3;
+  BridgeChapter chapter = 4;
+}
+
+message BridgeChapter {
+  string objective = 1;
+  string target = 2;
+  bool lamp_lit = 3;
+  string world = 4;
+  string guide_spawn = 5;
+  string fish_spawn = 6;
 }
 message QuestProgress {
   string quest_id = 1;
@@ -51,4 +63,5 @@ message QuestEventResult {
   string target_id = 3;
   // 任务实例标识 -> 命中步骤（从 1 开始）。
   map<string, int32> matched_steps = 4;
+  string chapter_dialogue = 5;
 }
