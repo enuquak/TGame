@@ -16,6 +16,15 @@ public sealed partial class SceneVisit
         receipts.Clear();
     }
 
+    internal void ConsumeDownMove(TGame.Business.MoveScenePlayer request)
+    {
+        if (request.Sequence <= 0 || !IsCardinal(request.Dx, request.Dy))
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid movement."));
+        }
+        LastSequence = Math.Max(LastSequence, request.Sequence);
+    }
+
     internal static bool IsCardinal(int dx, int dy) => (dx is -1 or 1 && dy == 0) || (dy is -1 or 1 && dx == 0);
 
     internal static GridCell NextCell(GridCell from, int dx, int dy, SceneSpaceOptions space)

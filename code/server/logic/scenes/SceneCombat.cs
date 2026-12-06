@@ -38,7 +38,11 @@ public sealed partial class SceneVisit
         var scene = player.Scene!;
         var rules = scene.Space;
         long now = clock.GetTimestamp();
-        if (scene.FindMember(request.TargetId) is not SceneMonster monster || monster.Scene != scene)
+        if (scene.Entry is SceneSinglePoint point && point.IsDown(player))
+        {
+            result.Reason = "down";
+        }
+        else if (scene.FindMember(request.TargetId) is not SceneMonster monster || monster.Scene != scene)
         {
             result.Reason = "target_unavailable";
         }

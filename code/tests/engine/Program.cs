@@ -130,6 +130,14 @@ try
         return 0;
     }
 
+    if (args is ["--heavy-strike"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await HeavyStrikeChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS challenge heavy strike");
+        return 0;
+    }
+
     if (args is ["--world-resource-qa", var publishedPath])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

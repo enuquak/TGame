@@ -77,6 +77,10 @@ public sealed partial class ServerConfiguration
                         Kind = SpawnKind.Monster, X = x, Y = y
                     });
                 }
+                if (spawns.Count(spawn => spawn.Monster?.HeavyStrike != null) > 1)
+                {
+                    throw new InvalidDataException($"Only one heavy strike monster is supported in {name}/{wave.Key}.");
+                }
                 waves.Add(new EncounterWave(wave.Key, spawns.AsReadOnly()));
             }
             result.Add(name, waves.AsReadOnly());

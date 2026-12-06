@@ -54,7 +54,7 @@ public sealed partial class SceneMonster
     internal NodeStatus Status { get; private set; } = NodeStatus.Success;
     internal PlayerSoul? Target { get; private set; }
 
-    internal void Tick(SceneInstance scene)
+    internal void Tick(SceneInstance scene, TimeProvider? clock = null)
     {
         if (Scene != scene || scene.Entry is null || Hp <= 0)
         {
@@ -63,6 +63,11 @@ public sealed partial class SceneMonster
 
         var point = (SceneSinglePoint)scene.Entry;
         if (point.Hosting?.RequireLocal(X, Y) == false)
+        {
+            return;
+        }
+
+        if (TickStrike(point, clock ?? point.ChallengeClock))
         {
             return;
         }
@@ -146,11 +151,11 @@ public sealed partial class SceneSinglePoint
             logic.VerifyAccess();
             foreach (var monster in monsters)
             {
-                monster.Tick(Scene);
+                monster.Tick(Scene, clock);
             }
             foreach (var monster in waveMonsters)
             {
-                monster.Tick(Scene);
+                monster.Tick(Scene, clock);
             }
         }
     }

@@ -25,7 +25,11 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, async soul =>
             {
                 var point = soul.Scene!.Entry as SceneSinglePoint;
-                if (point?.Hosting is { } hosting)
+                if (point?.IsDown(soul) == true)
+                {
+                    soul.Visit.ConsumeDownMove(request);
+                }
+                else if (point?.Hosting is { } hosting)
                 {
                     await hosting.MoveAsync(soul, request, clock, stop);
                 }
@@ -90,6 +94,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             Reset = reset
         };
 
+        view.Combat = (scene.Entry as SceneSinglePoint)?.ReadCombat(soul);
         view.Encounter = (scene.Entry as SceneSinglePoint)?.Encounter;
         view.Entities.Add(Capture(soul, true));
         foreach (var member in scene.VisibleTo(soul.Id))

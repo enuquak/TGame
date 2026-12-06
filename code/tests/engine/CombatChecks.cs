@@ -16,7 +16,7 @@ internal static class CombatChecks
         public override long GetTimestamp() => Milliseconds;
     }
 
-    private static async Task<T> Call<T>(PeerRpcMethods methods, IMessage message, ProcessType type = ProcessType.GateSvr)
+    internal static async Task<T> Call<T>(PeerRpcMethods methods, IMessage message, ProcessType type = ProcessType.GateSvr)
         where T : IMessage<T>, new()
     {
         var peer = new PeerIdentity(new ServerProcess(type, 1).Name, 1);

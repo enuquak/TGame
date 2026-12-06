@@ -49,7 +49,22 @@ message EncounterProgress {
   bool completed = 3;
 }
 
+message StrikeWarning {
+  sint32 x = 1;
+  sint32 y = 2;
+  int32 radius = 3;
+  int64 ends_at = 4;
+}
+
+message ChallengeCombat {
+  int32 hp = 1;
+  int32 max_hp = 2;
+  bool down = 3;
+  StrikeWarning warning = 4;
+}
+
 message SceneView {
+  ChallengeCombat combat = 13;
   EncounterProgress encounter = 9;
   string scene_id = 1;
   string version = 2;

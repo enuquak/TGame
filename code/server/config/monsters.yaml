@@ -1,3 +1,6 @@
 monsterTemplates:
   reedling: { name: 芦芽怪, maxHp: 8 }
-  reedwarden: { name: 芦泽守卫, maxHp: 16 }
+  reedwarden:
+    name: 芦泽守卫
+    maxHp: 16
+    heavyStrike: { windupMs: 1500, cooldownMs: 3000, damage: 50, radius: 1 }
