@@ -72,6 +72,8 @@ internal static class FarmSceneChecks
                 await Reject(StatusCode.OutOfRange);
                 command.Command = new FarmCommand { Operation = FarmOperation.Claim, RequestId = "claim" };
                 await Reject(StatusCode.OutOfRange);
+                command.Command = new FarmCommand { Operation = FarmOperation.JarCollect, RequestId = "jar", ExpectedRevision = 3 };
+                await Reject(StatusCode.OutOfRange);
                 await player.Visit.ReportPositionAsync(command.Version, _ => Task.FromResult((farm.Point.X + radius, farm.Point.Y)));
                 control.PlayerId = services.Ids.GenId();
                 await Reject(StatusCode.PermissionDenied);

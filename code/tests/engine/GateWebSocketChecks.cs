@@ -98,6 +98,11 @@ internal static class GateWebSocketChecks
         Check(farm.GetProperty("revision").GetInt64() == 7 && farm.GetProperty("version").GetString() == WorldVersion, "farm JSON");
         await Ok(scene, GateOperation.Farm, new { action = "plant", version = WorldVersion, requestId = "plant-1",
             plot = 2, crop = "river_radish", expectedRevision = 7 });
+        await Ok(scene, GateOperation.Farm, new { action = "put-jar", version = WorldVersion, requestId = "jar-1",
+            crop = "river_radish", expectedRevision = 7 });
+        await Ok(scene, GateOperation.Farm, new { action = "collect-jar", version = WorldVersion, requestId = "jar-2", expectedRevision = 8 });
+        await Ok(scene, GateOperation.Farm, new { action = "ship-jar", version = WorldVersion, requestId = "jar-3",
+            crop = "river_radish", quantity = 2, expectedRevision = 9 });
         Check(snapshot.GetProperty("selfId").GetString() == "soul", "attached soul");
         await Reject(scene, "snapshot", new { entityId = "other" }, StatusCode.InvalidArgument);
         await Reject(scene, "callPeer", new { }, StatusCode.FailedPrecondition);
@@ -223,10 +228,17 @@ internal static class GateWebSocketChecks
         public Task<FarmResult> UseFarmAsync(GateSceneCall scene, FarmCommand command, CancellationToken stop)
         {
             Check(scene.SessionId == session && scene.Player == player, "farm session");
-            Check(command.Equals(new FarmCommand { Operation = FarmOperation.Read }) || command.Equals(new FarmCommand
+            var expected = command.RequestId switch
             {
-                Operation = FarmOperation.Plant, RequestId = "plant-1", Plot = 2, Crop = "river_radish", ExpectedRevision = 7
-            }), "farm command fields");
+                "" => new FarmCommand { Operation = FarmOperation.Read },
+                "plant-1" => new FarmCommand { Operation = FarmOperation.Plant, Plot = 2, Crop = "river_radish", ExpectedRevision = 7 },
+                "jar-1" => new FarmCommand { Operation = FarmOperation.JarStart, Crop = "river_radish", ExpectedRevision = 7 },
+                "jar-2" => new FarmCommand { Operation = FarmOperation.JarCollect, ExpectedRevision = 8 },
+                "jar-3" => new FarmCommand { Operation = FarmOperation.JarShip, Crop = "river_radish", Quantity = 2, ExpectedRevision = 9 },
+                _ => throw new Exception("Unknown farm request ID.")
+            };
+            expected.RequestId = command.RequestId;
+            Check(command.Equals(expected), "farm command fields");
             return Task.FromResult(new FarmResult { BaseId = player.BaseId, SceneId = scene.Destination.SceneId,
                 Version = scene.Destination.Version, Revision = 7 });
         }

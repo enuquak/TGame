@@ -6,3 +6,7 @@ farm:
   crops:
     river_radish: { seedItem: radish_seed, produceItem: radish, growthDays: 1, yield: 1, buyPrice: 3, shipPrice: 7, starterSeeds: 2 }
     green_bean: { seedItem: bean_seed, produceItem: bean, growthDays: 2, yield: 3, buyPrice: 5, shipPrice: 5, starterSeeds: 1 }
+  # 每缸投入一件收成，到第 days 个菜圃日界可收取一件成品。
+  jarRecipes:
+    river_radish: { productItem: pickled_radish, days: 1, shipPrice: 18 }
+    green_bean: { productItem: pickled_bean, days: 2, shipPrice: 14 }

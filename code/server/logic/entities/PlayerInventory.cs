@@ -88,7 +88,7 @@ public sealed partial class Player
             snapshot.Items.Add(new InventoryStack
             {
                 ItemId = itemId,
-                DisplayName = config.Items[itemId],
+                DisplayName = config.Items.GetValueOrDefault(itemId, itemId),
                 Quantity = quantity
             });
         }
