@@ -20,6 +20,18 @@ message PlayerAttributes {
   map<string, bool> mail_claims = 30 [(persistent) = true];
   map<string, bytes> market_receipts = 40 [(persistent) = true];
   optional int32 bridge_stage = 50 [(persistent) = true];
+  optional bool starter_claimed = 60 [(persistent) = true];
+  map<string, SavedFarmPlot> farm_plots = 61 [(persistent) = true];
+  optional int64 farm_revision = 62 [(persistent) = true];
+  optional string farm_request_id = 63 [(persistent) = true];
+  optional bytes farm_fingerprint = 64 [(persistent) = true];
+}
+
+message SavedFarmPlot {
+  optional string crop = 1;
+  // 含当日浇水；当日的这一次到下个日界才计为生长。
+  optional int32 water_count = 2;
+  optional int64 growth_due_at = 3;
 }
 
 message SavedQuestProgress {

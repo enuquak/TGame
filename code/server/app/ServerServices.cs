@@ -93,7 +93,7 @@ internal static class ServerServices
         services.AddSingleton<WorldCoordinatorRpc>();
         services.AddSingleton<WorldCoordinatorWorker>();
         services.AddSingleton(_ => BusinessPropertySchema.Create());
-        services.AddSingleton(_ =>
+        services.AddSingleton(provider =>
         {
             var methods = new EntityMethods();
             BaseEntityProtocol.Bind(methods);
@@ -101,6 +101,7 @@ internal static class ServerServices
             PlayerPairProtocol.Bind(methods);
             InventoryProtocol.Bind(methods, configuration);
             QuestProtocol.Bind(methods, configuration);
+            FarmProtocol.Bind(methods, configuration, provider.GetRequiredService<TimeProvider>());
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();

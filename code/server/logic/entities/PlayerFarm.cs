@@ -1,0 +1,194 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using Google.Protobuf;
+using Grpc.Core;
+using TGame.Business;
+using TGame.Server.Logic.Properties;
+
+namespace TGame.Server.Logic;
+
+public sealed partial class Player
+{
+    private const int MaxFarmRequestId = 128;
+    private long FarmRevision => properties.HasFarmRevision ? properties.FarmRevision : 1;
+    private long Balance(string item) => properties.Inventory.TryGetValue(item, out var value) ? value : 0;
+    private static RpcException FarmError(StatusCode code, string text) => AccountDirectory.Error(code, text);
+
+    internal async Task<FarmResult> ApplyFarmAsync(ApplyFarmCommand request, ServerConfiguration config,
+        TimeProvider clock, CancellationToken stop)
+    {
+        RequireOwner(request.BaseId);
+        stop.ThrowIfCancellationRequested();
+        var farm = config.Farm ?? throw FarmError(StatusCode.FailedPrecondition, "本服未开放菜圃。");
+        var cmd = request.Command ?? throw FarmError(StatusCode.InvalidArgument, "缺少菜圃指令。");
+        ValidateFarmCommand(cmd, farm);
+        var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        var dayLength = farm.DaySeconds * 1000L;
+        long day = now / dayLength;
+        long nextDay = (day + 1) * dayLength;
+        if (cmd.Operation != FarmOperation.Read)
+        {
+            var fingerprint = ByteString.CopyFrom(SHA256.HashData(cmd.ToByteArray()));
+            if (properties.HasFarmRequestId && properties.FarmRequestId == cmd.RequestId)
+            {
+                if (!fingerprint.Equals(properties.FarmFingerprint))
+                {
+                    throw FarmError(StatusCode.AlreadyExists, "请求号已绑定其他指令。");
+                }
+            }
+            else
+            {
+                if (cmd.ExpectedRevision != FarmRevision)
+                {
+                    throw FarmError(StatusCode.Aborted, "菜圃版本已变化，请重新查看。");
+                }
+                if (FarmRevision == long.MaxValue)
+                {
+                    throw FarmError(StatusCode.OutOfRange, "菜圃版本已达上限。");
+                }
+                ChangeFarm(cmd, farm, now, nextDay);
+                properties.FarmRevision = FarmRevision + 1;
+                properties.FarmRequestId = cmd.RequestId;
+                properties.FarmFingerprint = fingerprint;
+            }
+        }
+
+        var snapshot = FarmSnapshot(config, farm, day, now, nextDay);
+        await Archive.SaveAsync(stop);
+        return snapshot;
+    }
+
+    private static void ValidateFarmCommand(FarmCommand cmd, FarmOptions farm)
+    {
+        var validPlot = cmd.Plot > 0 && cmd.Plot <= farm.PlotCount;
+        var validCrop = farm.Crops.ContainsKey(cmd.Crop);
+        var valid = cmd.Operation switch
+        {
+            FarmOperation.Read => cmd.RequestId.Length == 0 && cmd.ExpectedRevision == 0 &&
+                cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.Claim => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
+            FarmOperation.Water or FarmOperation.Harvest => validPlot && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            _ => false
+        };
+        if (!valid)
+        {
+            throw FarmError(StatusCode.InvalidArgument, "菜圃操作或参数无效。");
+        }
+        if (cmd.Operation != FarmOperation.Read &&
+            (string.IsNullOrWhiteSpace(cmd.RequestId) || cmd.RequestId.Length > MaxFarmRequestId || cmd.ExpectedRevision < 1))
+        {
+            throw FarmError(StatusCode.InvalidArgument, "变更需要请求号和有效的菜圃版本。");
+        }
+    }
+
+    private void ChangeFarm(FarmCommand cmd, FarmOptions farm, long now, long nextDay)
+    {
+        if (cmd.Operation == FarmOperation.Claim)
+        {
+            ClaimSeeds(farm);
+            return;
+        }
+
+        var key = cmd.Plot.ToString(CultureInfo.InvariantCulture);
+        properties.FarmPlots.TryGetValue(key, out var plot);
+        if (cmd.Operation == FarmOperation.Plant)
+        {
+            var seed = farm.Crops[cmd.Crop].SeedItem;
+            if (plot != null || Balance(seed) < 1)
+            {
+                throw FarmError(StatusCode.FailedPrecondition, "播种需要空地和一颗种子。");
+            }
+            properties.Inventory[seed] = Balance(seed) - 1;
+            properties.FarmPlots.Add(key, new SavedFarmPlotState(logic, schema) { Crop = cmd.Crop });
+            return;
+        }
+
+        if (plot == null)
+        {
+            throw FarmError(StatusCode.FailedPrecondition, "这块地尚未播种。");
+        }
+        var crop = farm.Crops[plot.Crop];
+        var ready = Growth(plot, now) >= crop.GrowthDays;
+        if (cmd.Operation == FarmOperation.Water)
+        {
+            if (ready || (plot.HasGrowthDueAt && now < plot.GrowthDueAt))
+            {
+                throw FarmError(StatusCode.FailedPrecondition, "作物已成熟或今天已浇水。");
+            }
+            plot.WaterCount++;
+            plot.GrowthDueAt = nextDay;
+            return;
+        }
+        if (!ready)
+        {
+            throw FarmError(StatusCode.FailedPrecondition, "作物尚未成熟。");
+        }
+        var balance = AddFarmAmount(Balance(crop.ProduceItem), crop.Yield);
+        properties.Inventory[crop.ProduceItem] = balance;
+        properties.FarmPlots.Remove(key);
+    }
+
+    private static int Growth(SavedFarmPlotState plot, long now) =>
+        plot.HasGrowthDueAt && now < plot.GrowthDueAt ? plot.WaterCount - 1 : plot.WaterCount;
+
+    private static long AddFarmAmount(long balance, long amount)
+    {
+        if (balance > long.MaxValue - amount)
+        {
+            throw FarmError(StatusCode.OutOfRange, "库存或货款超过容量。");
+        }
+        return balance + amount;
+    }
+
+    private void ClaimSeeds(FarmOptions farm)
+    {
+        if (properties.StarterClaimed)
+        {
+            throw FarmError(StatusCode.FailedPrecondition, "入门种子已经领取。");
+        }
+        var balances = new Dictionary<string, long>();
+        foreach (var crop in farm.Crops.Values.Where(c => c.StarterSeeds > 0))
+        {
+            var amount = balances.GetValueOrDefault(crop.SeedItem, Balance(crop.SeedItem));
+            balances[crop.SeedItem] = AddFarmAmount(amount, crop.StarterSeeds);
+        }
+        foreach (var (seed, balance) in balances)
+        {
+            properties.Inventory[seed] = balance;
+        }
+        properties.StarterClaimed = true;
+    }
+
+    private FarmResult FarmSnapshot(ServerConfiguration config, FarmOptions farm, long day, long now, long nextDay)
+    {
+        var currency = config.MarketCurrency!;
+        var result = new FarmResult
+        {
+            BaseId = Id, Revision = FarmRevision, StarterClaimed = properties.StarterClaimed, Day = day,
+            NextDayAt = nextDay, ServerNow = now, Coins = Balance(currency), CurrencyName = config.Items[currency]
+        };
+        for (int i = 1; i <= farm.PlotCount; i++)
+        {
+            var view = new FarmPlotView { Number = i };
+            if (properties.FarmPlots.TryGetValue(i.ToString(CultureInfo.InvariantCulture), out var plot))
+            {
+                view.Crop = plot.Crop;
+                view.Growth = Growth(plot, now);
+                view.Watered = plot.HasGrowthDueAt && now < plot.GrowthDueAt;
+                view.Ready = view.Growth >= farm.Crops[plot.Crop].GrowthDays;
+            }
+            result.Plots.Add(view);
+        }
+        foreach (var (id, crop) in farm.Crops)
+        {
+            result.Crops.Add(new FarmCropView
+            {
+                Id = id, SeedName = config.Items[crop.SeedItem], ProduceName = config.Items[crop.ProduceItem],
+                GrowthDays = crop.GrowthDays, Yield = crop.Yield, BuyPrice = crop.BuyPrice, ShipPrice = crop.ShipPrice,
+                StarterSeeds = crop.StarterSeeds, Seeds = Balance(crop.SeedItem), Produce = Balance(crop.ProduceItem)
+            });
+        }
+        return result;
+    }
+}

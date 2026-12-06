@@ -1,0 +1,160 @@
+using Grpc.Core;
+using TGame;
+using TGame.Business;
+using TGame.Business.Properties;
+using TGame.Server.Engine;
+using TGame.Server.Logic;
+using TGame.Transport;
+
+internal static partial class FarmChecks
+{
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch.AddDays(20);
+        public override DateTimeOffset GetUtcNow() => Now;
+    }
+
+    private sealed class FailedWrite(IEntityArchiveStore store) : IEntityArchiveStore
+    {
+        internal bool Reject { get; set; }
+        public Task<ArchiveRecord> ReadAsync(ArchiveRead request, CancellationToken stop) => store.ReadAsync(request, stop);
+        public Task<ArchiveAck> WriteAsync(ArchiveWrite request, CancellationToken stop)
+        {
+            if (Reject && request.Fields.ContainsKey(PlayerAttributes.FarmFingerprintFieldNumber) &&
+                request.Fields.ContainsKey(PlayerAttributes.InventoryFieldNumber))
+            {
+                Reject = false;
+                throw new RpcException(new Status(StatusCode.Unavailable, "模拟归档暂不可用"));
+            }
+            return store.WriteAsync(request, stop);
+        }
+    }
+
+    private static ServerConfiguration LongerDays(FarmOptions farm)
+    {
+        var source = Path.Combine(AppContext.BaseDirectory, "config");
+        var temp = Directory.CreateTempSubdirectory();
+        try
+        {
+            foreach (var file in Directory.GetFiles(source, "*.yaml"))
+            {
+                File.Copy(file, Path.Combine(temp.FullName, Path.GetFileName(file)));
+            }
+            var path = Path.Combine(temp.FullName, "farm.yaml");
+            var yaml = File.ReadAllText(path).Replace($"daySeconds: {farm.DaySeconds}",
+                $"daySeconds: {farm.DaySeconds * 1000}");
+            File.WriteAllText(path, yaml);
+            var config = ServerConfiguration.Load(Path.Combine(temp.FullName, ServerConfiguration.FileName));
+            if (config.Farm!.DaySeconds <= farm.DaySeconds)
+            {
+                throw new Exception("测试未成功调整日长。");
+            }
+            return config;
+        }
+        finally
+        {
+            temp.Delete(true);
+        }
+    }
+
+    private static async Task Refused(Func<Task> operation, StatusCode status)
+    {
+        try
+        {
+            await operation();
+        }
+        catch (RpcException ex) when (ex.StatusCode == status)
+        {
+            return;
+        }
+        throw new Exception($"Expected {status}.");
+    }
+
+    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    {
+        var config = TestNodes.LoadConfiguration();
+        var farm = config.Farm!;
+        var clock = new Clock();
+        await using var logic = new LogicThread(config);
+        logic.Start();
+        var router = new PeerIdentity(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), 1);
+        var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
+        var mongo = new MemoryArchiveCommands();
+        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        var writes = new FailedWrite(store);
+        var persistence = new EntityPersistence(logic, services.Ids, writes);
+        var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
+        var methods = new EntityMethods();
+        FarmProtocol.Bind(methods, config, clock);
+        var calls = new EntityDispatcher(logic, entities, methods, services.Log);
+        var id = (await players.CreateAsync(stop)).Id;
+        Task<FarmResult> Send(FarmCommand cmd) => calls.CallAsync<FarmResult>(id,
+            new ApplyFarmCommand { BaseId = id, Command = cmd }, stop);
+        var read = new FarmCommand { Operation = FarmOperation.Read };
+        var state = await Send(read);
+        FarmCommand Change(FarmOperation op, int plot = 0, string crop = "") => new()
+        {
+            RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
+        };
+
+        var starter = state.Crops.First(c => c.StarterSeeds > 0 && c.GrowthDays == 1);
+        var claim = Change(FarmOperation.Claim);
+        writes.Reject = true;
+        await Refused(() => Send(claim), StatusCode.Unavailable);
+        state = await Send(claim);
+        var retry = await Send(claim);
+        if (!state.Equals(retry) || !state.StarterClaimed || state.Crops.Single(c => c.Id == starter.Id).Seeds != starter.StarterSeeds)
+        {
+            throw new Exception("领种归档重试改变了种子余额或版本。");
+        }
+        var conflict = claim.Clone();
+        conflict.Operation = FarmOperation.Water;
+        conflict.Plot = 1;
+        await Refused(() => Send(conflict), StatusCode.AlreadyExists);
+        await Refused(() => Send(Change(FarmOperation.Claim)), StatusCode.FailedPrecondition);
+        await Refused(() => Send(Change(FarmOperation.Plant, farm.PlotCount + 1, starter.Id)), StatusCode.InvalidArgument);
+        state = await Send(Change(FarmOperation.Plant, 1, starter.Id));
+        await Refused(() => Send(claim), StatusCode.Aborted);
+        clock.Now = clock.Now.AddSeconds(farm.DaySeconds * 3L);
+        if ((await Send(read)).Plots[0].Growth != 0)
+        {
+            throw new Exception("未浇水的田地跨日生长。");
+        }
+        state = await Send(Change(FarmOperation.Water, 1));
+        await Refused(() => Send(Change(FarmOperation.Water, 1)), StatusCode.FailedPrecondition);
+        await Refused(() => Send(Change(FarmOperation.Harvest, 1)), StatusCode.FailedPrecondition);
+        await entities.DestroyAsync(id, stop);
+        var restored = await players.LoadAsync(id, stop);
+        var changed = LongerDays(farm);
+        clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(state.NextDayAt - 1);
+        Task<FarmResult> ChangedDayRead() => logic.InvokeAsync(() =>
+            restored.ApplyFarmAsync(new ApplyFarmCommand { BaseId = id, Command = read }, changed, clock, stop), stop);
+        if ((await ChangedDayRead()).Plots[0].Ready)
+        {
+            throw new Exception("原定日界前不能成熟。");
+        }
+        clock.Now = clock.Now.AddMilliseconds(1);
+        if (!(await ChangedDayRead()).Plots[0].Ready)
+        {
+            throw new Exception("调整日长后仍须按原定 UTC 边界成熟。");
+        }
+        clock.Now = clock.Now.AddSeconds(farm.DaySeconds * 5L);
+        state = await Send(read);
+        if (!state.Plots[0].Ready || state.Plots[0].Watered || state.Plots[0].Growth != 1)
+        {
+            throw new Exception("离线多日应只结算一次已浇水的生长。");
+        }
+        state = await Send(Change(FarmOperation.Harvest, 1));
+        var harvested = state.Crops.Single(c => c.Id == starter.Id);
+        if (state.Plots[0].Crop.Length != 0 || harvested.Produce != starter.Yield || harvested.Seeds != starter.StarterSeeds - 1)
+        {
+            throw new Exception("收获后地块、种子或产物余额错误。");
+        }
+        var other = await players.CreateAsync(stop);
+        var separate = await calls.CallAsync<FarmResult>(other.Id, new ApplyFarmCommand { BaseId = other.Id, Command = read }, stop);
+        if (separate.StarterClaimed || separate.Plots.Any(p => p.Crop.Length != 0))
+        {
+            throw new Exception("私人菜圃串档。");
+        }
+    }
+}

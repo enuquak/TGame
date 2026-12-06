@@ -154,6 +154,15 @@ try
         return 0;
     }
 
+    if (args is ["--farm-growing"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await FarmChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS farm planting, watering, archive retry and offline growth.");
+        return 0;
+    }
+
     if (args is ["--bridge-chapter"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
