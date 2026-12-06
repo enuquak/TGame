@@ -4,9 +4,16 @@ namespace TGame.Client;
 
 public sealed record SceneEntity(string Id, string Kind, string Name, double X, double Y, int? Hp, int? MaxHp)
 {
+    public string? SpawnKey { get; init; }
+    public bool WaveTarget { get; init; }
+
     internal static SceneEntity Read(JsonNode? node) => new(
         Wire.Id(node, "id").ToString(), Wire.Text(node, "kind"), Wire.Text(node, "name"),
-        Coordinate(node, "x"), Coordinate(node, "y"), node?["hp"]?.GetValue<int>(), node?["maxHp"]?.GetValue<int>());
+        Coordinate(node, "x"), Coordinate(node, "y"), node?["hp"]?.GetValue<int>(), node?["maxHp"]?.GetValue<int>())
+    {
+        SpawnKey = node?["spawnKey"]?.GetValue<string>(),
+        WaveTarget = node?["waveTarget"]?.GetValue<bool>() == true
+    };
 
     private static double Coordinate(JsonNode? node, string field)
     {
@@ -61,6 +68,7 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
         return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths)
         {
             ChallengeId = data["encounter"]?["challengeId"]?.GetValue<string>(),
+            EncounterCompleted = data["encounter"]?["completed"]?.GetValue<bool>() == true,
             Encounter = ReadEncounter(data),
             Combat = ReadCombat(data["combat"])
         };

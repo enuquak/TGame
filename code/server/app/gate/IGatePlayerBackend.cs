@@ -11,6 +11,8 @@ public sealed record GateDestination(string SceneId, string Version, SceneKind K
 public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
 public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
 {
+    public string? SpawnKey { get; init; }
+    public bool WaveTarget { get; init; }
     public int? Hp { get; init; }
     public int? MaxHp { get; init; }
     public IReadOnlyDictionary<int, JsonElement>? Properties { get; init; }

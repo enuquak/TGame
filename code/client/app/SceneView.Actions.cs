@@ -115,6 +115,10 @@ public partial class SceneView
                     if (dead)
                     {
                         await ReadStoryAsync(entry);
+                        if (entry == activeEntry && panels is not null)
+                        {
+                            await panels.RefreshQuestsAsync();
+                        }
                     }
                 }
                 return;

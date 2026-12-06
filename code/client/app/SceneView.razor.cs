@@ -107,6 +107,7 @@ public partial class SceneView
                 throw new InvalidDataException("切场回执与目标不匹配。");
             }
 
+            chapter = null;
             activeEntry = next;
             ClearActions();
             pendingTravelId = null;
@@ -201,7 +202,8 @@ public partial class SceneView
                 var next = SceneSnapshot.Read(data, source);
                 if (next is not null)
                 {
-                    ObserveFrame(snapshot!, next);
+                    var cleared = !snapshot!.EncounterCompleted && next.EncounterCompleted;
+                    ObserveFrame(snapshot, next);
 
                     snapshot = next;
                     if (Selected is null)
@@ -210,6 +212,13 @@ public partial class SceneView
                     }
                     await RefreshWorldOverlayAsync(source);
                     StateHasChanged();
+                    // 通关回执可能稍晚于清波快照到达 Base，等章节走到返程再停止核对。
+                    var waitingForClear = next.EncounterCompleted && chapter?.Target == "boss" && Environment.TickCount64 >= nextClearRefresh;
+                    if ((cleared || waitingForClear) && panels is not null)
+                    {
+                        nextClearRefresh = Environment.TickCount64 + 1500;
+                        await panels.RefreshQuestsAsync();
+                    }
                 }
             }
         }

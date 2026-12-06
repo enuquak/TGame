@@ -44,3 +44,9 @@
 .actor:has(.actor-target) { pointer-events: auto; cursor: pointer; }
 .hp { display: block; font-variant-numeric: tabular-nums; text-align: center; color: #e6efbc; }
 .death-notice, .action-result { padding: .5rem 1rem; margin: 0; color: #203d36; }
+
+.chapter-hud { margin: 0; padding: .55rem 1rem; background: #233e34; color: #fff3d2; }
+.chapter-hud strong, .chapter-hud span { margin-inline: .4rem; color: #ffda82; }
+.bridge-lamp { position: absolute; bottom: .3rem; right: 100%; width: .85rem; height: 1.2rem;
+    border: 3px solid #85602b; border-radius: .35rem; background: #fff2a1;
+    box-shadow: 0 0 .5rem .25rem #ffce51, 0 0 1.5rem .55rem #ffdc6f99; }

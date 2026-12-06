@@ -25,6 +25,11 @@
             <span role="status">@progress</span>
         }
     </header>
+    @if (chapter is not null)
+    {
+        <p class="chapter-hud" data-target="@chapter.Target" role="status"><strong>主线</strong> @chapter.Objective
+        </p>
+    }
     @if (snapshot is not null)
     {
         <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@snapshot.Name">
@@ -45,7 +50,14 @@
                 <div data-motion="@actorPose?.Motion" @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
                      data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)" @onclick="() => SelectActor(entity, self)">
-                    <span class="nameplate">@entity.Name
+                    @if (IsGuide(entity) && chapter?.LampLit == true)
+                    {
+                        <span class="bridge-lamp" role="img" aria-label="已点亮的桥灯"></span>
+                    }
+                    <span class="nameplate">@if (IsChapterTarget(entity))
+                        {
+                            <span aria-label="主线目标">◆ </span>
+                        }@entity.Name
                         @if (entity.Hp.HasValue && entity.MaxHp.HasValue)
                         {
                             <span class="hp" aria-label="生命值">@entity.Hp/@entity.MaxHp</span>
@@ -169,5 +181,5 @@
     </footer>
 </section>
 <ChatPanel @ref="chatPanel" Entry="@activeEntry" Main="Main" Paused="@(transferring || pendingTravelId is not null)" Stop="lifetime.Token" />
-<PlayerPanels @ref="panels" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />
+<PlayerPanels VisitVersion="@renderedEntry.Version" ChapterChanged="(ChapterProgress? value) => SetChapter(renderedEntry, value)" @ref="panels" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />
 <GuildPanel @key="Entry.BaseId" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />

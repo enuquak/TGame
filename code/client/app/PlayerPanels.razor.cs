@@ -17,7 +17,11 @@ public partial class PlayerPanels
 
     internal string? ItemName(string id) => stock?.FirstOrDefault(item => item.Id == id)?.Name;
 
-    protected override Task OnInitializedAsync() => LoadAsync(false);
+    protected override Task OnInitializedAsync()
+    {
+        questVisit = VisitVersion;
+        return LoadAsync(false);
+    }
 
     internal Task RefreshAsync() => LoadAsync(true);
 

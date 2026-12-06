@@ -137,6 +137,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         var visible = (ISceneVisible)member;
         var actor = new VisibleActor
         {
+            SpawnKey = member is SpawnedResident resident ? resident.Spawn.Key : "",
             Id = member.Id,
             Kind = visible.Kind,
             Name = visible.Name,
@@ -147,6 +148,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         {
             actor.Hp = monster.Hp;
             actor.MaxHp = monster.MaxHp;
+            actor.WaveTarget = (monster.Scene?.Entry as SceneSinglePoint)?.IsWaveMember(monster) == true;
             actor.Behavior = monster.Intent.ToString();
             actor.BehaviorStatus = monster.Status.ToString();
         }

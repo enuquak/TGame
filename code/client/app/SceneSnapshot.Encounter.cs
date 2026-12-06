@@ -5,6 +5,7 @@ namespace TGame.Client;
 public sealed partial record SceneSnapshot
 {
     public string? ChallengeId { get; private init; }
+    public bool EncounterCompleted { get; private init; }
     public string? Encounter { get; private init; }
 
     private static string? ReadEncounter(JsonObject data)

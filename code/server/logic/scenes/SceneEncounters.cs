@@ -10,6 +10,8 @@ public sealed partial class SceneSinglePoint
     private IReadOnlyList<EncounterWave> waves = [];
     private TaskCompletionSource waveCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    internal bool IsWaveMember(SceneMonster monster) => waveMonsters.Contains(monster);
+
     internal EncounterProgress? Encounter => waves.Count == 0 ? null : new EncounterProgress
     {
         Wave = Properties.ActiveWave,
