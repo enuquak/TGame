@@ -104,13 +104,19 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             Reset = reset
         };
 
-        view.Combat = (scene.Entry as SceneSinglePoint)?.ReadCombat(soul);
+        var point = scene.Entry as SceneSinglePoint;
+        if (point?.Raining is { } raining)
+        {
+            view.Raining = raining;
+        }
+
         view.Fishing = soul.ReadFishing();
+        view.Combat = point?.ReadCombat(soul);
         if (view.Combat?.Warning is { } warning)
         {
             warning.RemainingMs = Math.Max(0, warning.EndsAt - clock.GetUtcNow().ToUnixTimeMilliseconds());
         }
-        view.Encounter = (scene.Entry as SceneSinglePoint)?.Encounter;
+        view.Encounter = point?.Encounter;
         view.Entities.Add(Capture(soul, true));
         foreach (var member in scene.VisibleTo(soul.Id))
         {

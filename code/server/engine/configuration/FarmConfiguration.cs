@@ -17,7 +17,15 @@ public sealed record FarmCropOptions
 }
 
 public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotCount, int DaySeconds,
-    IReadOnlyDictionary<string, FarmCropOptions> Crops);
+    IReadOnlyDictionary<string, FarmCropOptions> Crops)
+{
+    public FarmWeatherCycle? Weather { get; init; }
+    public long DayMilliseconds => DaySeconds * 1000L;
+
+    /// <summary>将服务器 Unix 毫秒换算为菜圃与世界预报共用的游戏日编号。</summary>
+    public long GameDayAt(long serverUnixMs) => serverUnixMs / DayMilliseconds;
+    public bool RainsOn(long gameDay) => Weather?.RainsOn(gameDay) == true;
+}
 
 public sealed partial class ServerConfiguration
 {
@@ -29,6 +37,7 @@ public sealed partial class ServerConfiguration
         public GridCell? Point { get; init; }
         public int PlotCount { get; init; }
         public int DaySeconds { get; init; }
+        public string[]? WeatherCycle { get; init; }
         public Dictionary<string, FarmCropOptions>? Crops { get; init; }
     }
 
@@ -87,7 +96,8 @@ public sealed partial class ServerConfiguration
         return new FarmOptions(document.Scene, point, document.PlotCount, document.DaySeconds,
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
-            JarRecipes = ParseJarRecipes(document, crops, itemIds)
+            JarRecipes = ParseJarRecipes(document, crops, itemIds),
+            Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };
     }
 }

@@ -135,13 +135,15 @@ public partial class FarmPanel : IDisposable
                 {
                     plotNumber = next.Plots.FirstOrDefault()?.Number ?? 1;
                 }
-                var boundary = next.NextDayAt;
+                var boundary = next.HasNextDay ? next.NextDayAt : long.MaxValue;
                 if (next.Jar is { Ready: false } batch)
                 {
                     boundary = Math.Min(boundary, batch.ReadyAt);
                 }
                 receivedAt = Environment.TickCount64;
-                refreshAt = receivedAt + Math.Max(1000, boundary - next.ServerNow);
+                refreshAt = boundary == long.MaxValue
+                    ? long.MaxValue
+                    : receivedAt + Math.Max(1000, boundary - next.ServerNow);
                 // 幂等重试可能返回原先的结果，再读一次最新的日历与库存。
                 needRead = action == "retry";
             }

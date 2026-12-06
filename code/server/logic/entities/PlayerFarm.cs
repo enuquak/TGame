@@ -23,10 +23,15 @@ public sealed partial class Player
         var cmd = request.Command ?? throw FarmError(StatusCode.InvalidArgument, "缺少菜圃指令。");
         ValidateFarmCommand(cmd, farm);
         var now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        var dayLength = farm.DaySeconds * 1000L;
-        long day = now / dayLength;
-        long nextDay = (day + 1) * dayLength;
+        long day = farm.GameDayAt(now);
+        long nextDay = (day + 1) * farm.DayMilliseconds;
         var fingerprint = FarmMutation(cmd);
+        var raining = farm.RainsOn(day);
+        foreach (var plot in properties.FarmPlots.Values)
+        {
+            SettleFarmRain(plot, farm, day);
+        }
+
         if (fingerprint == null || cmd.Operation != FarmOperation.Buy)
         {
             SettleFarmShipments(config.MarketCurrency, now);
@@ -43,14 +48,14 @@ public sealed partial class Player
             }
             else
             {
-                ChangeFarm(cmd, farm, now, nextDay);
+                ChangeFarm(cmd, farm, now, nextDay, raining);
             }
             properties.FarmRevision = FarmRevision + 1;
             properties.FarmRequestId = cmd.RequestId;
             properties.FarmFingerprint = fingerprint;
         }
 
-        var snapshot = FarmSnapshot(config, farm, day, now, nextDay);
+        var snapshot = FarmSnapshot(config, farm, day, now, nextDay, raining);
         await Archive.SaveAsync(stop);
         return snapshot;
     }
@@ -109,7 +114,7 @@ public sealed partial class Player
         }
     }
 
-    private void ChangeFarm(FarmCommand cmd, FarmOptions farm, long now, long nextDay)
+    private void ChangeFarm(FarmCommand cmd, FarmOptions farm, long now, long nextDay, bool raining)
     {
         if (cmd.Operation == FarmOperation.Claim)
         {
@@ -127,7 +132,10 @@ public sealed partial class Player
                 throw FarmError(StatusCode.FailedPrecondition, "播种需要空地和一颗种子。");
             }
             properties.Inventory[seed] = Balance(seed) - 1;
-            properties.FarmPlots.Add(key, new SavedFarmPlotState(logic, schema) { Crop = cmd.Crop });
+            properties.FarmPlots.Add(key, new SavedFarmPlotState(logic, schema)
+            {
+                Crop = cmd.Crop, RainFromAt = nextDay - farm.DayMilliseconds
+            });
             return;
         }
 
@@ -139,7 +147,7 @@ public sealed partial class Player
         var ready = Growth(plot, now) >= crop.GrowthDays;
         if (cmd.Operation == FarmOperation.Water)
         {
-            if (ready || (plot.HasGrowthDueAt && now < plot.GrowthDueAt))
+            if (ready || raining || (plot.HasGrowthDueAt && now < plot.GrowthDueAt))
             {
                 throw FarmError(StatusCode.FailedPrecondition, "作物已成熟或今天已浇水。");
             }
@@ -187,24 +195,26 @@ public sealed partial class Player
         properties.StarterClaimed = true;
     }
 
-    private FarmResult FarmSnapshot(ServerConfiguration config, FarmOptions farm, long day, long now, long nextDay)
+    private FarmResult FarmSnapshot(ServerConfiguration config, FarmOptions farm, long day, long now, long nextDay, bool raining)
     {
         var currency = config.MarketCurrency!;
         var result = new FarmResult
         {
             BaseId = Id, Revision = FarmRevision, StarterClaimed = properties.StarterClaimed, Day = day,
             NextDayAt = nextDay, ServerNow = now, Coins = Balance(currency), CurrencyName = config.Items[currency],
+            RainingToday = raining, RainingTomorrow = farm.RainsOn(day + 1),
             PendingCoins = properties.FarmShipments.Values.Sum()
         };
         for (int i = 1; i <= farm.PlotCount; i++)
         {
-            var view = new FarmPlotView { Number = i };
+            var view = new FarmPlotView { Number = i, Watered = raining };
             if (properties.FarmPlots.TryGetValue(i.ToString(CultureInfo.InvariantCulture), out var plot))
             {
+                int growthDays = farm.Crops[plot.Crop].GrowthDays;
                 view.Crop = plot.Crop;
-                view.Growth = Growth(plot, now);
-                view.Watered = plot.HasGrowthDueAt && now < plot.GrowthDueAt;
-                view.Ready = view.Growth >= farm.Crops[plot.Crop].GrowthDays;
+                view.Growth = Math.Min(growthDays, Growth(plot, now));
+                view.Watered = raining || (plot.HasGrowthDueAt && now < plot.GrowthDueAt);
+                view.Ready = view.Growth == growthDays;
             }
             result.Plots.Add(view);
         }

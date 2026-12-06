@@ -1,3 +1,4 @@
+using System.Globalization;
 using Grpc.Core;
 using TGame;
 using TGame.Business;
@@ -5,6 +6,7 @@ using TGame.Business.Properties;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 using TGame.Transport;
+using YamlDotNet.RepresentationModel;
 
 internal static partial class FarmChecks
 {
@@ -30,10 +32,10 @@ internal static partial class FarmChecks
         }
     }
 
-    private static ServerConfiguration LongerDays(FarmOptions farm, bool omitJar = false)
+    private static ServerConfiguration ConfigureFarm(Action<YamlMappingNode> configure, FarmOptions? removeJarFrom = null)
     {
         var source = Path.Combine(AppContext.BaseDirectory, "config");
-        var temp = Directory.CreateTempSubdirectory();
+        var temp = Directory.CreateDirectory(Path.Combine(AppContext.BaseDirectory, $"farm-config-{Guid.NewGuid():N}"));
         try
         {
             foreach (var file in Directory.GetFiles(source, "*.yaml"))
@@ -41,29 +43,39 @@ internal static partial class FarmChecks
                 File.Copy(file, Path.Combine(temp.FullName, Path.GetFileName(file)));
             }
             var path = Path.Combine(temp.FullName, "farm.yaml");
-            var yaml = File.ReadAllText(path).Replace($"daySeconds: {farm.DaySeconds}",
-                $"daySeconds: {farm.DaySeconds * 1000}");
-            foreach (var price in farm.Crops.Values.Select(c => c.ShipPrice).Distinct())
+            var yaml = new YamlStream();
+            using (var reader = File.OpenText(path))
             {
-                yaml = yaml.Replace($"shipPrice: {price},", $"shipPrice: {price + 1000},");
+                yaml.Load(reader);
             }
-            File.WriteAllText(path, yaml);
-            if (omitJar)
+            var root = (YamlMappingNode)yaml.Documents[0].RootNode;
+            configure((YamlMappingNode)root["farm"]);
+            using (var writer = File.CreateText(path))
             {
-                RemoveJarConfiguration(temp.FullName, farm);
+                yaml.Save(writer, assignAnchors: false);
             }
-            var config = ServerConfiguration.Load(Path.Combine(temp.FullName, ServerConfiguration.FileName));
-            if (config.Farm!.DaySeconds <= farm.DaySeconds)
+            if (removeJarFrom != null)
             {
-                throw new Exception("测试未成功调整日长。");
+                RemoveJarConfiguration(temp.FullName, removeJarFrom);
             }
-            return config;
+            return ServerConfiguration.Load(Path.Combine(temp.FullName, ServerConfiguration.FileName));
         }
         finally
         {
             temp.Delete(true);
         }
     }
+
+    private static ServerConfiguration LongerDays(FarmOptions farm, bool omitJar = false) => ConfigureFarm(node =>
+    {
+        node.Children.Remove("weatherCycle");
+        node.Children["daySeconds"] = (farm.DaySeconds * 1000).ToString(CultureInfo.InvariantCulture);
+        foreach (var (id, crop) in farm.Crops)
+        {
+            var entry = (YamlMappingNode)node["crops"][id];
+            entry.Children["shipPrice"] = (crop.ShipPrice + 1000).ToString(CultureInfo.InvariantCulture);
+        }
+    }, omitJar ? farm : null);
 
     private static async Task Refused(Func<Task> operation, StatusCode status)
     {
@@ -80,7 +92,7 @@ internal static partial class FarmChecks
 
     internal static async Task RunAsync(TestServices services, string mode, CancellationToken stop)
     {
-        var config = TestNodes.LoadConfiguration();
+        var config = ConfigureFarm(node => node.Children.Remove("weatherCycle"));
         var farm = config.Farm!;
         var clock = new Clock();
         await using var logic = new LogicThread(config);
@@ -100,6 +112,10 @@ internal static partial class FarmChecks
             new ApplyFarmCommand { BaseId = id, Command = cmd }, stop);
         var read = new FarmCommand { Operation = FarmOperation.Read };
         var state = await Send(read);
+        if (state.RainingToday || state.RainingTomorrow)
+        {
+            throw new Exception("未配置天气的菜圃应持续晴天。");
+        }
         FarmCommand Change(FarmOperation op, int plot = 0, string crop = "") => new()
         {
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop

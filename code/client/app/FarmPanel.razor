@@ -22,7 +22,22 @@
         </div>
         @if (view is { } farm)
         {
-            <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @SecondsUntil(farm.NextDayAt) 秒）</p>
+            <p class="forecast" data-farm-weather data-today="@(farm.RainingToday ? "rain" : "sun")"
+               data-tomorrow="@(farm.RainingTomorrow ? "rain" : "sun")">
+                今日@(farm.RainingToday ? "雨" : "晴") · 明日@(farm.RainingTomorrow ? "雨" : "晴")
+                @if (farm.RainingToday)
+                {
+                    <strong>雨天免浇水</strong>
+                }
+            </p>
+            @if (farm.HasNextDay)
+            {
+                <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @SecondsUntil(farm.NextDayAt) 秒）</p>
+            }
+            else
+            {
+                <p>已进入游戏日历的最后一天</p>
+            }
             <p>@farm.CurrencyName · 可用 <b>@farm.Coins</b> · 待结算 <b>@farm.PendingCoins</b></p>
             <fieldset disabled="@(busy || pending is not null)">
                 <legend>地块</legend>

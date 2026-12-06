@@ -2,6 +2,9 @@
 .farm header, .tools { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 .farm header { justify-content: space-between; }
 .farm h2, .farm p { margin: .4rem 0; }
+.forecast { padding: .4rem .65rem; border-inline-start: 3px solid #a16b21; background: #f8edc8; }
+.forecast[data-today="rain"] { border-color: #467778; background: #e0eeea; }
+.forecast strong { display: inline-block; margin-inline-start: .6rem; }
 .farm fieldset { min-width: 0; border: 1px solid #8b785a; }
 .beds { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
 .farm button, .farm select, .farm input { font: inherit; padding: .35rem .6rem; }

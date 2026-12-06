@@ -92,5 +92,7 @@ message SceneView {
   int64 block_id = 10;
   int64 block_epoch = 11;
   string block_host = 12;
+  // 只有使用露天菜圃日历的世界才发送天气。
+  optional bool raining = 14;
   FishingFloat fishing = 22;
 }
