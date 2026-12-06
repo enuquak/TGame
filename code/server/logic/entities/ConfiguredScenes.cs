@@ -6,11 +6,12 @@ namespace TGame.Server.Logic;
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
     ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities,
     GameLog log, TimeProvider? clock = null, WorldBlockTransport? worldTransport = null,
-    WorldCoordinatorRpc? coordinatorRpc = null)
+    WorldCoordinatorRpc? coordinatorRpc = null, IEntityCalls? questCalls = null)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
     private Task? lifetime;
+    private DungeonClearDelivery? clears;
 
     public Task RunAsync(CancellationToken stop)
     {
@@ -24,6 +25,11 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
     {
         using var group = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var running = new List<Task>();
+        if (questCalls != null && configuration.Scenes.Values.Any(s => s.Host == host.Name && configuration.Encounters.ContainsKey(s.Name)))
+        {
+            clears = new DungeonClearDelivery(questCalls);
+            running.Add(clears.RunAsync(group.Token));
+        }
         foreach (var definition in configuration.Scenes.Values)
         {
             if (definition.Host == host.Name)
@@ -109,6 +115,10 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
         await point.InitializeResidentsAsync(definition, entities, stop);
         if (configuration.Encounters.TryGetValue(definition.Name, out var waves))
         {
+            if (clears != null)
+            {
+                point.PublishClear = clears.Enqueue;
+            }
             await point.InitializeEncounterAsync(definition, waves, entities, stop);
         }
     }

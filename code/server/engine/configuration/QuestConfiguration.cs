@@ -11,7 +11,8 @@ public enum QuestEventSource
 {
     Unspecified,
     Gather,
-    Talk
+    Talk,
+    DungeonCleared
 }
 
 public sealed record QuestStep
@@ -40,6 +41,7 @@ public sealed partial class ServerConfiguration
         IReadOnlyDictionary<string, string> items, IEnumerable<SceneDefinition> scenes)
     {
         var definitions = new Dictionary<string, QuestDefinition>(StringComparer.Ordinal);
+        var dungeons = scenes.Where(scene => scene.Kind == SceneKind.Dungeon).Select(scene => scene.Name).ToHashSet(StringComparer.Ordinal);
         var npcs = scenes.SelectMany(scene => scene.Spawns)
             .Where(spawn => spawn.Kind == SpawnKind.Npc)
             .ToLookup(spawn => spawn.Key, spawn => spawn.Name, StringComparer.Ordinal);
@@ -57,17 +59,21 @@ public sealed partial class ServerConfiguration
             foreach (var step in document.Steps)
             {
                 if (step is null ||
-                    step.Source is not (QuestEventSource.Gather or QuestEventSource.Talk) ||
+                    step.Source is not (QuestEventSource.Gather or QuestEventSource.Talk or QuestEventSource.DungeonCleared) ||
                     string.IsNullOrWhiteSpace(step.Target) ||
                     step.Required <= 0 ||
-                    (step.Source == QuestEventSource.Gather && !items.ContainsKey(step.Target)))
+                    (step.Source == QuestEventSource.Gather && !items.ContainsKey(step.Target)) ||
+                    (step.Source == QuestEventSource.DungeonCleared && !dungeons.Contains(step.Target)))
                 {
                     throw new InvalidDataException($"Invalid trigger step for quest '{id}'.");
                 }
 
-                var targetName = step.Source == QuestEventSource.Gather
-                    ? items[step.Target]
-                    : string.Join("或", npcs[step.Target].Distinct(StringComparer.Ordinal));
+                var targetName = step.Source switch
+                {
+                    QuestEventSource.Gather => items[step.Target],
+                    QuestEventSource.Talk => string.Join("或", npcs[step.Target].Distinct(StringComparer.Ordinal)),
+                    _ => step.Target
+                };
                 if (targetName.Length == 0)
                 {
                     targetName = step.Target;

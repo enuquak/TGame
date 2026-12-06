@@ -124,6 +124,13 @@ internal static class QuestChecks
         grant.ItemId = guide.TargetId;
         grant.SettlementId = services.Ids.GenId();
         await calls.CallAsync<SettlementReceipt>(id, grant, stop);
+        var challenge = services.Ids.GenId();
+        var clear = new ConfirmedDungeonCleared { BaseId = id, DungeonKey = "FirstDungeon", EventId = challenge, SceneId = challenge };
+        var clearReceipt = await calls.CallAsync<QuestEventResult>(id, clear, stop);
+        if (clearReceipt.MatchedSteps.Single().Key != "clear_first_dungeon")
+        {
+            throw new Exception("通关事件没有推进配置的副本任务。");
+        }
         var completed = await Read();
         if (completed.Quests.Any(quest => !quest.Completed || quest.Count != quest.Required))
         {
@@ -132,6 +139,11 @@ internal static class QuestChecks
 
         await entities.DestroyAsync(id, stop);
         await players.LoadAsync(id, stop);
+        var repeatedClear = await calls.CallAsync<QuestEventResult>(id, clear, stop);
+        if (!clearReceipt.Equals(repeatedClear))
+        {
+            throw new Exception("重登后同一挑战未返回原回执。");
+        }
         var afterLoad = await Read();
         grant.SettlementId = services.Ids.GenId();
         await calls.CallAsync<SettlementReceipt>(id, grant, stop);

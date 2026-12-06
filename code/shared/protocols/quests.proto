@@ -15,6 +15,14 @@ message ConfirmedGather {
   string base_id = 2;
 }
 
+// Scene 确认最后一波清空后投递；event_id 是挑战 ID（共享副本使用实例 ID）。
+message ConfirmedDungeonCleared {
+  string event_id = 1;
+  string base_id = 2;
+  string dungeon_key = 3;
+  string scene_id = 4;
+}
+
 message GetQuests {
   // 服务端入口从已绑定角色取得该值。
   string owner_base_id = 1;

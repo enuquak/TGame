@@ -5,6 +5,7 @@ namespace TGame.Server.Logic;
 
 public sealed partial class SceneSinglePoint
 {
+    internal Action<ConfirmedDungeonCleared>? PublishClear { get; set; }
     private IReadOnlyList<SceneMonster> waveMonsters = [];
     private IReadOnlyList<EncounterWave> waves = [];
     private TaskCompletionSource waveCleared = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -24,13 +25,31 @@ public sealed partial class SceneSinglePoint
     {
         if (waveMonsters.Contains(monster) && waveMonsters.All(member => member.Hp == 0))
         {
-            Properties.EncounterCompleted = Properties.ActiveWave == waves.Count;
+            if (!Properties.EncounterCompleted && Properties.ActiveWave == waves.Count)
+            {
+                Properties.EncounterCompleted = true;
+                Properties.ClearedBy = attacker.BaseId;
+                ReplayClear();
+            }
             waveCleared.TrySetResult();
         }
         if (!monster.DeathCredited)
         {
             OnConfirmedMonsterDeath(attacker, monster);
         }
+    }
+
+    internal void ReplayClear()
+    {
+        if (!Properties.EncounterCompleted || !Properties.HasClearedBy)
+        {
+            return;
+        }
+        PublishClear?.Invoke(new ConfirmedDungeonCleared
+        {
+            EventId = Properties.HasChallengeId ? Properties.ChallengeId : Scene.Id,
+            BaseId = Properties.ClearedBy, DungeonKey = Properties.DefinitionName, SceneId = Scene.Id
+        });
     }
 
     internal async Task InitializeEncounterAsync(SceneDefinition definition, IReadOnlyList<EncounterWave> plan,
@@ -56,6 +75,7 @@ public sealed partial class SceneSinglePoint
         if (waveMonsters.All(monster => monster.Hp == 0))
         {
             waveCleared.TrySetResult();
+            ReplayClear();
         }
     }
 

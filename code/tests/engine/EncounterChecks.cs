@@ -80,6 +80,7 @@ internal static class EncounterChecks
             var point = (SceneSinglePoint)scene.Entry!;
             await point.InitializeResidentsAsync(dungeon, entities, stop);
             await point.InitializeEncounterAsync(dungeon, plan, entities, stop);
+            point.Properties.ChallengeId = scene.Id;
             var residentIds = scene.SnapshotMembers().Select(member => member.Id).ToArray();
             var successor = new SceneSinglePoint(point.Id, scene, logic, BusinessPropertySchema.Create());
             successor.Properties.RestoreFull(point.Properties.CaptureFull());
@@ -123,6 +124,8 @@ internal static class EncounterChecks
                 }
             }
 
+            var facts = new List<ConfirmedDungeonCleared>();
+            point.PublishClear = facts.Add;
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var runner = point.RunWavesAsync(entities, lifetime.Token);
             try
@@ -163,7 +166,18 @@ internal static class EncounterChecks
                 {
                     throw new Exception("Registered wave or template HP missing from snapshot.");
                 }
+                if (facts.Count != 0)
+                {
+                    throw new Exception("静态怪、未清空波次或非末波产生通关消息。");
+                }
                 await Kill(final);
+                var fact = facts.Single();
+                point.ReplayClear();
+                if (fact.BaseId != player.BaseId || fact.EventId != scene.Id ||
+                    fact.DungeonKey != dungeon.Name || !facts[1].Equals(fact))
+                {
+                    throw new Exception("末波归属或补发的挑战身份不一致。");
+                }
                 player.TryLeaveScene(scene.Id, player.Visit.Version);
                 player.EnterScene(scene);
                 var reentry = await CombatChecks.View(methods, player);

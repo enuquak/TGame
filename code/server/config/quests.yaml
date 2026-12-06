@@ -8,3 +8,7 @@ quests:
     steps:
       - { source: Talk, target: guide, required: 1 }
       - { source: Gather, target: fish, required: 1 }
+  clear_first_dungeon:
+    displayName: 初探暗泉
+    steps:
+      - { source: DungeonCleared, target: FirstDungeon, required: 1 }

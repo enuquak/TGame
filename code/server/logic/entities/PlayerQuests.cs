@@ -12,6 +12,16 @@ public static class QuestProtocol
     {
         methods.BindRequest<Player, ConfirmedNpcTalk, QuestEventResult>((player, request, stop) =>
             player.ApplyQuestEventAsync(request.BaseId, request.EventId, QuestEventSource.Talk, request.NpcId, config, stop));
+        methods.BindRequest<Player, ConfirmedDungeonCleared, QuestEventResult>((player, request, stop) =>
+        {
+            if (!IdText.IsValid(request.SceneId) || request.EventId != request.SceneId ||
+                config.Scenes.GetValueOrDefault(request.DungeonKey)?.Kind != SceneKind.Dungeon)
+            {
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid dungeon completion."));
+            }
+            return player.ApplyQuestEventAsync(request.BaseId, request.EventId, QuestEventSource.DungeonCleared,
+                request.DungeonKey, config, stop);
+        });
         methods.BindRequest<Player, GetQuests, QuestSnapshot>((player, request, stop) =>
             player.ReadQuestsAsync(request.OwnerBaseId, config, stop));
         methods.BindRequest<Player, ConfirmedGather, QuestEventResult>((player, request, stop) =>
