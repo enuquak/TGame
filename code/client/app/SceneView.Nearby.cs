@@ -29,9 +29,10 @@ public partial class SceneView
             targets = targets.Append(new Nearby(null, Distance(point.X, point.Y)));
         }
 
-        // 同在范围内优先响应玩家已选的目标，其次取最近目标。
+        // 同在范围内依次考虑玩家手选、当前任务目标、距离。
         return targets.Where(target => target.Distance <= radius * radius)
             .OrderByDescending(target => target.Actor is { } actor && actor.Id == selectedId)
+            .ThenByDescending(target => target.Actor is { } actor ? IsChapterTarget(actor) : TravelObjective)
             .ThenBy(target => target.Distance)
             .ThenBy(target => target.Actor?.Id, StringComparer.Ordinal)
             .FirstOrDefault();

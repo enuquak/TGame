@@ -6,7 +6,7 @@ scenes:
     kind: World
     host: SceneSvr1
     spawns:
-      - { key: guide, kind: Npc, name: 守桥人, x: -3, y: -2, dialogue: 河湾里有银鳞鱼。带一条回来，我教你辨认浅滩。 }
+      - { key: guide, kind: Npc, name: 守桥人, x: -2, y: 0, dialogue: 河湾里有银鳞鱼。带一条回来，我教你辨认浅滩。 }
       - { key: mossling, kind: Monster, name: 苔角兽, x: 4, y: -3 }
       - { key: pine, itemId: wood, capacity: 3, refillSeconds: 30, kind: Tree, name: 香松, x: -4, y: 2 }
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
