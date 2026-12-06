@@ -47,6 +47,14 @@ try
         return 0;
     }
 
+    if (args is ["--server-timers"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await ServerClockChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS server deadlines, forward jumps, periodic coalescing, cancellation and monotonic time.");
+        return 0;
+    }
+
     if (args is ["--logic-thread"])
     {
         await LogicThreadChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
