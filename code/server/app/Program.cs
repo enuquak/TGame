@@ -1,4 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using TGame;
 using TGame.Server;
 using TGame.Server.Engine;
@@ -9,11 +12,21 @@ const int ProcessArgumentCount = 1;
 const int RegistrationTimeoutSeconds = 40;
 const int ShutdownTimeoutSeconds = 3;
 const int StopPollIntervalMilliseconds = 100;
+const string Usage = "Usage: TGame.Server <process-type> | " +
+    $"{nameof(ProcessType.GMSvr)} coordinator <world> [<entryId> <expectedEpoch> <SceneSvrN>] | " +
+    $"{nameof(ProcessType.GMSvr)} time [set <ISO-8601 time with Z or UTC offset>]";
+
+if (args is ["--help"])
+{
+    Console.WriteLine(Usage);
+    return;
+}
 
 bool coordinatorCommand = args.Length is 3 or 6 && args[0] == nameof(ProcessType.GMSvr) && args[1] == "coordinator";
-if (args.Length != ProcessArgumentCount && !coordinatorCommand)
+bool timeCommand = args is [nameof(ProcessType.GMSvr), "time"] or [nameof(ProcessType.GMSvr), "time", "set", _];
+if (args.Length != ProcessArgumentCount && !coordinatorCommand && !timeCommand)
 {
-    throw new ArgumentException("Usage: TGame.Server <process-type> | GMSvr coordinator <world> [<entryId> <expectedEpoch> <SceneSvrN>]");
+    throw new ArgumentException(Usage);
 }
 
 Serilog.Debugging.SelfLog.Enable(TextWriter.Synchronized(Console.Error));
@@ -23,7 +36,13 @@ var processType = ServerProcess.ParseType(args[0]);
 
 try
 {
-    await RunServerAsync(processType, log);
+    DateTimeOffset? targetUtc = null;
+    if (timeCommand && args.Length == 4)
+    {
+        targetUtc = ParseServerTime(args[3]);
+    }
+
+    await RunServerAsync(processType, log, targetUtc);
 }
 catch (Exception error)
 {
@@ -35,7 +54,7 @@ finally
     Serilog.Debugging.SelfLog.Disable();
 }
 
-async Task RunServerAsync(ProcessType processType, GameLog log)
+async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? targetUtc)
 {
     var role = processType.ToString();
     var configuration = ServerConfiguration.LoadSelected();
@@ -58,6 +77,23 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "app 服务注册及构建完成");
     var zooKeeper = app.Services.GetRequiredService<ZooKeeperProxy>();
     var process = await InitializeZooKeeperAsync(zooKeeper, processType);
+    var clock = app.Services.GetRequiredService<ServerClock>();
+    using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(RegistrationTimeoutSeconds)))
+    {
+        if (timeCommand)
+        {
+            var offset = await zooKeeper.ManageServerClockAsync(targetUtc, timeout.Token);
+            clock.ApplyOffset(offset);
+            Console.WriteLine(JsonSerializer.Serialize(new
+            {
+                utc = clock.GetUtcNow().UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                offsetTicks = clock.Offset.Ticks
+            }));
+            return;
+        }
+
+        await zooKeeper.InitializeServerClockAsync(clock, timeout.Token);
+    }
 
     var identityKey = WriteProcessIdentity(runDir, process);
     log.OpenServer(process);
@@ -102,6 +138,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         workers.Add(SuperviseAsync(WatchZooKeeperSessionAsync(zooKeeper, stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
 
+        workers.Add(SuperviseAsync(zooKeeper.WatchServerClockAsync(clock, stop), lifetime));
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(connections.Token), lifetime));
         if (process.Type == ProcessType.GateSvr)
         {
@@ -200,6 +237,19 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
             }
         }
     }
+}
+
+static DateTimeOffset ParseServerTime(string value)
+{
+    const string absoluteTime = @"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,7})?)?" +
+        @"(Z|[+-][0-9]{2}(:?[0-9]{2})?)\z";
+    if (!Regex.IsMatch(value, absoluteTime) ||
+        !DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var utc))
+    {
+        throw new ArgumentException("Expected an absolute ISO-8601 time with Z or an explicit UTC offset.", nameof(value));
+    }
+
+    return utc;
 }
 
 static GameLog CreateLog()

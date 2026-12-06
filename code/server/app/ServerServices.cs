@@ -85,7 +85,8 @@ internal static class ServerServices
         services.AddSingleton<PlayerSouls>();
         services.AddSingleton<PlayerSceneEntry>();
         services.AddSingleton<SceneAdmissionService>();
-        services.AddSingleton(TimeProvider.System);
+        services.AddSingleton<ServerClock>();
+        services.AddSingleton<TimeProvider>(provider => provider.GetRequiredService<ServerClock>());
         services.AddSingleton<SceneViewService>();
         services.AddSingleton<SceneInteractions>();
         services.AddSingleton<WorldBlockWorkers>();

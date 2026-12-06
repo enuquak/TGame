@@ -41,6 +41,17 @@ try
         return 0;
     }
 
+    if (args is ["--server-clock-zk", ..])
+    {
+        if (args.Length != 2 || !ushort.TryParse(args[1], out var clockPort) || clockPort == 0)
+        {
+            throw new ArgumentException("Usage: --server-clock-zk <port>");
+        }
+
+        await ServerClockZkChecks.RunAsync(clockPort);
+        return 0;
+    }
+
     if (args is ["--ioc"])
     {
         await IocChecks.RunAsync();
