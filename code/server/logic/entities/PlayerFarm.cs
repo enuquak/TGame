@@ -26,36 +26,55 @@ public sealed partial class Player
         var dayLength = farm.DaySeconds * 1000L;
         long day = now / dayLength;
         long nextDay = (day + 1) * dayLength;
-        if (cmd.Operation != FarmOperation.Read)
+        var fingerprint = FarmMutation(cmd);
+        if (fingerprint == null || cmd.Operation != FarmOperation.Buy)
         {
-            var fingerprint = ByteString.CopyFrom(SHA256.HashData(cmd.ToByteArray()));
-            if (properties.HasFarmRequestId && properties.FarmRequestId == cmd.RequestId)
+            SettleFarmShipments(config.MarketCurrency, now);
+        }
+        if (fingerprint != null)
+        {
+            if (cmd.Operation is FarmOperation.Buy or FarmOperation.Ship)
             {
-                if (!fingerprint.Equals(properties.FarmFingerprint))
-                {
-                    throw FarmError(StatusCode.AlreadyExists, "请求号已绑定其他指令。");
-                }
+                TradeFarm(cmd, farm.Crops[cmd.Crop], config.MarketCurrency!, now, nextDay);
             }
             else
             {
-                if (cmd.ExpectedRevision != FarmRevision)
-                {
-                    throw FarmError(StatusCode.Aborted, "菜圃版本已变化，请重新查看。");
-                }
-                if (FarmRevision == long.MaxValue)
-                {
-                    throw FarmError(StatusCode.OutOfRange, "菜圃版本已达上限。");
-                }
                 ChangeFarm(cmd, farm, now, nextDay);
-                properties.FarmRevision = FarmRevision + 1;
-                properties.FarmRequestId = cmd.RequestId;
-                properties.FarmFingerprint = fingerprint;
             }
+            properties.FarmRevision = FarmRevision + 1;
+            properties.FarmRequestId = cmd.RequestId;
+            properties.FarmFingerprint = fingerprint;
         }
 
         var snapshot = FarmSnapshot(config, farm, day, now, nextDay);
         await Archive.SaveAsync(stop);
         return snapshot;
+    }
+
+    private ByteString? FarmMutation(FarmCommand cmd)
+    {
+        if (cmd.Operation == FarmOperation.Read)
+        {
+            return null;
+        }
+        var fingerprint = ByteString.CopyFrom(SHA256.HashData(cmd.ToByteArray()));
+        if (properties.HasFarmRequestId && properties.FarmRequestId == cmd.RequestId)
+        {
+            if (!fingerprint.Equals(properties.FarmFingerprint))
+            {
+                throw FarmError(StatusCode.AlreadyExists, "请求号已绑定其他指令。");
+            }
+            return null;
+        }
+        if (cmd.ExpectedRevision != FarmRevision)
+        {
+            throw FarmError(StatusCode.Aborted, "菜圃版本已变化，请重新查看。");
+        }
+        if (FarmRevision == long.MaxValue)
+        {
+            throw FarmError(StatusCode.OutOfRange, "菜圃版本已达上限。");
+        }
+        return fingerprint;
     }
 
     private static void ValidateFarmCommand(FarmCommand cmd, FarmOptions farm)
@@ -67,6 +86,7 @@ public sealed partial class Player
             FarmOperation.Read => cmd.RequestId.Length == 0 && cmd.ExpectedRevision == 0 &&
                 cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.Claim => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.Buy or FarmOperation.Ship => cmd.Plot == 0 && validCrop && cmd.Quantity > 0,
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
             FarmOperation.Water or FarmOperation.Harvest => validPlot && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             _ => false
@@ -166,7 +186,8 @@ public sealed partial class Player
         var result = new FarmResult
         {
             BaseId = Id, Revision = FarmRevision, StarterClaimed = properties.StarterClaimed, Day = day,
-            NextDayAt = nextDay, ServerNow = now, Coins = Balance(currency), CurrencyName = config.Items[currency]
+            NextDayAt = nextDay, ServerNow = now, Coins = Balance(currency), CurrencyName = config.Items[currency],
+            PendingCoins = properties.FarmShipments.Values.Sum()
         };
         for (int i = 1; i <= farm.PlotCount; i++)
         {

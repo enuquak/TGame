@@ -7,7 +7,8 @@ namespace TGame.Server.Logic;
 
 public sealed partial class Player
 {
-    internal async Task<MarketAck> ApplyMarketAsync(MarketAsset move, CancellationToken stop)
+    internal async Task<MarketAck> ApplyMarketAsync(MarketAsset move, CancellationToken stop,
+        string? currency = null, TimeProvider? clock = null)
     {
         RequireOwner(move.Owner);
         if (move.Receipt.Length == 0 || move.Item.Length == 0 || move.Delta == 0)
@@ -26,17 +27,26 @@ public sealed partial class Player
         }
         else
         {
-            properties.Inventory.TryGetValue(move.Item, out var before);
-            if (move.Delta > 0 && before > long.MaxValue - move.Delta)
+            ack = new MarketAck { Item = move.Item, Delta = move.Delta };
+            if (move.Item == currency && move.Delta < 0)
             {
-                throw AccountDirectory.Error(StatusCode.OutOfRange, "Inventory capacity exceeded.");
+                long now = (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds();
+                ack.Applied = SettleFarmShipments(currency, now, move.Delta);
+            }
+            else
+            {
+                properties.Inventory.TryGetValue(move.Item, out var before);
+                if (move.Delta > 0 && before > long.MaxValue - move.Delta)
+                {
+                    throw AccountDirectory.Error(StatusCode.OutOfRange, "Inventory capacity exceeded.");
+                }
+                ack.Applied = before + move.Delta >= 0;
+                if (ack.Applied)
+                {
+                    properties.Inventory[move.Item] = before + move.Delta;
+                }
             }
             // 余额不足也记录回执，旧扣款重试不能在充值后意外成功。
-            ack = new MarketAck { Item = move.Item, Delta = move.Delta, Applied = before + move.Delta >= 0 };
-            if (ack.Applied)
-            {
-                properties.Inventory[move.Item] = before + move.Delta;
-            }
             properties.MarketReceipts.Add(move.Receipt, ack.ToByteString());
         }
 
@@ -50,7 +60,7 @@ public sealed partial class Player
 
 public sealed partial class PlayerService
 {
-    internal void BindMarketAssets(ServerNode node)
+    internal void BindMarketAssets(ServerNode node, ServerConfiguration config, TimeProvider clock)
     {
         node.Methods.Bind<MarketAsset, MarketAck>((peer, request, stop) =>
         {
@@ -60,7 +70,7 @@ public sealed partial class PlayerService
                 var player = await OpenAssignedAsync(request.Owner, false, stop);
                 try
                 {
-                    return await player.ApplyMarketAsync(request, stop);
+                    return await player.ApplyMarketAsync(request, stop, config.MarketCurrency, clock);
                 }
                 finally
                 {

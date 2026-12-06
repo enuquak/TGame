@@ -99,9 +99,10 @@ internal static class ServerServices
             BaseEntityProtocol.Bind(methods);
             SceneProtocol.Bind(methods);
             PlayerPairProtocol.Bind(methods);
-            InventoryProtocol.Bind(methods, configuration);
+            var clock = provider.GetRequiredService<TimeProvider>();
+            InventoryProtocol.Bind(methods, configuration, clock);
             QuestProtocol.Bind(methods, configuration);
-            FarmProtocol.Bind(methods, configuration, provider.GetRequiredService<TimeProvider>());
+            FarmProtocol.Bind(methods, configuration, clock);
             return methods;
         });
         services.AddSingleton<EntityDispatcher>();

@@ -27,7 +27,7 @@ internal static class RegistrationServices
         {
             var players = services.GetRequiredService<PlayerService>();
             players.BindRegistration(node);
-            players.BindMarketAssets(node);
+            players.BindMarketAssets(node, services.GetRequiredService<ServerConfiguration>(), services.GetRequiredService<TimeProvider>());
         }
 
         if (node.Type == ProcessType.DBMgrSvr)

@@ -154,12 +154,12 @@ try
         return 0;
     }
 
-    if (args is ["--farm-growing"])
+    if (args is ["--farm-growing" or "--farm-shipping"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await services.Ids.InitializeAsync(timeout.Token);
-        await FarmChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS farm planting, watering, archive retry and offline growth.");
+        await FarmChecks.RunAsync(services, args[0] == "--farm-shipping", timeout.Token);
+        Console.WriteLine($"PASS {args[0]}");
         return 0;
     }
 

@@ -43,6 +43,10 @@ internal static partial class FarmChecks
             var path = Path.Combine(temp.FullName, "farm.yaml");
             var yaml = File.ReadAllText(path).Replace($"daySeconds: {farm.DaySeconds}",
                 $"daySeconds: {farm.DaySeconds * 1000}");
+            foreach (var price in farm.Crops.Values.Select(c => c.ShipPrice).Distinct())
+            {
+                yaml = yaml.Replace($"shipPrice: {price},", $"shipPrice: {price + 1000},");
+            }
             File.WriteAllText(path, yaml);
             var config = ServerConfiguration.Load(Path.Combine(temp.FullName, ServerConfiguration.FileName));
             if (config.Farm!.DaySeconds <= farm.DaySeconds)
@@ -70,7 +74,7 @@ internal static partial class FarmChecks
         throw new Exception($"Expected {status}.");
     }
 
-    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    internal static async Task RunAsync(TestServices services, bool shipping, CancellationToken stop)
     {
         var config = TestNodes.LoadConfiguration();
         var farm = config.Farm!;
@@ -149,6 +153,10 @@ internal static partial class FarmChecks
         if (state.Plots[0].Crop.Length != 0 || harvested.Produce != starter.Yield || harvested.Seeds != starter.StarterSeeds - 1)
         {
             throw new Exception("收获后地块、种子或产物余额错误。");
+        }
+        if (shipping)
+        {
+            await CheckTradeAsync(id, config, changed, state, starter, clock, writes, logic, players, entities, Send, stop);
         }
         var other = await players.CreateAsync(stop);
         var separate = await calls.CallAsync<FarmResult>(other.Id, new ApplyFarmCommand { BaseId = other.Id, Command = read }, stop);

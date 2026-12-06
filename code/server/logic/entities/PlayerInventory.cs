@@ -72,10 +72,11 @@ public sealed partial class Player
     }
 
     internal async Task<InventorySnapshot> ReadInventoryAsync(string owner, ServerConfiguration config,
-        CancellationToken stop)
+        CancellationToken stop, TimeProvider? clock = null)
     {
         RequireOwner(owner);
         stop.ThrowIfCancellationRequested();
+        SettleFarmShipments(config.MarketCurrency, (clock ?? TimeProvider.System).GetUtcNow().ToUnixTimeMilliseconds());
         while (Archive.NeedsSave)
         {
             await Archive.SaveAsync(stop);
