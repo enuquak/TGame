@@ -2,6 +2,23 @@
 .story-panel p { margin: 0 0 .6rem; }
 .story-panel small { color: #ead7a7; margin-right: .6rem; }
 .field[data-stage="cue"]::after { content: ""; position: absolute; inset: 0; z-index: 2; pointer-events: none; background: radial-gradient(ellipse at center, #fff7aa50, transparent 26%, #172a3880 80%); animation: spotlight .6s ease-out; }
+.strike-warning {
+    position: absolute;
+    left: calc(50% + var(--unit) * var(--offset-x));
+    top: calc(50% + var(--unit) * var(--offset-y));
+    width: calc(var(--unit) * var(--diameter));
+    aspect-ratio: 1;
+    transform: translate(-50%, -50%);
+    box-sizing: border-box;
+    border: 3px dashed #ffce78;
+    border-radius: 50%;
+    background: repeating-linear-gradient(135deg, #b8232270 0 6px, #ed734350 6px 12px);
+    pointer-events: none;
+}
+.combat-health label { display: grid; gap: 2px; font-size: .86rem; }
+.combat-health progress { max-width: 8rem; accent-color: #91d18b; }
+.combat-notice { padding: .65rem 1rem; background: #532920; color: #fff0cd; }
+.combat-notice button { margin-left: .8rem; }
 .actor { transition: left 95ms linear, top 95ms linear; }
 [data-motion="walk"] img { animation: step .3s ease-in-out infinite alternate; }
 @keyframes step { to { transform: translateY(-5%); } }

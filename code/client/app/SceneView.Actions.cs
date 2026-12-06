@@ -63,7 +63,7 @@ public partial class SceneView
 
     private async Task ActAsync(Admission entry, SceneEntity target)
     {
-        if (acting || choosing || entry != activeEntry || Selected?.Id != target.Id || !CanTravel)
+        if (acting || choosing || Down || entry != activeEntry || Selected?.Id != target.Id || !CanTravel)
         {
             return;
         }

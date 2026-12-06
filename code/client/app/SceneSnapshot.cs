@@ -61,7 +61,8 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
         return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths)
         {
             ChallengeId = data["encounter"]?["challengeId"]?.GetValue<string>(),
-            Encounter = ReadEncounter(data)
+            Encounter = ReadEncounter(data),
+            Combat = ReadCombat(data["combat"])
         };
     }
 }

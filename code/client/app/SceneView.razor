@@ -12,6 +12,14 @@
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
         }
+        @if (snapshot?.Combat is { } combat)
+        {
+            <div class="combat-health" data-player-hp="@combat.Hp" data-down="@(combat.Down ? "true" : "false")">
+                <label>角色生命 <strong>@combat.Hp / @combat.MaxHp</strong>
+                    <progress value="@combat.Hp" max="@combat.MaxHp"></progress>
+                </label>
+            </div>
+        }
         @if (snapshot?.Encounter is { } progress)
         {
             <span role="status">@progress</span>
@@ -23,6 +31,11 @@
             @if (showWorldBlocks && InWorld)
             {
                 <WorldOverlay Outline="worldOutline" CameraX="CameraX" CameraY="CameraY" Error="@worldReadError" />
+            }
+            @if (snapshot.Combat?.Warning is { } warning)
+            {
+                <div class="strike-warning" style="@WarningStyle(warning)" aria-hidden="true"
+                     data-x="@warning.X" data-y="@warning.Y" data-radius="@warning.Radius" data-ends-at="@warning.EndsAt"></div>
             }
             @foreach (var entity in snapshot.Entities)
             {
@@ -63,6 +76,21 @@
                     <img src="@Sprite(terminal.Actor, false)" alt="" />
                 </div>
             }
+        </div>
+    }
+    @if (snapshot?.Combat is { Down: true } fallen)
+    {
+        <div class="combat-notice" role="status">
+            <strong>角色已倒地</strong>
+            <button data-retry-wave disabled="@(!CanTravel || acting || string.IsNullOrEmpty(fallen.RetryToken))"
+                    @onclick="() => RetryWaveAsync(renderedEntry, fallen.RetryToken!)">重试本波</button>
+        </div>
+    }
+    else if (snapshot?.Combat?.Warning is { } incoming)
+    {
+        <div class="combat-notice" data-strike-notice>
+            <strong>重击预警</strong> 离开标记范围 · 中心 (@incoming.X, @incoming.Y) · 半径 @incoming.Radius 格
+            <span>@(Math.Max(0, (incoming.EndsAt - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0).ToString("0.0")) 秒</span>
         </div>
     }
     @if (story is { } frame)
@@ -110,7 +138,7 @@
     {
         <div class="target-actions">
             <strong>@selected.Name</strong>
-            <button disabled="@(!CanTravel || acting || choosing)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+            <button disabled="@(!CanTravel || acting || choosing || Down)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
         </div>
     }
     @if (deathMessage is not null)
@@ -131,7 +159,7 @@
                            @onchange="e => SetWorldOverlay(e.Value is true)" /> 显示分块
                 </label>
             }
-            @if (!string.IsNullOrEmpty(snapshot?.ChallengeId))
+            @if (!Down && !string.IsNullOrEmpty(snapshot?.ChallengeId))
             {
                 <button disabled="@(!CanTravel)" @onclick="() => RestartChallengeAsync(renderedEntry)">重新挑战</button>
             }

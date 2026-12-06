@@ -29,7 +29,7 @@ public partial class SceneView
     [Parameter, EditorRequired] public GateChannel Main { get; set; } = default!;
     [Parameter] public EventCallback OnLeave { get; set; }
 
-    private bool CanTravel => keyboard is not null && !transferring && pendingTravelId is null;
+    private bool CanTravel => keyboard is not null && !transferring && !retryingWave && pendingTravelId is null;
     private bool InWorld => activeEntry.Kind == SceneSnapshot.World;
     private string TravelLabel => InWorld ? "入口 · 进入副本" : "出口 · 返回主场景";
     private double CameraX => Math.Round(snapshot!.Self.X / 6) * 6;
@@ -186,7 +186,12 @@ public partial class SceneView
                     return;
                 }
 
-                var direction = keyboard.Invoke<int>("read");
+                if (retryingWave)
+                {
+                    continue;
+                }
+
+                var direction = Down ? 0 : keyboard.Invoke<int>("read");
                 var data = await ReadFrameAsync(direction);
                 if (keyboard is null || source != activeEntry)
                 {

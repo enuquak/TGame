@@ -1,3 +1,5 @@
+using Microsoft.JSInterop;
+
 namespace TGame.Client;
 
 public partial class SceneView
@@ -39,6 +41,16 @@ public partial class SceneView
                 {
                     Play("walk", actor);
                 }
+            }
+        }
+
+        if (previous.Combat is { } beforeHit && next.Combat is { } afterHit && afterHit.Hp < beforeHit.Hp)
+        {
+            actionMessage = $"受到重击，失去 {beforeHit.Hp - afterHit.Hp} 点生命。";
+            Play("hit", next.Self);
+            if (afterHit.Down)
+            {
+                keyboard?.InvokeVoid("clear");
             }
         }
 
