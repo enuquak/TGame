@@ -33,7 +33,7 @@ internal static class PlayerEntryChecks
         var entryId = world.Entry!.Id;
 
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
         var persistence = new EntityPersistence(logic, services.Ids, store);
         var players = new PlayerService(logic, entities, schema, persistence, services.Ids);
         var player = await players.CreateAsync(stop);

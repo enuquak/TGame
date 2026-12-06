@@ -41,7 +41,7 @@ internal static class BaseEntityIntegrationChecks
 
         var options = new EntityStorageOptions { Members = [db.Name], QueueCapacity = 1 };
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(options.CollectionName, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), options.CollectionName, mongo.ExecuteAsync);
         new EntityArchiveEndpoint(db, options, new EntityStorageQueue(options), store).Bind();
         var client = new EntityArchiveClient(host, options);
         var schema = BusinessPropertySchema.Create();

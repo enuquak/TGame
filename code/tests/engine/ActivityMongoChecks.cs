@@ -92,7 +92,7 @@ internal static class ActivityMongoChecks
         var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
         var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var options = new EntityStorageOptions();
-        using var archive = new MongoEntityArchiveStore(config, options);
+        using var archive = new MongoEntityArchiveStore(config, options, new PhysicalTimeSource());
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(),
             new EntityPersistence(logic, services.Ids, archive), services.Ids);
         var methods = new EntityMethods();

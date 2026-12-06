@@ -12,13 +12,16 @@ internal sealed partial class MongoEntityArchiveStore : IEntityArchiveStore, IDi
     private const int DuplicateKey = 11000;
     private readonly object gate = new();
     private readonly string collection;
+    private readonly IServerTimeSource timeSource;
     private readonly Func<BsonDocument, CancellationToken, Task<BsonDocument>> execute;
     private MongoClient? client;
     private IMongoDatabase? database;
     private bool disposed;
 
-    public MongoEntityArchiveStore(ServerConfiguration config, EntityStorageOptions options)
+    public MongoEntityArchiveStore(ServerConfiguration config, EntityStorageOptions options, IServerTimeSource timeSource)
     {
+        ArgumentNullException.ThrowIfNull(timeSource);
+        this.timeSource = timeSource;
         collection = options.CollectionName;
         execute = (command, stop) =>
         {
@@ -34,10 +37,13 @@ internal sealed partial class MongoEntityArchiveStore : IEntityArchiveStore, IDi
         };
     }
 
-    internal MongoEntityArchiveStore(string collection, Func<BsonDocument, CancellationToken, Task<BsonDocument>> execute)
+    internal MongoEntityArchiveStore(IServerTimeSource timeSource, string collection,
+        Func<BsonDocument, CancellationToken, Task<BsonDocument>> execute)
     {
+        ArgumentNullException.ThrowIfNull(timeSource);
         this.collection = collection;
         this.execute = execute;
+        this.timeSource = timeSource;
     }
 
     public async Task<ArchiveRecord> ReadAsync(ArchiveRead request, CancellationToken stop)

@@ -50,7 +50,8 @@ internal static class StoryChecks
         var router = new PeerIdentity(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), 1);
         var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var commands = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, commands.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(
+            new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, commands.ExecuteAsync);
         var persistence = new EntityPersistence(logic, services.Ids, store);
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
         var player = await players.CreateAsync(stop);

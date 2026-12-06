@@ -106,7 +106,7 @@ internal static class CharacterRegistrationChecks
 
         var mongo = new MemoryArchiveCommands();
         var loseArchiveReply = true;
-        using var archives = new MongoEntityArchiveStore(storage.CollectionName, async (command, token) =>
+        using var archives = new MongoEntityArchiveStore(new PhysicalTimeSource(), storage.CollectionName, async (command, token) =>
         {
             var reply = await mongo.ExecuteAsync(command, token);
             if (loseArchiveReply && command.GetValue("findAndModify", "").AsString == storage.CollectionName)

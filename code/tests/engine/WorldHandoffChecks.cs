@@ -41,7 +41,7 @@ internal static class WorldHandoffChecks
                 services.AddSingleton<TimeProvider>(clock);
                 if (process == baseHost)
                 {
-                    services.AddSingleton<IEntityArchiveStore>(_ => new MongoEntityArchiveStore(
+                    services.AddSingleton<IEntityArchiveStore>(_ => new MongoEntityArchiveStore(new PhysicalTimeSource(),
                         new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync));
                 }
                 services.AddSingleton(process);

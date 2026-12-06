@@ -31,11 +31,19 @@ internal static class InventoryChecks
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var loseAck = false;
         var collection = new EntityStorageOptions().CollectionName;
-        using var store = new MongoEntityArchiveStore(collection, async (command, token) =>
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, async (command, token) =>
         {
             var result = await mongo.ExecuteAsync(command, token);
-            if (loseAck && command.GetValue("findAndModify", "").AsString == collection)
+            if (loseAck && command.GetValue("findAndModify", "").AsString == collection &&
+                command["update"].AsBsonDocument.Contains("$currentDate"))
             {
+                var stored = result["value"].AsBsonDocument;
+                var fact = stored[MongoEntityArchiveStore.HarvestFacts].AsBsonDocument.Values.Single().AsBsonDocument;
+                if (!fact["gameAt"].IsBsonDateTime || stored.Contains(MongoEntityArchiveStore.PendingHarvest) ||
+                    !stored[MongoEntityArchiveStore.LastHarvestGameAt].Equals(fact["gameAt"]))
+                {
+                    throw new Exception("库存确认时应同时记录本次采集的服务器时间并结束预登记。");
+                }
                 loseAck = false;
                 written.SetResult();
                 await release.Task.WaitAsync(token);

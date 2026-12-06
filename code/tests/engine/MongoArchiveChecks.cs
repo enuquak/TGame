@@ -16,7 +16,7 @@ internal static class MongoArchiveChecks
         const string collection = "archive_checks";
         const string id = "9007199254740993";
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(collection, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, mongo.ExecuteAsync);
         var read = new ArchiveRead { EntityId = id, EntityType = nameof(MongoArchiveChecks) };
         var write = new ArchiveWrite
         {
@@ -124,7 +124,7 @@ internal static class MongoArchiveChecks
 
         // 有效版本也可能在执行写命令时失败，调用方不能收到成功确认。
         bool writeAttempted = false;
-        using var failing = new MongoEntityArchiveStore(collection, (command, token) =>
+        using var failing = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, (command, token) =>
         {
             if (command.GetValue("findAndModify", "").AsString == collection)
             {
@@ -201,7 +201,35 @@ internal sealed class MemoryArchiveCommands
 
     private static bool Matches(BsonDocument record, BsonDocument query)
     {
-        return query.All(e => record.TryGetValue(e.Name, out var value) && value.Equals(e.Value));
+        foreach (var field in query)
+        {
+            if (field.Name == "$or")
+            {
+                if (!field.Value.AsBsonArray.Any(option => Matches(record, option.AsBsonDocument)))
+                {
+                    return false;
+                }
+                continue;
+            }
+
+            bool exists = record.TryGetValue(field.Name, out var value);
+            if (field.Value is BsonDocument condition)
+            {
+                if (condition.TryGetValue("$exists", out var expected) && exists == expected.AsBoolean)
+                {
+                    continue;
+                }
+                if (condition.TryGetValue("$lte", out var upper) && exists && value.CompareTo(upper) <= 0)
+                {
+                    continue;
+                }
+            }
+            if (!exists || !value.Equals(field.Value))
+            {
+                return false;
+            }
+        }
+        return true;
     }
 
     private BsonDocument FindAndModify(BsonDocument command)
@@ -268,6 +296,12 @@ internal sealed class MemoryArchiveCommands
                             break;
                         case "$inc":
                             target[name] = checked(target.GetValue(name, 0).ToInt64() + change.Value.ToInt64());
+                            break;
+                        case "$max":
+                            if (!target.TryGetValue(name, out var currentValue) || currentValue.CompareTo(change.Value) < 0)
+                            {
+                                target[name] = change.Value.DeepClone();
+                            }
                             break;
                         default:
                             throw new NotSupportedException(operation.Name);

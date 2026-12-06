@@ -40,7 +40,8 @@ internal static class SceneRoundtripChecks
         await using var baseLink = new MemoryPeerConnection(host, baseGeneration, router, member.Generation, ids.GenId(), stop);
         await using var sceneLink = new MemoryPeerConnection(scene, sceneGeneration, router, member.Generation, ids.GenId(), stop);
         var schema = BusinessPropertySchema.Create();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(
+            new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
         var players = new PlayerService(baseLogic, baseHost.Entities, schema, new EntityPersistence(baseLogic, ids, store), ids);
         players.BindGate(host, baseHost.Local, baseHost.Calls, config, directory, baseHost.Methods);
         var first = await players.CreateAsync(stop);

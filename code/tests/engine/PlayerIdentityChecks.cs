@@ -19,7 +19,7 @@ internal static class PlayerIdentityChecks
         var collection = new EntityStorageOptions().CollectionName;
         var writing = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var store = new MongoEntityArchiveStore(collection, async (command, ct) =>
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, async (command, ct) =>
         {
             if (command.GetValue("findAndModify", "").AsString == collection &&
                 writing.TrySetResult(command["query"]["_id"].AsString))

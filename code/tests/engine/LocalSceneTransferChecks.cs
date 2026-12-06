@@ -21,7 +21,8 @@ internal static class LocalSceneTransferChecks
         var closedEntry = closed.Entry!.Id;
         await points.CloseAsync(closed);
 
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(
+            new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, new MemoryArchiveCommands().ExecuteAsync);
         var players = new PlayerService(logic, entities, schema, new EntityPersistence(logic, ids, store), ids);
         var player = await players.CreateAsync(stop);
         var methods = new EntityMethods();

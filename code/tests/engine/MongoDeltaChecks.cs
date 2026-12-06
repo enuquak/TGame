@@ -34,11 +34,11 @@ internal static class MongoDeltaChecks
         delta.Fields[2] = ByteString.Empty;
         delta.Removed.Add(3);
 
-        using var store = new MongoEntityArchiveStore(collection, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, mongo.ExecuteAsync);
         await CheckAckAsync(store, full, 1, stop);
         mongo.Commands.Clear();
 
-        using var lostReply = new MongoEntityArchiveStore(collection, async (command, token) =>
+        using var lostReply = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, async (command, token) =>
         {
             var reply = await mongo.ExecuteAsync(command, token);
             if (command.GetValue("findAndModify", "").AsString == collection)
@@ -67,7 +67,7 @@ internal static class MongoDeltaChecks
         }
 
         // 新适配器只能通过 Mongo 中的回执恢复确认。
-        using var retry = new MongoEntityArchiveStore(collection, mongo.ExecuteAsync);
+        using var retry = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, mongo.ExecuteAsync);
         await CheckAckAsync(retry, delta.Clone(), 2, stop);
         var expected = full.Fields.Clone();
         expected[2] = ByteString.Empty;
@@ -98,7 +98,7 @@ internal static class MongoDeltaChecks
         // 历史回执写入失败时，主集合必须仍持有上一笔回执。
         var historyId = $"{delta.EntityId}:{delta.RequestId}";
         bool historyAttempted = false;
-        using var failedHistory = new MongoEntityArchiveStore(collection, (command, token) =>
+        using var failedHistory = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, (command, token) =>
         {
             if (command.GetValue("findAndModify", "").AsString == receipts &&
                 command["query"]["_id"].AsString == historyId)

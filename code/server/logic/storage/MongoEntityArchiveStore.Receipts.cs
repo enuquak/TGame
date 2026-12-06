@@ -17,6 +17,8 @@ internal sealed partial class MongoEntityArchiveStore
         {
             { "find", targetCollection },
             { "filter", new BsonDocument("_id", id) },
+            // 重投可能先看到另一连接尚在等待多数确认的写入。读取已提交的回执才能回报成功。
+            { "readConcern", new BsonDocument("level", "majority") },
             { "limit", 1 },
             { "singleBatch", true }
         };

@@ -18,7 +18,7 @@ internal static class PlayerPairChecks
         var routers = new MemoryEntityRouters(new RouterMember(router, true));
         var entities = new EntityManager(logic, services.Ids, routers);
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
         var persistence = new EntityPersistence(logic, services.Ids, store);
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
         var methods = new EntityMethods();

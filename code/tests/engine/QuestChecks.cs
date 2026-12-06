@@ -16,7 +16,7 @@ internal static class QuestChecks
         var router = new PeerIdentity(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), 1);
         var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
         var persistence = new EntityPersistence(logic, services.Ids, new RejectFirstQuestWrite(store));
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
         var methods = new EntityMethods();

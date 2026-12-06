@@ -49,7 +49,7 @@ internal static class BrowserHost
                 if (type == ProcessType.DBMgrSvr)
                 {
                     services.AddSingleton<IAccountStore, MemoryAccountStore>();
-                    services.AddSingleton(_ => new MongoEntityArchiveStore(config.EntityStorage!.CollectionName,
+                    services.AddSingleton(_ => new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName,
                         new MemoryArchiveCommands().ExecuteAsync));
                 }
 

@@ -44,7 +44,7 @@ internal static class DistributedGateChecks
         var links = new Stack<MemoryPeerConnection>();
         var registrations = new ConcurrentQueue<string>();
         var memory = new MemoryArchiveCommands();
-        using var archives = new MongoEntityArchiveStore(config.EntityStorage!.CollectionName, memory.ExecuteAsync);
+        using var archives = new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName, memory.ExecuteAsync);
         using var sceneStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var sceneHost = Task.CompletedTask;
         try

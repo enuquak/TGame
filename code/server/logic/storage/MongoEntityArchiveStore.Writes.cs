@@ -61,42 +61,70 @@ internal sealed partial class MongoEntityArchiveStore
             { "entityType", request.EntityType },
             { "version", request.ExpectedVersion }
         };
+        var update = MakeUpdate(request, encoded, receipt);
+        var gameAtFields = CaptureHarvest(head, request, update);
         var command = new BsonDocument
         {
             { "findAndModify", collection },
             { "query", query },
-            { "update", CaptureHarvest(head, request, MakeUpdate(request, encoded, receipt)) },
+            { "update", update },
             { "upsert", head == null },
             { "new", true }
         };
 
-        try
+        while (true)
         {
-            var reply = await ExecuteAsync(command, stop);
-            if (!reply.TryGetValue("value", out var value))
+            bool pending = gameAtFields.Count > 0 && await RegisterPendingHarvestAsync(query, stop);
+            if (gameAtFields.Count == 0 || pending)
+            {
+                if (gameAtFields.Count > 0)
+                {
+                    await PrepareHarvestCommitAsync(command, query, gameAtFields, stop);
+                }
+
+                try
+                {
+                    var value = await FindAndModifyValueAsync(command, stop);
+                    if (!value.IsBsonNull)
+                    {
+                        return ConfirmWrite(value, request, receipt);
+                    }
+                }
+                catch (MongoCommandException ex) when (ex.Code == DuplicateKey && head == null)
+                {
+                    // 并发首写可能触发唯一键冲突，与未匹配一样重读主文档并检查回执。
+                }
+            }
+
+            head = await FindDocumentAsync(collection, request.EntityId, stop);
+            replay = await FindReplayAsync(head, receipt, stop);
+            if (replay != null)
+            {
+                return replay;
+            }
+
+            ValidateWriteHead(head, request);
+            if (!pending)
+            {
+                throw Error(StatusCode.Aborted, "Entity archive write condition did not match.");
+            }
+            if (head!.TryGetValue(FloorHarvest, out var floor) && !floor.IsBsonDateTime)
             {
                 throw InvalidRecord();
             }
-
-            if (!value.IsBsonNull)
-            {
-                return ConfirmWrite(value, request, receipt);
-            }
+            // 栅栏先于此次 CAS 提交。背包和事实都未写入，沿用原请求和版本重新登记、采样。
         }
-        catch (MongoCommandException ex) when (ex.Code == DuplicateKey && head == null)
+    }
+
+    private async Task<BsonValue> FindAndModifyValueAsync(BsonDocument command, CancellationToken stop)
+    {
+        var reply = await ExecuteAsync(command, stop);
+        if (!reply.TryGetValue("value", out var value) || !(value.IsBsonNull || value.IsBsonDocument))
         {
-            // 并发首写可能触发唯一键冲突，与未匹配一样重读主文档并检查回执。
+            throw InvalidRecord();
         }
 
-        head = await FindDocumentAsync(collection, request.EntityId, stop);
-        replay = await FindReplayAsync(head, receipt, stop);
-        if (replay != null)
-        {
-            return replay;
-        }
-
-        ValidateWriteHead(head, request);
-        throw Error(StatusCode.Aborted, "Entity archive write condition did not match.");
+        return value;
     }
 
     private static void ValidateWriteHead(BsonDocument? head, ArchiveWrite request)
@@ -133,6 +161,13 @@ internal sealed partial class MongoEntityArchiveStore
         if (request.Full)
         {
             encoded.Add("lastReceipt", receipt);
+            if (request.EntityType == Player.ArchiveType && request.ExpectedVersion > 0)
+            {
+                // 全量只替换 Player 属性，保留 DBMgr 在同一文档维护的确认事实和封榜栅栏。
+                encoded.Remove("_id");
+                return new BsonDocument("$set", encoded);
+            }
+
             return encoded;
         }
 
