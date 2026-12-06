@@ -119,6 +119,10 @@ public sealed partial class ServerConfiguration
         WelcomeMail?.Validate(Items);
         MonsterTemplates = ParseTemplates(document.MonsterTemplates);
         Scenes = ParseScenes(document.Scenes);
+        if (root.Children.ContainsKey("farm"))
+        {
+            Farm = ParseFarm(document.Farm);
+        }
         Encounters = ParseEncounters(document.Encounters);
         Stories = ParseStories(document.Stories);
         Quests = ParseQuests(document.Quests, Items, Scenes.Values);
@@ -579,6 +583,7 @@ public sealed partial class ServerConfiguration
         public Dictionary<string, Dictionary<string, HarvestPeriodOptions>> Activities { get; init; } = new();
         public WelcomeMailOptions? WelcomeMail { get; init; }
         public string? MarketCurrency { get; init; }
+        public FarmDocument? Farm { get; init; }
         public int MarketRecoverySeconds { get; init; } = 10;
         public Dictionary<string, string> Items { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);

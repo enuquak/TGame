@@ -9,6 +9,8 @@ internal static class ServerConfigurationChecks
         var path = Path.GetTempFileName();
         var defaults = Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName);
         var baseline = ServerConfiguration.Load(defaults);
+        Check(baseline.Items.ContainsKey("radish") && baseline.Items.ContainsKey("bean_seed"),
+            "The shipped farm must expose its vegetables and seeds in the regular inventory.");
         var period = baseline.Activities.Single();
         if (period.Contains(period.Start - 1) || !period.Contains(period.Start) || period.Contains(period.End))
         {
@@ -29,9 +31,13 @@ internal static class ServerConfigurationChecks
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
             WriteConnections(baselineTargets);
             var configuration = ServerConfiguration.Load(path);
+            Check(configuration.Farm is null, "Existing configurations can omit the farm.");
+            Check(baseline.Farm is { PlotCount: 4 } farm && farm.Crops["river_radish"].Yield == 1 &&
+                baseline.Items.ContainsKey(farm.Crops["green_bean"].SeedItem), "Shipped farm definition missing.");
             Check(configuration.Levels.Count == 1 && configuration.Levels[1].BaseAttack == configuration.SceneSpace.AttackDamage,
                 "Legacy configuration lost its attack damage.");
             var original = File.ReadAllText(path);
+            CheckFarmInputs(path, original);
             foreach (var rows in new[] { "{}", "null", "{2: {baseAttack: 4, requiredExperience: 0}}",
                 "{1: {baseAttack: 0, requiredExperience: 0}}", "{1: {baseAttack: 4}}",
                 "{1: {baseAttack: 4, requiredExperience: 2}}",
@@ -92,6 +98,37 @@ internal static class ServerConfigurationChecks
         }
 
         Console.WriteLine("PASS type topology validation, canonical identities, immutable configuration and independent snapshots.");
+    }
+
+    private static void CheckFarmInputs(string path, string original)
+    {
+        var content = original + """
+
+            mainScene: testworld
+            scenes:
+              testworld: { kind: World, host: SceneSvr1, blockedCells: [{x: 2, y: 2}] }
+            marketCurrency: coin
+            items: {seed: 种子, leaf: 叶菜, coin: 游戏币}
+            farm:
+              scene: testworld
+              point: {x: 0, y: 0}
+              plotCount: 2
+              daySeconds: 20
+              crops:
+                greens: {seedItem: seed, produceItem: leaf, growthDays: 1, yield: 1, buyPrice: 1, shipPrice: 2, starterSeeds: 1}
+            """;
+        File.WriteAllText(path, content);
+        Check(ServerConfiguration.Load(path).Farm?.Point == new GridCell(0, 0), "Farm location was not loaded.");
+        foreach (var (oldValue, newValue) in new[]
+        {
+            ("point: {x: 0, y: 0}", "point: {x: 2, y: 2}"), ("seedItem: seed", "seedItem: missing"),
+            ("produceItem: leaf", "produceItem: coin"), ("daySeconds: 20", "daySeconds: 0"),
+            ("growthDays: 1", "growthDays: 0"), ("starterSeeds: 1", "starterSeeds: 0")
+        })
+        {
+            File.WriteAllText(path, content.Replace(oldValue, newValue, StringComparison.Ordinal));
+            Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
+        }
     }
 
     private static void Check(bool condition, string message)
