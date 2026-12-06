@@ -82,12 +82,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
     {
         if (timeCommand)
         {
-            var offset = await zooKeeper.ManageServerClockAsync(targetUtc, timeout.Token);
-            clock.ApplyOffset(offset);
+            var receipt = await zooKeeper.ManageServerClockWithReceiptAsync(targetUtc, timeout.Token);
             Console.WriteLine(JsonSerializer.Serialize(new
             {
-                utc = clock.GetUtcNow().UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
-                offsetTicks = clock.Offset.Ticks
+                utc = receipt.Utc.UtcDateTime.ToString("O", CultureInfo.InvariantCulture),
+                offsetTicks = receipt.Offset.Ticks
             }));
             return;
         }
