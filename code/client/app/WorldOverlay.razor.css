@@ -1,0 +1,16 @@
+.block-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 2; }
+.block-area {
+    box-sizing: border-box; position: absolute;
+    left: calc(50% + var(--unit) * var(--left)); top: calc(50% + var(--unit) * var(--top));
+    width: calc(var(--unit) * var(--width)); height: calc(var(--unit) * var(--height));
+    border: 2px dashed #e6d4ff; background: #8059ba14;
+}
+.block-area[data-current="true"] { border: 2px solid #8cfff3; background: #1ac9a915; }
+.block-legend, .overlay-status {
+    position: absolute; top: .4rem; right: .4rem; pointer-events: none;
+    padding: .35rem .55rem; border-radius: .3rem; background: #15272ef0;
+    color: #f5efff; font: 600 .78rem/1.55 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+.block-label { border-left: 3px dashed #e6d4ff; padding-left: .45rem; }
+.block-label[data-current="true"] { border-left: 3px solid #8cfff3; color: #bafff6; }
+.overlay-status { z-index: 2; }

@@ -22,6 +22,8 @@
 .actor-target { pointer-events: auto; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .actor-target[aria-pressed="true"], .actor-target:focus-visible { outline: 2px solid #ffd26e; outline-offset: 2px; }
 .target-actions { display: flex; align-items: center; gap: 1rem; padding: .5rem 1rem; color: #203d36; }
+.world-overlay-toggle { display: inline-flex; align-items: center; gap: .35rem; cursor: pointer; white-space: nowrap; }
+.world-overlay-toggle input { width: 1rem; height: 1rem; padding: 0; accent-color: #345943; }
 .actor:has(.actor-target) { pointer-events: auto; cursor: pointer; }
 .hp { display: block; font-variant-numeric: tabular-nums; text-align: center; color: #e6efbc; }
 .death-notice, .action-result { padding: .5rem 1rem; margin: 0; color: #203d36; }

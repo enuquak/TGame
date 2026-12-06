@@ -20,6 +20,10 @@
     @if (snapshot is not null)
     {
         <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@snapshot.Name">
+            @if (showWorldBlocks && InWorld)
+            {
+                <WorldOverlay Outline="worldOutline" CameraX="CameraX" CameraY="CameraY" Error="@worldReadError" />
+            }
             @foreach (var entity in snapshot.Entities)
             {
                 var self = entity.Id == snapshot.Self.Id;
@@ -120,6 +124,13 @@
     <footer class="scene-bar">
         <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
         <div class="scene-actions">
+            @if (InWorld && snapshot is not null)
+            {
+                <label class="world-overlay-toggle">
+                    <input type="checkbox" checked="@showWorldBlocks" disabled="@(!CanTravel)"
+                           @onchange="e => SetWorldOverlay(e.Value is true)" /> 显示分块
+                </label>
+            }
             @if (!string.IsNullOrEmpty(snapshot?.ChallengeId))
             {
                 <button disabled="@(!CanTravel)" @onclick="() => RestartChallengeAsync(renderedEntry)">重新挑战</button>

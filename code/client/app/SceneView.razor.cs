@@ -203,6 +203,7 @@ public partial class SceneView
                     {
                         selectedId = null;
                     }
+                    await RefreshWorldOverlayAsync(source);
                     StateHasChanged();
                 }
             }
@@ -247,6 +248,7 @@ public partial class SceneView
 
     private void StopInput()
     {
+        SetWorldOverlay(false);
         ClearPerformance();
         keyboard?.InvokeVoid("stop");
         keyboard?.Dispose();

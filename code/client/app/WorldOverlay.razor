@@ -1,0 +1,32 @@
+@if (Outline is { } map)
+{
+    <div class="block-layer" data-revision="@map.Revision" data-current-block="@map.CurrentBlock" aria-label="分块边界">
+        @foreach (var block in map.Blocks)
+        {
+            <div @key="block.Id" class="block-area" data-block="@block.Id" data-host="@block.Host" data-epoch="@block.Epoch"
+                 data-current="@(block.Id == map.CurrentBlock ? "true" : "false")" style="@Position(block)" aria-hidden="true"></div>
+        }
+        <div class="block-legend">
+            @foreach (var block in map.Blocks)
+            {
+                <div class="block-label" data-current="@(block.Id == map.CurrentBlock ? "true" : "false")">
+                    @(block.Id == map.CurrentBlock ? "所在块" : "邻块") #@block.Id · @block.Host · epoch @block.Epoch
+                </div>
+            }
+        </div>
+    </div>
+}
+else
+{
+    <span class="overlay-status" role="status">@(Error ?? "正在读取分块…")</span>
+}
+
+@code {
+    [Parameter] public WorldOutlineView? Outline { get; set; }
+    [Parameter] public double CameraX { get; set; }
+    [Parameter] public double CameraY { get; set; }
+    [Parameter] public string? Error { get; set; }
+
+    private string Position(BlockOutline block) => FormattableString.Invariant(
+        $"--left:{block.MinX - .5 - CameraX};--top:{CameraY - block.MaxY + .5};--width:{block.MaxX - block.MinX};--height:{block.MaxY - block.MinY}");
+}
