@@ -210,6 +210,10 @@ public partial class SceneView
                     ObserveFrame(snapshot, next);
 
                     snapshot = next;
+                    if (!NearFarm)
+                    {
+                        farmOpen = false;
+                    }
                     if (Selected is null)
                     {
                         selectedId = null;
@@ -266,6 +270,7 @@ public partial class SceneView
 
     private void StopInput()
     {
+        farmOpen = false;
         SetWorldOverlay(false);
         ClearPerformance();
         keyboard?.InvokeVoid("stop");

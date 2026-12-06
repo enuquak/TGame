@@ -42,6 +42,14 @@
                 <div class="strike-warning" style="@WarningStyle(warning)" aria-hidden="true"
                      data-x="@warning.X" data-y="@warning.Y" data-radius="@warning.Radius" data-ends-at="@warning.EndsAt"></div>
             }
+            @if (InWorld && activeEntry.FarmPoint is { } farm)
+            {
+                <div class="actor farm-marker" style="@MapStyle(farm.X, farm.Y)" data-x="@farm.X" data-y="@farm.Y">
+                    <span class="nameplate">菜圃</span>
+                    <button type="button" data-farm-point aria-label="打开菜圃" disabled="@(!CanUseNearby)"
+                            @onclick="() => OpenFarm(renderedEntry)"></button>
+                </div>
+            }
             @if (activeEntry.TravelPoint is { } point)
             {
                 <div class="actor travel-point" style="@MapStyle(point.X, point.Y)" data-x="@point.X" data-y="@point.Y">
@@ -99,6 +107,12 @@
                 </div>
             }
         </div>
+    }
+    @if (InWorld && activeEntry.FarmPoint is not null)
+    {
+        <FarmPanel @key="renderedEntry" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
+                   Open="@(farmOpen && NearFarm && CanUseNearby)" Close="() => farmOpen = false"
+                   InventoryChanged="RefreshFarmInventoryAsync" />
     }
     @if (snapshot?.Combat is { Down: true } fallen)
     {

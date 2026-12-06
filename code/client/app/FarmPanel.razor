@@ -1,0 +1,78 @@
+@if (Open)
+{
+    <section class="farm" aria-label="我的菜圃" data-farm-panel data-day="@view?.Day" data-revision="@view?.Revision">
+        <header>
+            <h2>我的菜圃</h2>
+            <button data-farm-action="close" @onclick="Close">收起</button>
+        </header>
+        @if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (busy)
+        {
+            <p role="status">正在与菜圃同步…</p>
+        }
+        <div class="tools">
+            <button data-farm-action="read" disabled="@busy" @onclick='() => SendAsync("read")'>刷新</button>
+            @if (pending is not null && !busy)
+            {
+                <button data-farm-action="retry" @onclick='() => SendAsync("retry")'>确认上次操作</button>
+            }
+        </div>
+        @if (view is { } farm)
+        {
+            <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @Remaining 秒）</p>
+            <p>@farm.CurrencyName · 可用 <b>@farm.Coins</b> · 待结算 <b>@farm.PendingCoins</b></p>
+            <fieldset disabled="@(busy || pending is not null)">
+                <legend>地块</legend>
+                <div class="beds">
+                    @foreach (var plot in farm.Plots)
+                    {
+                        var variety = Array.FindIndex(farm.Crops, c => c.Id == plot.Crop);
+                        var plant = variety >= 0 ? farm.Crops[variety] : null;
+                        var title = plant?.ProduceName ?? plot.Crop;
+                        <button @key="plot.Number" data-plot="@plot.Number" data-crop="@plot.Crop" data-variety="@(variety % 2)"
+                                data-watered="@plot.Watered.ToString().ToLowerInvariant()" data-ready="@plot.Ready.ToString().ToLowerInvariant()"
+                                aria-pressed="@(plot.Number == plotNumber ? "true" : "false")" @onclick="() => plotNumber = plot.Number">
+                            <i class="sprout" aria-hidden="true"></i>
+                            <b>@plot.Number 号 · @(plot.Crop.Length == 0 ? "空地" : title)</b>
+                            @if (plot.Crop.Length > 0)
+                            {
+                                <span>@(plot.Ready ? "成熟" : $"生长 {plot.Growth}/{plant?.GrowthDays} 天") · @(plot.Watered ? "湿润" : "干燥")</span>
+                            }
+                            else
+                            {
+                                <span>@(plot.Watered ? "湿润" : "干燥")</span>
+                            }
+                        </button>
+                    }
+                </div>
+                <label>作物 <select data-farm-crop @bind="cropId">
+                    @foreach (var c in farm.Crops)
+                    {
+                        <option @key="c.Id" value="@c.Id">@c.ProduceName</option>
+                    }
+                </select></label>
+                @if (Crop is { } crop)
+                {
+                    <p>@crop.SeedName × @crop.Seeds · @crop.ProduceName × @crop.Produce · @crop.GrowthDays 天成熟，每次收 @crop.Yield 件</p>
+                }
+                <div class="tools">
+                    <button data-farm-action="claim" disabled='@(!CanSubmit("claim"))' @onclick='() => SendAsync("claim")'>@(farm.StarterClaimed ? "已领种" : "领种")</button>
+                    <button data-farm-action="plant" disabled='@(!CanSubmit("plant"))' @onclick='() => SendAsync("plant")'>播种</button>
+                    <button data-farm-action="water" disabled='@(!CanSubmit("water"))' @onclick='() => SendAsync("water")'>浇水</button>
+                    <button data-farm-action="harvest" disabled='@(!CanSubmit("harvest"))' @onclick='() => SendAsync("harvest")'>收菜</button>
+                </div>
+                @if (Crop is { } trading)
+                {
+                    <label>数量 <input type="number" min="1" step="1" data-farm-quantity @bind="quantity" /></label>
+                    <div class="tools">
+                        <button data-farm-action="buy" disabled='@(!CanSubmit("buy"))' @onclick='() => SendAsync("buy")'>买种 · @trading.BuyPrice @farm.CurrencyName/件</button>
+                        <button data-farm-action="ship" disabled='@(!CanSubmit("ship"))' @onclick='() => SendAsync("ship")'>出货 · @trading.ShipPrice @farm.CurrencyName/件</button>
+                    </div>
+                }
+            </fieldset>
+        }
+    </section>
+}

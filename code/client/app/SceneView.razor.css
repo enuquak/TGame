@@ -52,3 +52,10 @@
     box-shadow: 0 0 .5rem .25rem #ffce51, 0 0 1.5rem .55rem #ffdc6f99; }
 /* 出口可与角色出生格重合，拱门高出角色，门楣仍可点击。 */
 .travel-point .portal img { height: clamp(52px, min(8vw, 12vh), 82px); }
+
+/* 垄沟、叶芽和边埂共用地图的格距。 */
+.farm-marker button { pointer-events: auto; cursor: pointer; width: var(--unit); height: calc(var(--unit) * .67);
+    border: 3px solid #563f25; border-bottom-width: 5px;
+    background: repeating-linear-gradient(90deg, transparent 0 12%, #64864b 12% 22%, transparent 22% 33%),
+        repeating-linear-gradient(0deg, #775234 0 5px, #b38a58 5px 10px); }
+.farm-marker button:focus-visible { outline: 3px solid #ffdc83; }

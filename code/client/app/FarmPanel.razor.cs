@@ -1,0 +1,185 @@
+using System.Net.WebSockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Components;
+
+namespace TGame.Client;
+
+public partial class FarmPanel : IDisposable
+{
+    [Parameter, EditorRequired] public Admission Entry { get; set; } = default!;
+    [Parameter] public GateChannel? Channel { get; set; }
+    [Parameter] public CancellationToken Stop { get; set; }
+    [Parameter] public bool Open { get; set; }
+    [Parameter] public EventCallback Close { get; set; }
+    [Parameter] public EventCallback InventoryChanged { get; set; }
+
+    private FarmView? view;
+    private JsonObject? pending;
+    private string? error;
+    private string cropId = "";
+    private int plotNumber = 1;
+    private int quantity = 1;
+    private bool busy;
+    private bool wasOpen;
+    private bool needRead;
+    private bool disposed;
+    private long opening;
+    private long refreshAt = long.MaxValue;
+    private long Remaining => Math.Max(0, refreshAt - Environment.TickCount64 + 999) / 1000;
+    private FarmPlot? Plot => view?.Plots.FirstOrDefault(p => p.Number == plotNumber);
+    private FarmCrop? Crop => view?.Crops.FirstOrDefault(c => c.Id == cropId);
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (wasOpen != Open)
+        {
+            opening++;
+            wasOpen = Open;
+            view = null;
+            error = null;
+            needRead = Open;
+            refreshAt = long.MaxValue;
+        }
+
+        // 场景已有快照节拍；只在打开或跨过服务端给定的换日边界时请求。
+        if (Open && !busy && (needRead || Environment.TickCount64 >= refreshAt))
+        {
+            await SendAsync("read");
+        }
+    }
+
+    private async Task SendAsync(string action)
+    {
+        var channel = Channel;
+        if (!Open || busy || disposed || channel?.Connected != true || Stop.IsCancellationRequested)
+        {
+            return;
+        }
+
+        JsonObject body;
+        if (action == "read")
+        {
+            body = new() { ["action"] = action, ["version"] = Entry.Version };
+        }
+        else if (action == "retry" && pending is not null)
+        {
+            body = pending;
+        }
+        else
+        {
+            if (pending is not null || view is null || !CanSubmit(action))
+            {
+                return;
+            }
+
+            body = new()
+            {
+                ["action"] = action, ["version"] = Entry.Version, ["expectedRevision"] = view.Revision,
+                ["requestId"] = Guid.NewGuid().ToString("N")
+            };
+            if (action is "plant" or "water" or "harvest")
+            {
+                body["plot"] = plotNumber;
+            }
+            if (action is "buy" or "ship" or "plant")
+            {
+                body["crop"] = cropId;
+            }
+            if (action is "buy" or "ship")
+            {
+                body["quantity"] = quantity;
+            }
+            pending = body;
+        }
+
+        busy = true;
+        needRead = false;
+        error = null;
+        var generation = opening;
+        try
+        {
+            // Gate 将 JSON 挂到请求封装上；保留原始参数供未知结果原样确认。
+            var result = await channel.CallAsync("farm", (JsonObject)body.DeepClone(), Stop);
+            var next = result.Deserialize(FarmJson.Default.FarmView) ?? throw Wire.Missing("farm");
+            if (next.BaseId != Entry.BaseId || next.SceneId != Entry.SceneId || next.Version != Entry.Version)
+            {
+                throw new InvalidDataException("菜圃回执与当前角色或场景不符。");
+            }
+
+            if (disposed || Stop.IsCancellationRequested)
+            {
+                return;
+            }
+            var wrote = action != "read";
+            var newDay = view is not null && next.Day > view.Day;
+            if (wrote)
+            {
+                pending = null;
+            }
+            if (generation == opening && Open && Channel == channel)
+            {
+                view = next;
+                if (Crop is null)
+                {
+                    cropId = next.Crops.FirstOrDefault()?.Id ?? "";
+                }
+                if (Plot is null)
+                {
+                    plotNumber = next.Plots.FirstOrDefault()?.Number ?? 1;
+                }
+                refreshAt = Environment.TickCount64 + Math.Max(1000, next.NextDayAt - next.ServerNow);
+                // 幂等重试可能返回原先的结果，再读一次最新的日历与库存。
+                needRead = action == "retry";
+            }
+            if (wrote || newDay)
+            {
+                await InventoryChanged.InvokeAsync();
+            }
+        }
+        catch (OperationCanceledException) when (Stop.IsCancellationRequested)
+        {
+        }
+        catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "OutOfRange" or
+            "FailedPrecondition" or "Aborted" or "PermissionDenied" or "ResourceExhausted" or "NotFound" or "AlreadyExists")
+        {
+            if (action != "read")
+            {
+                pending = null;
+            }
+            if (generation == opening)
+            {
+                view = null;
+                refreshAt = long.MaxValue;
+                error = $"操作被拒绝（{ex.Message}），请靠近菜圃并刷新。";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or WebSocketException or
+            GateRejectedException or JsonException or InvalidOperationException)
+        {
+            if (generation == opening)
+            {
+                refreshAt = long.MaxValue;
+                view = null;
+                error = pending is null ? "未能读取菜圃，请刷新。" : "本次操作结果待确认。";
+            }
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private bool CanSubmit(string action) => action switch
+    {
+        "claim" => view is { StarterClaimed: false },
+        "plant" => Plot is { Crop: "" } && Crop is { Seeds: > 0 },
+        "water" => Plot is { Crop.Length: > 0, Watered: false, Ready: false },
+        "harvest" => Plot is { Ready: true },
+        "buy" => Crop is { } crop && quantity > 0 && (long)crop.BuyPrice * quantity <= view!.Coins,
+        "ship" => Crop is { } crop && quantity > 0 && quantity <= crop.Produce,
+        _ => false
+    };
+
+    public void Dispose() => disposed = true;
+}

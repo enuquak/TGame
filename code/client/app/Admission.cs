@@ -12,15 +12,19 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
 {
     public sealed record MapPoint(int X, int Y);
     public MapPoint? TravelPoint { get; init; }
+    public MapPoint? FarmPoint { get; init; }
     public int InteractionRadius { get; init; }
+
+    private static MapPoint? ReadPoint(JsonNode? point) => point is null ? null :
+        new(point["x"]?.GetValue<int>() ?? throw Wire.Missing("x"), point["y"]?.GetValue<int>() ?? throw Wire.Missing("y"));
 
     internal static Admission Read(JsonObject data) => new(
         Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Text(data, "soulId"),
         Wire.Text(data, "sceneId"), Wire.Text(data, "version"),
         Wire.Text(data, "kind"), Wire.Text(data, "name"))
     {
-        TravelPoint = data["travelPoint"] is JsonObject point
-            ? new MapPoint(point["x"]!.GetValue<int>(), point["y"]!.GetValue<int>()) : null,
+        TravelPoint = ReadPoint(data["travelPoint"]),
+        FarmPoint = ReadPoint(data["farmPoint"]),
         InteractionRadius = data["interactionRadius"]?.GetValue<int>() ?? 0
     };
 }

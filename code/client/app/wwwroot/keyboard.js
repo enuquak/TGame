@@ -21,7 +21,7 @@ window.tgameKeyboard = function (owner, version) {
             // 焦点在聊天、表单或其他面板内时，把按键留给该控件。
             const focus = document.activeElement;
             if (focus && focus !== document.body && focus !== document.documentElement &&
-                !focus.matches(".field .actor-target, .field .portal")) {
+                !focus.matches(".field .actor-target, .field .portal, .field [data-farm-point]")) {
                 return;
             }
             if (event.target.closest?.("input, textarea, select, [contenteditable]:not([contenteditable=false])")) {
