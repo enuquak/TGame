@@ -18,6 +18,7 @@ internal static class GateWebSocketChecks
 
     internal static async Task RunAsync(CancellationToken stop)
     {
+        await FarmSceneChecks.RunAsync(stop);
         var clock = new GateClock();
         var backend = new ControlledBackend();
         var builder = WebApplication.CreateSlimBuilder();
@@ -89,6 +90,14 @@ internal static class GateWebSocketChecks
             world.GetProperty("interactionRadius").GetInt32() == 2, "configured entrance");
         Check(!world.TryGetProperty("sceneHost", out _), "server route leaked");
         var snapshot = await Ok(scene, "attach", new { ticket = firstTicket });
+        Check(world.GetProperty("farmPoint").GetProperty("x").GetInt32() == 2, "farm admission");
+        await Reject(main, GateOperation.Farm, new { action = "read", version = WorldVersion }, StatusCode.FailedPrecondition);
+        await Reject(scene, GateOperation.Farm, new { action = "read", version = DungeonVersion }, StatusCode.FailedPrecondition);
+        await Reject(scene, GateOperation.Farm, new { action = "buy", version = WorldVersion, price = 1 }, StatusCode.InvalidArgument);
+        var farm = await Ok(scene, GateOperation.Farm, new { action = "read", version = WorldVersion });
+        Check(farm.GetProperty("revision").GetInt64() == 7 && farm.GetProperty("version").GetString() == WorldVersion, "farm JSON");
+        await Ok(scene, GateOperation.Farm, new { action = "plant", version = WorldVersion, requestId = "plant-1",
+            plot = 2, crop = "river_radish", expectedRevision = 7 });
         Check(snapshot.GetProperty("selfId").GetString() == "soul", "attached soul");
         await Reject(scene, "snapshot", new { entityId = "other" }, StatusCode.InvalidArgument);
         await Reject(scene, "callPeer", new { }, StatusCode.FailedPrecondition);
@@ -120,6 +129,7 @@ internal static class GateWebSocketChecks
         await Reject(main, "selectRole", select, StatusCode.FailedPrecondition);
         await ExpectClosedAsync(next, stop);
         var dungeon = await Ok(main, "enterDungeon", enter);
+        Check(!dungeon.TryGetProperty("farmPoint", out _), "Dungeon farm point");
         var replay = await Ok(main, "enterDungeon", enter);
         Check(dungeon.GetRawText() == replay.GetRawText() && backend.Changes == 2, "change receipt replay");
         var exit = dungeon.GetProperty("travelPoint");
@@ -197,7 +207,7 @@ internal static class GateWebSocketChecks
         internal void Advance(TimeSpan elapsed) => Interlocked.Add(ref ticks, elapsed.Ticks);
     }
 
-    private sealed class ControlledBackend : IGatePlayerBackend, IGateFriends, IGateActivities
+    private sealed class ControlledBackend : IGatePlayerBackend, IGateFriends, IGateActivities, IGateFarm
     {
         private static readonly PeerIdentity LoginHost = new(new ServerProcess(ProcessType.LoginSvr, 1).Name, 1);
         private static readonly PeerIdentity BaseHost = new(new ServerProcess(ProcessType.BaseSvr, 1).Name, 1);
@@ -209,6 +219,17 @@ internal static class GateWebSocketChecks
         internal int Entries;
         internal int Changes;
         internal readonly TaskCompletionSource Closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<FarmResult> UseFarmAsync(GateSceneCall scene, FarmCommand command, CancellationToken stop)
+        {
+            Check(scene.SessionId == session && scene.Player == player, "farm session");
+            Check(command.Equals(new FarmCommand { Operation = FarmOperation.Read }) || command.Equals(new FarmCommand
+            {
+                Operation = FarmOperation.Plant, RequestId = "plant-1", Plot = 2, Crop = "river_radish", ExpectedRevision = 7
+            }), "farm command fields");
+            return Task.FromResult(new FarmResult { BaseId = player.BaseId, SceneId = scene.Destination.SceneId,
+                Version = scene.Destination.Version, Revision = 7 });
+        }
 
         public Task<FriendResult> FriendsAsync(Guid sessionId, GatePlayer actor, FriendCommand command, CancellationToken stop)
         {
@@ -276,7 +297,7 @@ internal static class GateWebSocketChecks
 
             return Task.FromResult(new GateDestination("world", WorldVersion, SceneKind.World, "World", SceneHost)
             {
-                TravelPoint = new(-1, 3), InteractionRadius = 2
+                TravelPoint = new(-1, 3), FarmPoint = new(2, 1), InteractionRadius = 2
             });
         }
 

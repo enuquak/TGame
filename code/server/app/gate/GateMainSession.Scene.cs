@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json.Serialization;
 using Grpc.Core;
 
 namespace TGame.Server.Gate;
@@ -6,6 +7,11 @@ namespace TGame.Server.Gate;
 internal sealed partial class GateMainSession
 {
     internal sealed record Attach(string Ticket);
+    private sealed record AdmissionReceipt(string Ticket, string BaseId, string SoulId, string SceneId, string Version,
+        SceneKind Kind, string Name, GridCell? TravelPoint, int InteractionRadius,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        GridCell? FarmPoint);
+
     private sealed record Snapshot;
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
     private sealed record RetryWave(string Version, string RequestId, string RetryToken);
@@ -98,8 +104,8 @@ internal sealed partial class GateMainSession
         }
 
         var destination = scene!.Destination;
-        return new { ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version, destination.Kind, destination.Name,
-            destination.TravelPoint, destination.InteractionRadius };
+        return new AdmissionReceipt(ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version,
+            destination.Kind, destination.Name, destination.TravelPoint, destination.InteractionRadius, destination.FarmPoint);
     }
 
     internal async Task<GateSnapshot> AttachAsync(string presented, CancellationTokenSource connection)
@@ -150,6 +156,8 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.Farm:
+                    return await FarmAsync(request, scene, stop.Token);
                 case GateOperation.WorldBlocks:
                     request.Read<Snapshot>();
                     if (scene.Destination.Kind != SceneKind.World)

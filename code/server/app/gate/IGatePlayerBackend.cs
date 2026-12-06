@@ -9,6 +9,7 @@ public sealed record GateAccount(string AccountId, IReadOnlyList<GateRole> Roles
 public sealed record GatePlayer(string RoleId, string BaseId, string SoulId, PeerIdentity BaseHost);
 public sealed record GateDestination(string SceneId, string Version, SceneKind Kind, string Name, PeerIdentity SceneHost)
 {
+    public GridCell? FarmPoint { get; init; }
     public GridCell? TravelPoint { get; init; }
     public int InteractionRadius { get; init; }
 }

@@ -1,0 +1,61 @@
+using Grpc.Core;
+using TGame.Business;
+
+namespace TGame.Server.Gate;
+
+internal interface IGateFarm
+{
+    Task<FarmResult> UseFarmAsync(GateSceneCall scene, FarmCommand command, CancellationToken stop);
+}
+
+public sealed partial class ServerGatePlayerBackend : IGateFarm
+{
+    public async Task<FarmResult> UseFarmAsync(GateSceneCall scene, FarmCommand command, CancellationToken stop)
+    {
+        var result = await CallAsync<FarmResult>(scene.Destination.SceneHost, new UseSceneFarm
+        {
+            Control = Control(Get(scene.SessionId), scene.Player), SceneId = scene.Destination.SceneId,
+            Version = scene.Destination.Version, Command = command
+        }, stop);
+        if (result.BaseId != scene.Player.BaseId || result.SceneId != scene.Destination.SceneId || result.Version != scene.Destination.Version)
+        {
+            throw new RpcException(new Status(StatusCode.DataLoss, "Mismatched farm receipt."));
+        }
+        return result;
+    }
+}
+
+internal sealed partial class GateMainSession
+{
+    private sealed record FarmInput(string Action, string Version, string RequestId = "", int Plot = 0,
+        string Crop = "", int Quantity = 0, long ExpectedRevision = 0);
+
+    private async Task<FarmResult> FarmAsync(GateWire.Request request, GateSceneCall scene, CancellationToken stop)
+    {
+        var input = request.Read<FarmInput>();
+        if (backend is not IGateFarm farm || scene.Destination.FarmPoint == null || input.Version != scene.Destination.Version)
+        {
+            throw GateWire.WrongState();
+        }
+        var operation = input.Action switch
+        {
+            "read" => FarmOperation.Read,
+            "claim" => FarmOperation.Claim,
+            "plant" => FarmOperation.Plant,
+            "water" => FarmOperation.Water,
+            "harvest" => FarmOperation.Harvest,
+            "buy" => FarmOperation.Buy,
+            "ship" => FarmOperation.Ship,
+            _ => throw GateWire.Invalid()
+        };
+        if (operation != FarmOperation.Read)
+        {
+            GateWire.Required(input.RequestId);
+        }
+        return await farm.UseFarmAsync(scene, new FarmCommand
+        {
+            Operation = operation, RequestId = input.RequestId, Plot = input.Plot, Crop = input.Crop,
+            Quantity = input.Quantity, ExpectedRevision = input.ExpectedRevision
+        }, stop);
+    }
+}

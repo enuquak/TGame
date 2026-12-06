@@ -4,10 +4,11 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed partial class SceneInteractions(LogicThread logic, EntityManager entities, IEntityCalls routes)
+public sealed partial class SceneInteractions(LogicThread logic, EntityManager entities, IEntityCalls routes, ServerConfiguration configuration)
 {
     public void Bind(PeerRpcMethods methods)
     {
+        BindFarm(methods);
         methods.Bind<InteractWithTarget, InteractionResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
@@ -20,9 +21,9 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         });
     }
 
-    private async Task<InteractionResult> InteractAsync(PeerIdentity peer, InteractWithTarget request, CancellationToken stop)
+    private (PlayerSoul Actor, SceneSinglePoint Point) RequireVisit(PeerIdentity peer, PlayerControl control,
+        string sceneId, string version)
     {
-        var control = request.Control;
         if (entities.Find(control.SoulId) is not PlayerSoul actor ||
             actor.BaseId != control.PlayerId ||
             actor.Controller != PlayerControlIdentity.ControllerId(peer, control))
@@ -32,26 +33,37 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
 
         var scene = actor.Scene;
         if (scene?.Entry is not SceneSinglePoint point ||
-            scene.Id != request.SceneId ||
+            scene.Id != sceneId ||
             scene.FindMember(actor.Id) != actor ||
             actor.Visit.SceneId != scene.Id ||
-            actor.Visit.Version != request.Version)
+            actor.Visit.Version != version)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Stale scene visit."));
         }
 
+        return (actor, point);
+    }
+
+    private static void RequireReach(PlayerSoul actor, GridCell target, long radius)
+    {
+        long dx = (long)actor.X - target.X;
+        long dy = (long)actor.Y - target.Y;
+        if (Math.Abs(dx) > radius || Math.Abs(dy) > radius || dx * dx + dy * dy > radius * radius)
+        {
+            throw new RpcException(new Status(StatusCode.OutOfRange, "Target is too far away."));
+        }
+    }
+
+    private async Task<InteractionResult> InteractAsync(PeerIdentity peer, InteractWithTarget request, CancellationToken stop)
+    {
+        var (actor, point) = RequireVisit(peer, request.Control, request.SceneId, request.Version);
+        var scene = point.Scene;
         if (scene.FindMember(request.TargetId) is not SpawnedResident target || !scene.VisibleTo(actor.Id).Contains(target))
         {
             throw new RpcException(new Status(StatusCode.NotFound, "Target is outside this view."));
         }
 
-        long dx = (long)actor.X - target.X;
-        long dy = (long)actor.Y - target.Y;
-        long radius = scene.Space.InteractionRadius;
-        if (dx * dx + dy * dy > radius * radius)
-        {
-            throw new RpcException(new Status(StatusCode.OutOfRange, "Target is too far away."));
-        }
+        RequireReach(actor, new GridCell(target.X, target.Y), scene.Space.InteractionRadius);
 
         point.Hosting?.CheckRequest(actor.BaseId, request.RequestId, target.Id);
         var result = new InteractionResult { RequestId = request.RequestId, TargetId = target.Id, Version = request.Version };

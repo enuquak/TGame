@@ -15,6 +15,7 @@ internal static class GateOperation
     internal const string ExitDungeon = "exitDungeon";
     internal const string Attach = "attach";
     internal const string Snapshot = "snapshot";
+    internal const string Farm = "farm";
     internal const string WorldBlocks = "worldBlocks";
     internal const string RetryWave = "retryWave";
     internal const string Move = "move";
