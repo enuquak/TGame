@@ -98,7 +98,8 @@ internal sealed partial class GateMainSession
         }
 
         var destination = scene!.Destination;
-        return new { ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version, destination.Kind, destination.Name };
+        return new { ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version, destination.Kind, destination.Name,
+            destination.TravelPoint, destination.InteractionRadius };
     }
 
     internal async Task<GateSnapshot> AttachAsync(string presented, CancellationTokenSource connection)

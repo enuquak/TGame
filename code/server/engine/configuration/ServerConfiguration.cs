@@ -232,7 +232,14 @@ public sealed partial class ServerConfiguration
             {
                 throw new InvalidDataException($"Invalid access mode for '{name}'.");
             }
-            var definition = new SceneDefinition(name, kind, scene.Host) { BlockedCells = blocked, Access = scene.Access };
+            if (scene.TravelPoint is { } point && (Outside(point) || blocked.Contains(point)))
+            {
+                throw new InvalidDataException($"场景 {name} 的传送点必须位于可行走格。");
+            }
+            var definition = new SceneDefinition(name, kind, scene.Host)
+            {
+                BlockedCells = blocked, Access = scene.Access, TravelPoint = scene.TravelPoint
+            };
             if (spawns.Length > 0)
             {
                 definition = definition with { Spawns = Array.AsReadOnly(spawns) };
@@ -538,6 +545,7 @@ public sealed partial class ServerConfiguration
         public DungeonAccess Access { get; init; }
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";
+        public GridCell? TravelPoint { get; init; }
         public GridCell[] BlockedCells { get; init; } = Array.Empty<GridCell>();
         public Dictionary<string, ResourceArea> ResourceAreas { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, ResourceTemplate> ResourceTemplates { get; init; } = new(StringComparer.Ordinal);

@@ -84,6 +84,9 @@ internal static class GateWebSocketChecks
         var firstTicket = world.GetProperty("ticket").GetString();
         Check(backend.Handoffs == 2 && backend.Entries == 2, "handoff retry");
         Check(world.GetProperty("version").GetString() == WorldVersion && world.GetProperty("kind").GetString() == "World", "world receipt");
+        var entrance = world.GetProperty("travelPoint");
+        Check(entrance.GetProperty("x").GetInt32() == -1 && entrance.GetProperty("y").GetInt32() == 3 &&
+            world.GetProperty("interactionRadius").GetInt32() == 2, "configured entrance");
         Check(!world.TryGetProperty("sceneHost", out _), "server route leaked");
         var snapshot = await Ok(scene, "attach", new { ticket = firstTicket });
         Check(snapshot.GetProperty("selfId").GetString() == "soul", "attached soul");
@@ -119,6 +122,8 @@ internal static class GateWebSocketChecks
         var dungeon = await Ok(main, "enterDungeon", enter);
         var replay = await Ok(main, "enterDungeon", enter);
         Check(dungeon.GetRawText() == replay.GetRawText() && backend.Changes == 2, "change receipt replay");
+        var exit = dungeon.GetProperty("travelPoint");
+        Check(exit.GetProperty("x").GetInt32() == 0 && exit.GetProperty("y").GetInt32() == 0, "configured exit");
         Check(dungeon.GetProperty("version").GetString() == DungeonVersion, "opaque version");
         await Reject(main, "enterDungeon", new { version = WorldVersion, requestId = "different" }, StatusCode.FailedPrecondition);
         using var current = await Connect("scene");
@@ -269,7 +274,10 @@ internal static class GateWebSocketChecks
                 throw new RpcException(new Status(StatusCode.Unavailable, "丢失入场回执"));
             }
 
-            return Task.FromResult(new GateDestination("world", WorldVersion, SceneKind.World, "World", SceneHost));
+            return Task.FromResult(new GateDestination("world", WorldVersion, SceneKind.World, "World", SceneHost)
+            {
+                TravelPoint = new(-1, 3), InteractionRadius = 2
+            });
         }
 
         public Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop)
@@ -287,7 +295,10 @@ internal static class GateWebSocketChecks
             }
 
             Check(current.Destination.Version == WorldVersion && requestId == "enter-1", "enter identity");
-            return Task.FromResult(new GateDestination("dungeon", DungeonVersion, target, "Dungeon", SceneHost));
+            return Task.FromResult(new GateDestination("dungeon", DungeonVersion, target, "Dungeon", SceneHost)
+            {
+                TravelPoint = new(0, 0), InteractionRadius = 2
+            });
         }
 
         public Task<GateSnapshot> SnapshotAsync(GateSceneCall current, CancellationToken stop)

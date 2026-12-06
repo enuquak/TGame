@@ -180,7 +180,11 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             throw Unavailable("Admission no longer matches the published scene.");
         }
 
-        return new GateDestination(admission.SceneId, admission.Version, definition.Kind, definition.Name, host);
+        return new GateDestination(admission.SceneId, admission.Version, definition.Kind, definition.Name, host)
+        {
+            TravelPoint = definition.TravelPoint,
+            InteractionRadius = configuration.SceneSpace.InteractionRadius
+        };
     }
 
     public async Task<GateSnapshot> SnapshotAsync(GateSceneCall current, CancellationToken stop)

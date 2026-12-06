@@ -37,8 +37,10 @@ public partial class SceneView
     private string TerrainStyle => FormattableString.Invariant($"--camera-x:{-CameraX};--camera-y:{CameraY}");
     private static string Coord(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
-    private string ActorStyle(SceneEntity entity) => FormattableString.Invariant(
-        $"--offset-x:{entity.X - CameraX};--offset-y:{CameraY - entity.Y}");
+    private string ActorStyle(SceneEntity entity) => MapStyle(entity.X, entity.Y);
+
+    private string MapStyle(double x, double y) => FormattableString.Invariant(
+        $"--offset-x:{x - CameraX};--offset-y:{CameraY - y}");
 
     private static bool IsPortal(SceneEntity entity) => entity.Kind.ToLowerInvariant() is
         "portal" or "entrance" or "exit" or "dungeonentrance" or "dungeonexit";
@@ -163,7 +165,9 @@ public partial class SceneView
             Console.WriteLine($"Gate 场景已连接 scene={snapshot.SceneId} version={snapshot.Version} self={snapshot.Self.Id} x={Coord(snapshot.Self.X)} y={Coord(snapshot.Self.Y)}");
             await ReadStoryAsync(activeEntry);
             lifetime.Token.ThrowIfCancellationRequested();
-            keyboard = ((IJSInProcessRuntime)JS).Invoke<IJSInProcessObjectReference>("tgameKeyboard");
+            inputOwner ??= DotNetObjectReference.Create(this);
+            keyboard = ((IJSInProcessRuntime)JS).Invoke<IJSInProcessObjectReference>(
+                "tgameKeyboard", inputOwner, activeEntry.Version);
             polling = PollAsync(activeEntry);
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
@@ -278,6 +282,7 @@ public partial class SceneView
         StopInput();
         await polling;
         scene?.Dispose();
+        inputOwner?.Dispose();
         lifetime.Dispose();
     }
 }

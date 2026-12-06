@@ -42,6 +42,16 @@
                 <div class="strike-warning" style="@WarningStyle(warning)" aria-hidden="true"
                      data-x="@warning.X" data-y="@warning.Y" data-radius="@warning.Radius" data-ends-at="@warning.EndsAt"></div>
             }
+            @if (activeEntry.TravelPoint is { } point)
+            {
+                <div class="actor travel-point" style="@MapStyle(point.X, point.Y)" data-x="@point.X" data-y="@point.Y">
+                    <span class="nameplate">@(TravelObjective ? "◆ " : "")@(InWorld ? "副本入口" : "返回出口")</span>
+                    <button type="button" class="portal" disabled="@(!CanTravel)" aria-label="@(InWorld ? "地图上的副本入口" : "地图上的返回出口")"
+                            @onclick="() => TravelAsync(renderedEntry)">
+                        <img src="arch.png" alt="" draggable="false" />
+                    </button>
+                </div>
+            }
             @foreach (var entity in snapshot.Entities)
             {
                 var self = entity.Id == snapshot.Self.Id;
@@ -162,7 +172,7 @@
         <p class="action-result" role="status">@actionMessage</p>
     }
     <footer class="scene-bar">
-        <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动</span>
+        <span class="controls"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> 移动 <kbd>E</kbd> @NearbyLabel</span>
         <div class="scene-actions">
             @if (InWorld && snapshot is not null)
             {

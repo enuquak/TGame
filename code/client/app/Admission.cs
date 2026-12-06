@@ -10,10 +10,19 @@ public sealed record Role(JsonNode Id, string Name)
 
 public sealed record Admission(string Ticket, string BaseId, string SoulId, string SceneId, string Version, string Kind, string Name)
 {
+    public sealed record MapPoint(int X, int Y);
+    public MapPoint? TravelPoint { get; init; }
+    public int InteractionRadius { get; init; }
+
     internal static Admission Read(JsonObject data) => new(
         Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Text(data, "soulId"),
         Wire.Text(data, "sceneId"), Wire.Text(data, "version"),
-        Wire.Text(data, "kind"), Wire.Text(data, "name"));
+        Wire.Text(data, "kind"), Wire.Text(data, "name"))
+    {
+        TravelPoint = data["travelPoint"] is JsonObject point
+            ? new MapPoint(point["x"]!.GetValue<int>(), point["y"]!.GetValue<int>()) : null,
+        InteractionRadius = data["interactionRadius"]?.GetValue<int>() ?? 0
+    };
 }
 
 internal static class Wire

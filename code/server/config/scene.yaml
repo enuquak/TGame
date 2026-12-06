@@ -1,6 +1,7 @@
 mainScene: MainWorld
 scenes:
   MainWorld:
+    travelPoint: { x: 0, y: 2 }
     blockedCells: [{ x: 3, y: -3 }, { x: 3, y: -2 }, { x: 3, y: -4 }]
     kind: World
     host: SceneSvr1
@@ -11,6 +12,7 @@ scenes:
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
   FirstDungeon:
+    travelPoint: { x: 0, y: 0 }
     access: Private
     blockedCells: [{ x: 2, y: 2 }]
     kind: Dungeon

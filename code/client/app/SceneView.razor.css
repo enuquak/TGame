@@ -50,3 +50,5 @@
 .bridge-lamp { position: absolute; bottom: .3rem; right: 100%; width: .85rem; height: 1.2rem;
     border: 3px solid #85602b; border-radius: .35rem; background: #fff2a1;
     box-shadow: 0 0 .5rem .25rem #ffce51, 0 0 1.5rem .55rem #ffdc6f99; }
+/* 出口可与角色出生格重合，拱门高出角色，门楣仍可点击。 */
+.travel-point .portal img { height: clamp(52px, min(8vw, 12vh), 82px); }

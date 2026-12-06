@@ -7,7 +7,11 @@ public sealed record GateLogin(Guid SessionId, PeerIdentity LoginHost);
 public sealed record GateRole(string Id, string Name);
 public sealed record GateAccount(string AccountId, IReadOnlyList<GateRole> Roles);
 public sealed record GatePlayer(string RoleId, string BaseId, string SoulId, PeerIdentity BaseHost);
-public sealed record GateDestination(string SceneId, string Version, SceneKind Kind, string Name, PeerIdentity SceneHost);
+public sealed record GateDestination(string SceneId, string Version, SceneKind Kind, string Name, PeerIdentity SceneHost)
+{
+    public GridCell? TravelPoint { get; init; }
+    public int InteractionRadius { get; init; }
+}
 public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
 public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
 {
