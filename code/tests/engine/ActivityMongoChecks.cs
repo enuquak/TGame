@@ -12,9 +12,9 @@ using TGame.Server.Engine;
 using TGame.Server.Logic;
 using YamlDotNet.Serialization;
 
-internal static class ActivityMongoChecks
+internal static partial class ActivityMongoChecks
 {
-    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop)
+    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop, ushort? zkPort = null)
     {
         var temp = Directory.CreateTempSubdirectory("tgame-rank-");
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -47,12 +47,18 @@ internal static class ActivityMongoChecks
             document["mongo"] = new { endpoint, databaseName = db.DatabaseNamespace.DatabaseName,
                 authenticationDatabase = db.DatabaseNamespace.DatabaseName, userName = "rank_test",
                 serverSelectionTimeoutSeconds = 3, passwordVariables = new { dbmgr = secretKey } };
+            var path = Path.Combine(temp.FullName, "test.yaml");
+            if (zkPort is { } localPort)
+            {
+                await CheckServerTimeAsync(services, document, path, db, localPort, stop);
+                return;
+            }
+
             var end = DateTimeOffset.UtcNow.AddSeconds(6);
             object Rules(int rate, int quantity) => new { gather = new { trial = new { name = "采集试验", itemId = "fish",
                 startUtc = Stamp(end.AddMinutes(-1)), endUtc = Stamp(end), pointsPerUnit = rate,
                 rewards = new[] { new { throughRank = 1, itemId = "wood", quantity } } } } };
             document["activities"] = Rules(10, 5);
-            var path = Path.Combine(temp.FullName, "test.yaml");
             File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
             var original = new ServerConfiguration(path);
             document["activities"] = Rules(99, 88);
@@ -84,32 +90,44 @@ internal static class ActivityMongoChecks
 
     private static string Stamp(DateTimeOffset value) => value.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", CultureInfo.InvariantCulture);
 
+    private static (PlayerService Players, EntityMethods Methods, EntityDispatcher Calls) CreatePlayers(
+        TestServices services, ServerConfiguration config, LogicThread logic, IEntityArchiveStore archive)
+    {
+        var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
+        var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
+        var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(),
+            new EntityPersistence(logic, services.Ids, archive), services.Ids);
+        var methods = new EntityMethods();
+        InventoryProtocol.Bind(methods, config);
+        return (players, methods, new EntityDispatcher(logic, entities, methods, services.Log));
+    }
+
+    private static Task<SettlementReceipt> HarvestAsync(EntityDispatcher calls, Player player, string id, int quantity,
+        CancellationToken stop) => calls.CallAsync<SettlementReceipt>(player.Id, new ApplyResourceSettlement
+        {
+            BaseId = player.Id, ItemId = "fish", Quantity = quantity, SettlementId = id
+        }, stop);
+
     private static async Task CheckAsync(TestServices services, ServerConfiguration config,
         ServerConfiguration changed, DateTimeOffset end, IMongoDatabase db, CancellationToken stop)
     {
         await using var logic = new LogicThread(config);
         logic.Start();
-        var router = new PeerIdentity(new ServerProcess(ProcessType.RouterSvr, 1).Name, 1);
-        var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var options = new EntityStorageOptions();
-        using var archive = new MongoEntityArchiveStore(config, options, new PhysicalTimeSource());
-        var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(),
-            new EntityPersistence(logic, services.Ids, archive), services.Ids);
-        var methods = new EntityMethods();
-        InventoryProtocol.Bind(methods, config);
-        var calls = new EntityDispatcher(logic, entities, methods, services.Log);
+        var serverTime = new PhysicalTimeSource();
+        using var archive = new MongoEntityArchiveStore(config, options, serverTime);
+        var (players, methods, calls) = CreatePlayers(services, config, logic, archive);
         var a = await players.CreateAsync(stop);
         var b = await players.CreateAsync(stop);
         var c = await players.CreateAsync(stop);
-        Task<SettlementReceipt> Harvest(Player p, string id, int quantity) => calls.CallAsync<SettlementReceipt>(p.Id,
-            new ApplyResourceSettlement { BaseId = p.Id, ItemId = "fish", Quantity = quantity, SettlementId = id }, stop);
+        Task<SettlementReceipt> Harvest(Player p, string id, int quantity) => HarvestAsync(calls, p, id, quantity, stop);
         Task<ActivityPage> Read(MongoAccountStore store, string cursor = "", int limit = 10) => store.RanksAsync(new StoredActivity
         {
             Owner = a.Id, Query = new ActivityQuery { Season = "gather/trial", Limit = limit, Cursor = cursor }
         }, stop);
 
         string liveCursor;
-        using (var live = new MongoAccountStore(config, options))
+        using (var live = new MongoAccountStore(config, options, serverTime))
         {
             await live.MaintainPeriodsAsync(stop);
             await Harvest(b, "first", 2);
@@ -122,6 +140,7 @@ internal static class ActivityMongoChecks
                 throw new Exception("同分顺序、重投积分或本人名次错误。");
             }
             await Harvest(c, "fourth", 3);
+            await MakeLegacyHarvestAsync(db, options, c.Id, "fourth", stop);
             liveCursor = first.NextCursor;
             var next = await Read(live, liveCursor);
             if (!next.Rows.Select(r => r.Player).SequenceEqual(new[] { a.Id, c.Id }) || next.Rows[1].Score != "10")
@@ -136,7 +155,7 @@ internal static class ActivityMongoChecks
         {
             await Task.Delay(wait, stop);
         }
-        using var resumed = new MongoAccountStore(changed, options);
+        using var resumed = new MongoAccountStore(changed, options, serverTime);
         await Harvest(a, "second", 2);
         await Harvest(a, "outside", 100);
         try
@@ -172,12 +191,8 @@ internal static class ActivityMongoChecks
         await Mail(resumed, MailOperation.Claim, true);
 
         // 在隔离库重建“邮件已写入，投递确认尚未保存”的持久状态。
-        var prefix = options.CharacterCollectionName + "_activity_";
-        await db.GetCollection<BsonDocument>(prefix + "final").UpdateOneAsync(new BsonDocument("player", c.Id),
-            Builders<BsonDocument>.Update.Set("sent", false), cancellationToken: stop);
-        await db.GetCollection<BsonDocument>(prefix + "periods").UpdateOneAsync(new BsonDocument("_id", "gather/trial"),
-            Builders<BsonDocument>.Update.Set("awarded", false), cancellationToken: stop);
-        using var recovery = new MongoAccountStore(changed, options);
+        await ClearDeliveryConfirmationAsync(db, options, "gather/trial", c.Id, stop);
+        using var recovery = new MongoAccountStore(changed, options, serverTime);
         await recovery.MaintainPeriodsAsync(stop);
         var letters = await Mail(recovery, MailOperation.List);
         var bag = await calls.CallAsync<InventorySnapshot>(c.Id, new GetInventory { OwnerBaseId = c.Id }, stop);
@@ -224,6 +239,45 @@ internal static class ActivityMongoChecks
         }
         catch (Grpc.Core.RpcException ex) when (ex.StatusCode == Grpc.Core.StatusCode.PermissionDenied)
         {
+        }
+    }
+
+    private static async Task MakeLegacyHarvestAsync(IMongoDatabase db, EntityStorageOptions options,
+        string player, string settlement, CancellationToken stop)
+    {
+        var archives = db.GetCollection<BsonDocument>(options.CollectionName);
+        var scores = db.GetCollection<BsonDocument>(options.CharacterCollectionName + "_activity_scores");
+        var owner = new BsonDocument("_id", player);
+        var head = await archives.Find(owner).SingleAsync(stop);
+        var facts = head[MongoEntityArchiveStore.HarvestFacts].AsBsonDocument;
+        var fact = facts.Elements.Single(f => f.Value["id"] == settlement);
+        if (!fact.Value["at"].IsBsonDateTime ||
+            !fact.Value.AsBsonDocument.GetValue("gameAt", BsonNull.Value).IsBsonDateTime ||
+            await scores.Find(new BsonDocument("_id.event", settlement)).AnyAsync(stop))
+        {
+            throw new Exception($"模拟旧版前，{settlement} 应已持久化两个 BSON 日期且尚未投影。");
+        }
+
+        var field = $"{MongoEntityArchiveStore.HarvestFacts}.{fact.Name}.gameAt";
+        var changed = await archives.UpdateOneAsync(owner, Builders<BsonDocument>.Update.Unset(field), cancellationToken: stop);
+        if (changed.ModifiedCount != 1)
+        {
+            throw new Exception($"未能为旧版验收移除 {settlement} 的 gameAt。");
+        }
+    }
+
+    private static async Task ClearDeliveryConfirmationAsync(IMongoDatabase db, EntityStorageOptions options,
+        string season, string player, CancellationToken stop)
+    {
+        var prefix = options.CharacterCollectionName + "_activity_";
+        var winner = new BsonDocument { { "season", season }, { "player", player } };
+        var row = await db.GetCollection<BsonDocument>(prefix + "final").UpdateOneAsync(winner,
+            Builders<BsonDocument>.Update.Set("sent", false), cancellationToken: stop);
+        var period = await db.GetCollection<BsonDocument>(prefix + "periods").UpdateOneAsync(new BsonDocument("_id", season),
+            Builders<BsonDocument>.Update.Set("awarded", false), cancellationToken: stop);
+        if (row.MatchedCount != 1 || period.MatchedCount != 1)
+        {
+            throw new Exception($"找不到 {season}/{player} 的发奖记录，无法重现投递确认丢失。");
         }
     }
 }

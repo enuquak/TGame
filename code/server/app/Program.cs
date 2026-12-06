@@ -157,7 +157,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
             if (configuration.Mongo is not null)
             {
                 var store = app.Services.GetRequiredService<MongoAccountStore>();
-                workers.Add(SuperviseAsync(ActivityMaintenance.RunAsync(store, log, process.Role, stop), lifetime));
+                workers.Add(SuperviseAsync(ActivityMaintenance.RunAsync(store, log, process.Role, clock, stop), lifetime));
             }
         }
 

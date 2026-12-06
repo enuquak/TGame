@@ -112,6 +112,30 @@ try
         Console.WriteLine("PASS isolated Mongo harvest ledger, stable rank pages and frozen period.");
         return 0;
     }
+
+    if (args is ["--activity-server-time", ..])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        if (args is [_, "--reward-worker", var activityConfig])
+        {
+            await ActivityMongoChecks.RunRewardWorkerAsync(activityConfig, services.Log, timeout.Token);
+            return 0;
+        }
+
+        if (args.Length != 3 ||
+            !Path.IsPathFullyQualified(args[1]) ||
+            !ushort.TryParse(args[2], out var zkPort) ||
+            zkPort == 0)
+        {
+            throw new ArgumentException("Usage: --activity-server-time <absolute mongod path> <local ZooKeeper port>");
+        }
+
+        await services.Ids.InitializeAsync(timeout.Token);
+        await ActivityMongoChecks.RunAsync(services, args[1], timeout.Token, zkPort);
+        Console.WriteLine("PASS GM time jumps, fenced harvest commits, frozen ranks and offline reward mail on startup and live cutoff.");
+        return 0;
+    }
+
     if (args is ["--world-handoff" or "--world-coordinator" or "--world-worker-restart"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));

@@ -3,6 +3,7 @@ using Grpc.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
 using TGame.Business;
+using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
@@ -11,9 +12,17 @@ internal sealed partial class MongoAccountStore
     private const int DefaultPageSize = 10;
     private const int MaximumPageSize = 50;
 
-    private static List<BsonDocument> RankPipeline(BsonValue season, long cutoff) =>
+    private static List<BsonDocument> RankPipeline(BsonDocument period, long cutoff) =>
     [
-        new("$match", new BsonDocument { { "season", season }, { "at", new BsonDocument("$lt", new BsonDateTime(cutoff)) } }),
+        new("$match", new BsonDocument
+        {
+            { "season", period["_id"] },
+            { "at", new BsonDocument
+                {
+                    { "$gte", period["start"] }, { "$lt", new BsonDateTime(cutoff) }
+                }
+            }
+        }),
         new("$group", new BsonDocument
         {
             { "_id", "$player" }, { "score", new BsonDocument("$sum", "$points") },
@@ -71,31 +80,51 @@ internal sealed partial class MongoAccountStore
         }
         var tables = Tables(storage);
         await EnsureActivitiesAsync(tables, stop);
-        var now = await DatabaseTimeAsync(storage, stop);
         var periods = await tables.Periods.Find(FilterDefinition<BsonDocument>.Empty)
             .Sort(Builders<BsonDocument>.Sort.Descending("start").Ascending("_id")).ToListAsync(stop);
         var result = new ActivityPage { Owner = request.Owner };
+        var key = request.Query.Season;
+        var selected = periods.Find(p => p["_id"] == key);
+        if (key.Length != 0 && selected is null)
+        {
+            throw AccountDirectory.Error(StatusCode.NotFound, "Unknown activity period.");
+        }
+
+        long now = long.MinValue;
+        if (periods.Exists(p => !p["frozen"].AsBoolean))
+        {
+            try
+            {
+                now = await ReadActivityTimeAsync(stop);
+            }
+            catch (RpcException e) when (selected is not null && selected["frozen"].AsBoolean &&
+                e.StatusCode is StatusCode.Unavailable or StatusCode.FailedPrecondition)
+            {
+                // 调时服务暂不可用时，仍可查询已发布的最终榜。
+                periods.RemoveAll(p => !p["frozen"].AsBoolean);
+            }
+        }
         foreach (var period in periods)
         {
             result.Seasons.Add(Describe(period, now));
         }
-        var key = request.Query.Season;
-        if (key.Length == 0)
+        if (selected is null)
         {
             key = result.Seasons.FirstOrDefault(p => p.Phase == ActivityPhase.Open)?.Key ??
                 result.Seasons.FirstOrDefault()?.Key ?? "";
-        }
-        if (key.Length == 0)
-        {
-            return result;
+            selected = periods.Find(p => p["_id"] == key);
+            if (selected is null)
+            {
+                return result;
+            }
         }
 
-        var selected = periods.Find(p => p["_id"] == key)
-            ?? throw AccountDirectory.Error(StatusCode.NotFound, "Unknown activity period.");
-        var latest = Math.Min(now, Millis(selected, "end"));
+        var end = Millis(selected, "end");
+        bool closed = selected["frozen"].AsBoolean || now >= end;
+        var latest = closed ? end : now;
         var position = Position.Read(request.Query.Cursor, key, latest);
         var cutoff = position?.Cutoff ?? latest;
-        if (now >= Millis(selected, "end"))
+        if (closed)
         {
             await FreezeAsync(tables, selected, stop);
             if (cutoff < latest)
@@ -108,13 +137,17 @@ internal sealed partial class MongoAccountStore
             await ProjectHarvestAsync(tables, selected, cutoff, stop);
         }
         result.Season = key;
-        var pipeline = RankPipeline(key, cutoff);
         var source = tables.Scores;
-        if (cutoff == Millis(selected, "end"))
+        List<BsonDocument> pipeline;
+        if (closed)
         {
             result.Frozen = true;
             source = tables.Final;
             pipeline = [new("$match", new BsonDocument("season", key))];
+        }
+        else
+        {
+            pipeline = RankPipeline(selected, cutoff);
         }
         var pageSize = request.Query.Limit == 0 ? DefaultPageSize : request.Query.Limit;
         var page = new BsonArray();
@@ -178,7 +211,7 @@ internal sealed partial class MongoAccountStore
             Start = Millis(row, "start"), End = Millis(row, "end"),
             ItemId = row["item"].AsString, PointsPerUnit = row["rate"].AsInt32
         };
-        if (now >= result.End)
+        if (row["frozen"].AsBoolean || now >= result.End)
         {
             result.Phase = ActivityPhase.Closed;
         }

@@ -39,7 +39,7 @@ internal static class ChatChecks
             var config = ServerConfiguration.Load(Path.Combine(folder.FullName, "server.yaml"));
             await using var services = new TestServices();
             await services.Ids.InitializeAsync(stop);
-            using var legacy = new MongoAccountStore(config, new EntityStorageOptions());
+            using var legacy = new MongoAccountStore(config, new EntityStorageOptions(), new PhysicalTimeSource());
             var guilds = new GuildStore(database.GetCollection<BsonDocument>("chat_check_guilds"));
             await DistributedGateChecks.RunAsync(services, stop, config, uri => BrowserAsync(uri, guilds, legacy, stop));
             Console.WriteLine("PASS three authenticated roles, offline private history, scene admission, guild removal, Mongo cursor and idempotent sends.");

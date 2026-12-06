@@ -1,3 +1,4 @@
+using Grpc.Core;
 using MongoDB.Bson;
 using MongoDB.Driver;
 
@@ -33,8 +34,13 @@ internal sealed partial class MongoAccountStore
 
     private async Task InitializeActivitiesAsync(ActivityTables tables, CancellationToken stop)
     {
-        await tables.Facts.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("lastHarvest"),
-            new CreateIndexOptions { Sparse = true }), cancellationToken: stop);
+        var keys = Builders<BsonDocument>.IndexKeys;
+        var sparse = new CreateIndexOptions { Sparse = true };
+        await tables.Facts.Indexes.CreateManyAsync([
+            new CreateIndexModel<BsonDocument>(keys.Ascending("lastHarvest"), sparse),
+            new CreateIndexModel<BsonDocument>(keys.Ascending(MongoEntityArchiveStore.LastHarvestGameAt), sparse),
+            new CreateIndexModel<BsonDocument>(keys.Ascending(MongoEntityArchiveStore.PendingHarvest), sparse)
+        ], stop);
         await tables.Scores.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("season").Ascending("at")),
             cancellationToken: stop);
         await tables.Final.Indexes.CreateOneAsync(new CreateIndexModel<BsonDocument>(Builders<BsonDocument>.IndexKeys.Ascending("season").Ascending("rank")),
@@ -58,11 +64,20 @@ internal sealed partial class MongoAccountStore
         }
     }
 
-    private static async Task<long> DatabaseTimeAsync(Collections storage, CancellationToken stop)
+    private async Task<long> ReadActivityTimeAsync(CancellationToken stop)
     {
-        var reply = await storage.Characters.Database.RunCommandAsync<BsonDocument>(new BsonDocument("hello", 1),
-            cancellationToken: stop);
-        return reply["localTime"].AsBsonDateTime.MillisecondsSinceEpoch;
+        try
+        {
+            return await serverTime.ReadServerUnixMsAsync(stop);
+        }
+        catch (InvalidDataException error)
+        {
+            throw new RpcException(new Status(StatusCode.FailedPrecondition, "Invalid server clock offset.", error));
+        }
+        catch (IOException error)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "Activity clock is unavailable.", error));
+        }
     }
 
     private static long Millis(BsonDocument row, string field) => row[field].AsBsonDateTime.MillisecondsSinceEpoch;
@@ -75,56 +90,81 @@ internal sealed partial class MongoAccountStore
             return;
         }
 
-        var floor = new BsonDateTime(from);
         var ceiling = new BsonDateTime(cutoff);
+        // 预登记在采样之前。封住仍在途的旧样本，之后登记的写入会自然取得截止或更晚的时间。
+        await tables.Facts.UpdateManyAsync(Builders<BsonDocument>.Filter.Exists(MongoEntityArchiveStore.PendingHarvest),
+            Builders<BsonDocument>.Update.Max(MongoEntityArchiveStore.FloorHarvest, ceiling), cancellationToken: stop);
+        await MergeHarvestsAsync(tables, period, new BsonDateTime(from), ceiling, stop);
+
+        await tables.Periods.UpdateOneAsync(new BsonDocument("_id", period["_id"]),
+            Builders<BsonDocument>.Update.Max("until", ceiling), cancellationToken: stop);
+    }
+
+    private static async Task MergeHarvestsAsync(ActivityTables tables, BsonDocument period, BsonDateTime floor,
+        BsonDateTime ceiling, CancellationToken stop)
+    {
         var season = period["_id"];
         // 事件行以期号和原始 SettlementId 唯一。重建或中途重试只补缺失行。
         BsonDocument[] pipeline =
         [
-            new("$match", new BsonDocument("lastHarvest", new BsonDocument("$gte", floor))),
+            new("$match", new BsonDocument("$or", new BsonArray
+            {
+                new BsonDocument(MongoEntityArchiveStore.LastHarvestGameAt, new BsonDocument("$gte", floor)),
+                new BsonDocument("lastHarvest", new BsonDocument("$gte", floor))
+            })),
             new("$project", new BsonDocument("facts", new BsonDocument("$objectToArray", "$" + MongoEntityArchiveStore.HarvestFacts))),
             new("$unwind", "$facts"),
+            // 升级前的收据以原有数据库 UTC 计分，升级后每条收据直接持有服务器时间。
+            new("$set", new BsonDocument("scoreAt", new BsonDocument("$ifNull",
+                new BsonArray { "$facts.v." + MongoEntityArchiveStore.HarvestGameAt, "$facts.v.at" }))),
             new("$match", new BsonDocument
             {
-                { "facts.v.at", new BsonDocument { { "$gte", floor }, { "$lt", ceiling } } },
+                { "scoreAt", new BsonDocument { { "$gte", floor }, { "$lt", ceiling } } },
                 { "facts.v.item", period["item"] }
             }),
             new("$project", new BsonDocument
             {
                 { "_id", new BsonDocument { { "season", new BsonDocument("$literal", season) }, { "event", "$facts.v.id" } } },
                 { "season", new BsonDocument("$literal", season) }, { "player", "$_id" },
-                { "at", "$facts.v.at" }, { "order", "$facts.v.order" },
+                { "at", "$scoreAt" }, { "order", "$facts.v.order" },
                 { "item", "$facts.v.item" }, { "quantity", "$facts.v.quantity" },
                 { "points", new BsonDocument("$multiply", new BsonArray {
                     new BsonDocument("$toDecimal", "$facts.v.quantity"), period["rate"] }) }
             }),
             MergeInto(tables.Scores)
         ];
-        // 先完成一次 majority 写，保证本轮截止前已确认的存档对随后 primary/majority 扫描可见。
+        // 即使当时没有在途写，也取得一次新的 majority 写确认再读取积分来源。
         await tables.Periods.UpdateOneAsync(new BsonDocument("_id", season),
-            Builders<BsonDocument>.Update.CurrentDate("scannedAt"), cancellationToken: stop);
+            Builders<BsonDocument>.Update.CurrentDate("scannedAt", UpdateDefinitionCurrentDateType.Timestamp), cancellationToken: stop);
         await RunMergeAsync(tables.Facts, pipeline, stop);
-        await tables.Periods.UpdateOneAsync(new BsonDocument("_id", season),
-            Builders<BsonDocument>.Update.Max("until", ceiling), cancellationToken: stop);
     }
 
     internal Task MaintainPeriodsAsync(CancellationToken stop) => ConfirmAsync(async storage =>
     {
         var tables = Tables(storage);
         await EnsureActivitiesAsync(tables, stop);
-        var now = await DatabaseTimeAsync(storage, stop);
         var periods = await tables.Periods.Find(new BsonDocument("awarded", false)).ToListAsync(stop);
+        foreach (var frozen in periods.Where(p => p["frozen"].AsBoolean))
+        {
+            await SendRewardsAsync(tables, storage, frozen, stop);
+        }
+
+        long? now = null;
         foreach (var period in periods)
         {
-            var end = Millis(period, "end");
-            if (now >= end)
+            if (period["frozen"].AsBoolean)
+            {
+                continue;
+            }
+            now ??= await ReadActivityTimeAsync(stop);
+            if (now.Value >= Millis(period, "end"))
             {
                 await FreezeAsync(tables, period, stop);
                 await SendRewardsAsync(tables, storage, period, stop);
             }
             else
             {
-                await ProjectHarvestAsync(tables, period, now, stop);
+                await ProjectHarvestAsync(tables, period, now.Value, stop);
             }
         }
         return true;

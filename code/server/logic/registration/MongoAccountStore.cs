@@ -6,7 +6,8 @@ using TGame.Server.Storage;
 
 namespace TGame.Server.Logic;
 
-internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options) : IAccountStore, IGuildCommands, IDisposable
+internal sealed partial class MongoAccountStore(ServerConfiguration config, EntityStorageOptions options,
+    IServerTimeSource serverTime) : IAccountStore, IGuildCommands, IDisposable
 {
     private sealed record Collections(MongoClient Client, IMongoCollection<BsonDocument> Accounts,
         IMongoCollection<BsonDocument> Characters, GuildStore Guilds)

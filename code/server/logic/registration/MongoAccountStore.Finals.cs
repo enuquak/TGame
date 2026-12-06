@@ -48,7 +48,7 @@ internal sealed partial class MongoAccountStore
         var entireWindow = period.DeepClone().AsBsonDocument;
         entireWindow["until"] = period["start"];
         await ProjectHarvestAsync(tables, entireWindow, cutoff, stop);
-        var pipeline = RankPipeline(season, cutoff);
+        var pipeline = RankPipeline(period, cutoff);
         var bands = new BsonArray();
         foreach (var value in period["rewards"].AsBsonArray)
         {
