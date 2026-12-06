@@ -23,6 +23,7 @@ scenes:
 
 sceneSpace:
   challengeRetentionSeconds: 120
+  challengePlayerMaxHp: 100
   worldHostCapacity: 8
   worldPartitions:
     cellSize: 4

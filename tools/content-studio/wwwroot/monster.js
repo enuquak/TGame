@@ -1,4 +1,5 @@
 import { el, button, field, group, unique } from './ui.js';
+import { strikeError, strikeFields } from './heavy-strike.js';
 
 export function mount(root, ctx) {
   const records = Object.entries(ctx.data).map(([id, template]) => ({id, template}));
@@ -14,6 +15,8 @@ export function mount(root, ctx) {
       if (ids.indexOf(id) !== ids.lastIndexOf(id)) { issues.push('模板 ID 重复'); }
       if (!String(template.name ?? '').trim()) { issues.push('请填写显示名称'); }
       if (!Number.isInteger(template.maxHp) || template.maxHp < 1) { issues.push('生命上限须为正整数'); }
+      const strikeIssue = strikeError(template.heavyStrike);
+      if (strikeIssue) { issues.push(strikeIssue); }
       errors.get(record).textContent = issues.join(' · ');
       if (!first && issues.length) { first = (id || '新模板') + '：' + issues[0]; }
     }
@@ -46,7 +49,7 @@ export function mount(root, ctx) {
         field('模板 ID', record.id, value => { record.id = value; change(); }),
         field('显示名称', template.name, value => { template.name = value; change(); }),
         field('生命上限', template.maxHp, value => { template.maxHp = value; change(); }, 'number')
-      ), error));
+      ), strikeFields(template, change), error));
     }
     check();
     if (focus) { root.lastElementChild.querySelector('input').select(); }

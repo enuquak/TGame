@@ -4,12 +4,12 @@ namespace TGame.Server.Logic;
 
 public sealed partial class SceneSinglePoint
 {
-    private const int PlayerMaxHp = 100;
+    private int PlayerMaxHp => Scene.Space.ChallengePlayerMaxHp;
 
     internal bool IsCombatOwner(PlayerSoul player) => Properties.HasChallengeId &&
         Properties.ChallengeOwner == player.BaseId && player.Scene == Scene && player.Visit.SceneId == Scene.Id;
 
-    private int PlayerHp => Properties.HasChallengeHp ? Properties.ChallengeHp : PlayerMaxHp;
+    private int PlayerHp => Properties.HasChallengeHp ? Math.Min(Properties.ChallengeHp, PlayerMaxHp) : PlayerMaxHp;
     internal bool IsDown(PlayerSoul player) => IsCombatOwner(player) && PlayerHp == 0;
 
     internal ChallengeCombat? ReadCombat(PlayerSoul player)

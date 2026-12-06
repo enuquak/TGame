@@ -5,6 +5,7 @@ namespace TGame;
 public sealed class SceneSpaceOptions
 {
     public int ChallengeRetentionSeconds { get; init; } = 120;
+    public int ChallengePlayerMaxHp { get; init; } = 100;
     public WorldPartitionOptions? WorldPartitions { get; init; }
 
     public int VisibleRadius { get; init; } = 12;
@@ -32,6 +33,10 @@ public sealed class SceneSpaceOptions
         if (ChallengeRetentionSeconds < 1)
         {
             throw new InvalidDataException("challengeRetentionSeconds must be positive.");
+        }
+        if (ChallengePlayerMaxHp < 1)
+        {
+            throw new InvalidDataException("challengePlayerMaxHp must be positive.");
         }
 
         WorldPartitions?.Validate();
