@@ -20,19 +20,24 @@ public sealed partial class Player
             return;
         }
 
-        var available = Balance(crop.ProduceItem);
-        if (available < cmd.Quantity)
+        ShipFarmItem(crop.ProduceItem, cmd.Quantity, crop.ShipPrice, dueAt);
+    }
+
+    private void ShipFarmItem(string item, int quantity, int unitPrice, long dueAt)
+    {
+        var available = Balance(item);
+        if (available < quantity)
         {
             throw FarmError(StatusCode.FailedPrecondition, "背包中的收成不足。");
         }
-        long payment = (long)crop.ShipPrice * cmd.Quantity;
+        long payment = (long)unitPrice * quantity;
         // 调整日长时，旧货款仍按原日界到账；新货款可有不同的到期时刻。
         var dueKey = dueAt.ToString(CultureInfo.InvariantCulture);
         var shipments = properties.FarmShipments;
         AddFarmAmount(shipments.Values.Sum(), payment);
         shipments.TryGetValue(dueKey, out var previous);
         shipments[dueKey] = previous + payment;
-        properties.Inventory[crop.ProduceItem] = available - cmd.Quantity;
+        properties.Inventory[item] = available - quantity;
     }
 
     private bool SettleFarmShipments(string? currency, long now, long debit = 0)

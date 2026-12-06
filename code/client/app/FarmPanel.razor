@@ -22,7 +22,7 @@
         </div>
         @if (view is { } farm)
         {
-            <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @Remaining 秒）</p>
+            <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @SecondsUntil(farm.NextDayAt) 秒）</p>
             <p>@farm.CurrencyName · 可用 <b>@farm.Coins</b> · 待结算 <b>@farm.PendingCoins</b></p>
             <fieldset disabled="@(busy || pending is not null)">
                 <legend>地块</legend>
@@ -73,6 +73,42 @@
                     </div>
                 }
             </fieldset>
+            @if (farm.JarRecipes is { Length: > 0 } || farm.Jar is not null)
+            {
+                <fieldset data-preserves-jar data-state="@(farm.Jar switch { null => "empty", { Ready: true } => "ready", _ => "processing" })"
+                          data-ready-at="@farm.Jar?.ReadyAt" disabled="@(busy || pending is not null)">
+                    <legend>河湾腌菜缸</legend>
+                    @if (farm.Jar is { } batch)
+                    {
+                        <p><strong>@(batch.Ready ? "可收取" : "腌制中") · @batch.ProductName</strong>（原料：@batch.InputName）</p>
+                        <p>完工时间 @DateTimeOffset.FromUnixTimeMilliseconds(batch.ReadyAt).ToLocalTime().ToString("MM-dd HH:mm:ss")（游戏时间）
+                            @if (!batch.Ready)
+                            {
+                                <span> · 尚未成熟，剩 @SecondsUntil(batch.ReadyAt) 秒</span>
+                            }
+                        </p>
+                    }
+                    else
+                    {
+                        <p>空缸 · 可投入一份已收获的作物。</p>
+                    }
+                    @if (JarRecipe is { } recipe && Crop is { } raw)
+                    {
+                        <p>@raw.ProduceName × 1 → @recipe.ProductName × 1，经过 @recipe.Days 次换日可取。</p>
+                        <p>原料库存 @raw.Produce · 成品库存 <b data-jar-stock>@recipe.Stock</b></p>
+                        <label>成品出货数量 <input type="number" min="1" step="1" data-jar-quantity @bind="jarQuantity" /></label>
+                        <button data-farm-action="ship-jar" disabled='@(!CanSubmit("ship-jar"))' @onclick='() => SendAsync("ship-jar")'>成品出货 · @recipe.ShipPrice @farm.CurrencyName/件</button>
+                    }
+                    else
+                    {
+                        <p>当前作物没有腌制配方。</p>
+                    }
+                    <div class="tools">
+                        <button data-farm-action="put-jar" disabled='@(!CanSubmit("put-jar"))' @onclick='() => SendAsync("put-jar")'>投入一份</button>
+                        <button data-farm-action="collect-jar" disabled='@(!CanSubmit("collect-jar"))' @onclick='() => SendAsync("collect-jar")'>收取成品</button>
+                    </div>
+                </fieldset>
+            }
         }
     </section>
 }

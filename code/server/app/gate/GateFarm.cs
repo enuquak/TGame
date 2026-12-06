@@ -46,6 +46,9 @@ internal sealed partial class GateMainSession
             "harvest" => FarmOperation.Harvest,
             "buy" => FarmOperation.Buy,
             "ship" => FarmOperation.Ship,
+            "put-jar" => FarmOperation.JarStart,
+            "collect-jar" => FarmOperation.JarCollect,
+            "ship-jar" => FarmOperation.JarShip,
             _ => throw GateWire.Invalid()
         };
         if (operation != FarmOperation.Read)

@@ -12,6 +12,9 @@ enum FarmOperation {
   FARM_OPERATION_HARVEST = 5;
   FARM_OPERATION_BUY = 6;
   FARM_OPERATION_SHIP = 7;
+  FARM_OPERATION_JAR_START = 8;
+  FARM_OPERATION_JAR_COLLECT = 9;
+  FARM_OPERATION_JAR_SHIP = 10;
 }
 
 // 写命令携带上次读到的菜圃版本。地块从 1 开始编号。
@@ -67,4 +70,21 @@ message FarmResult {
   // Scene 确认结果仍属于原访问后填写，供客户端丢弃旧回执。
   string scene_id = 12;
   string version = 13;
+  repeated FarmJarRecipeView jar_recipes = 14;
+  FarmJarBatchView jar = 15;
+}
+
+message FarmJarRecipeView {
+  string crop = 1;
+  string product_item = 2;
+  string product_name = 3;
+  int32 days = 4;
+  int32 ship_price = 5;
+  int64 stock = 6;
+}
+message FarmJarBatchView {
+  string input_name = 1;
+  string product_name = 2;
+  int64 ready_at = 3;
+  bool ready = 4;
 }

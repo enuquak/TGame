@@ -16,14 +16,14 @@ public sealed record FarmCropOptions
     public int StarterSeeds { get; init; }
 }
 
-public sealed record FarmOptions(string Scene, GridCell Point, int PlotCount, int DaySeconds,
+public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotCount, int DaySeconds,
     IReadOnlyDictionary<string, FarmCropOptions> Crops);
 
 public sealed partial class ServerConfiguration
 {
     public FarmOptions? Farm { get; }
 
-    private sealed class FarmDocument
+    private sealed partial class FarmDocument
     {
         public string Scene { get; init; } = "";
         public GridCell? Point { get; init; }
@@ -85,6 +85,9 @@ public sealed partial class ServerConfiguration
         }
 
         return new FarmOptions(document.Scene, point, document.PlotCount, document.DaySeconds,
-            new ReadOnlyDictionary<string, FarmCropOptions>(crops));
+            new ReadOnlyDictionary<string, FarmCropOptions>(crops))
+        {
+            JarRecipes = ParseJarRecipes(document, crops, itemIds)
+        };
     }
 }

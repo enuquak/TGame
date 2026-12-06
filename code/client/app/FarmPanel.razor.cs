@@ -20,15 +20,18 @@ public partial class FarmPanel : IDisposable
     private string cropId = "";
     private int plotNumber = 1;
     private int quantity = 1;
+    private int jarQuantity = 1;
     private bool busy;
     private bool wasOpen;
     private bool needRead;
     private bool disposed;
     private long opening;
     private long refreshAt = long.MaxValue;
-    private long Remaining => Math.Max(0, refreshAt - Environment.TickCount64 + 999) / 1000;
+    private long receivedAt;
+    private long SecondsUntil(long unixMs) => Math.Max(0, unixMs - view!.ServerNow - (Environment.TickCount64 - receivedAt) + 999) / 1000;
     private FarmPlot? Plot => view?.Plots.FirstOrDefault(p => p.Number == plotNumber);
     private FarmCrop? Crop => view?.Crops.FirstOrDefault(c => c.Id == cropId);
+    private FarmJarRecipe? JarRecipe => view?.JarRecipes?.FirstOrDefault(r => r.Crop == cropId);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -82,13 +85,17 @@ public partial class FarmPanel : IDisposable
             {
                 body["plot"] = plotNumber;
             }
-            if (action is "buy" or "ship" or "plant")
+            if (action is "buy" or "ship" or "plant" or "put-jar" or "ship-jar")
             {
                 body["crop"] = cropId;
             }
             if (action is "buy" or "ship")
             {
                 body["quantity"] = quantity;
+            }
+            if (action == "ship-jar")
+            {
+                body["quantity"] = jarQuantity;
             }
             pending = body;
         }
@@ -128,7 +135,13 @@ public partial class FarmPanel : IDisposable
                 {
                     plotNumber = next.Plots.FirstOrDefault()?.Number ?? 1;
                 }
-                refreshAt = Environment.TickCount64 + Math.Max(1000, next.NextDayAt - next.ServerNow);
+                var boundary = next.NextDayAt;
+                if (next.Jar is { Ready: false } batch)
+                {
+                    boundary = Math.Min(boundary, batch.ReadyAt);
+                }
+                receivedAt = Environment.TickCount64;
+                refreshAt = receivedAt + Math.Max(1000, boundary - next.ServerNow);
                 // 幂等重试可能返回原先的结果，再读一次最新的日历与库存。
                 needRead = action == "retry";
             }
@@ -178,6 +191,9 @@ public partial class FarmPanel : IDisposable
         "harvest" => Plot is { Ready: true },
         "buy" => Crop is { } crop && quantity > 0 && (long)crop.BuyPrice * quantity <= view!.Coins,
         "ship" => Crop is { } crop && quantity > 0 && quantity <= crop.Produce,
+        "put-jar" => view?.Jar is null && JarRecipe is not null && Crop is { Produce: > 0 },
+        "collect-jar" => view?.Jar is { Ready: true },
+        "ship-jar" => JarRecipe is { } recipe && jarQuantity > 0 && jarQuantity <= recipe.Stock,
         _ => false
     };
 

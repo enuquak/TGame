@@ -27,6 +27,13 @@ message PlayerAttributes {
   optional bytes farm_fingerprint = 64 [(persistent) = true];
   // 到期 UTC Unix 毫秒 -> 按交货时单价锁定的总货款。
   map<string, int64> farm_shipments = 65 [(persistent) = true];
+  SavedFarmJar farm_jar = 66 [(persistent) = true];
+}
+
+message SavedFarmJar {
+  optional string input_item = 1;
+  optional string product_item = 2;
+  optional int64 ready_at = 3;
 }
 
 message SavedFarmPlot {

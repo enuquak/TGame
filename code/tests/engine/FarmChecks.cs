@@ -30,7 +30,7 @@ internal static partial class FarmChecks
         }
     }
 
-    private static ServerConfiguration LongerDays(FarmOptions farm)
+    private static ServerConfiguration LongerDays(FarmOptions farm, bool omitJar = false)
     {
         var source = Path.Combine(AppContext.BaseDirectory, "config");
         var temp = Directory.CreateTempSubdirectory();
@@ -48,6 +48,10 @@ internal static partial class FarmChecks
                 yaml = yaml.Replace($"shipPrice: {price},", $"shipPrice: {price + 1000},");
             }
             File.WriteAllText(path, yaml);
+            if (omitJar)
+            {
+                RemoveJarConfiguration(temp.FullName, farm);
+            }
             var config = ServerConfiguration.Load(Path.Combine(temp.FullName, ServerConfiguration.FileName));
             if (config.Farm!.DaySeconds <= farm.DaySeconds)
             {
@@ -74,7 +78,7 @@ internal static partial class FarmChecks
         throw new Exception($"Expected {status}.");
     }
 
-    internal static async Task RunAsync(TestServices services, bool shipping, CancellationToken stop)
+    internal static async Task RunAsync(TestServices services, string mode, CancellationToken stop)
     {
         var config = TestNodes.LoadConfiguration();
         var farm = config.Farm!;
@@ -129,7 +133,7 @@ internal static partial class FarmChecks
         await Refused(() => Send(Change(FarmOperation.Harvest, 1)), StatusCode.FailedPrecondition);
         await entities.DestroyAsync(id, stop);
         var restored = await players.LoadAsync(id, stop);
-        var changed = LongerDays(farm);
+        var changed = LongerDays(farm, omitJar: mode == "--farm-jar");
         clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(state.NextDayAt - 1);
         Task<FarmResult> ChangedDayRead() => logic.InvokeAsync(() =>
             restored.ApplyFarmAsync(new ApplyFarmCommand { BaseId = id, Command = read }, changed, clock, stop), stop);
@@ -154,7 +158,11 @@ internal static partial class FarmChecks
         {
             throw new Exception("收获后地块、种子或产物余额错误。");
         }
-        if (shipping)
+        if (mode == "--farm-jar")
+        {
+            await CheckJarAsync(id, state, starter, clock, writes, logic, players, entities, changed, Send, stop);
+        }
+        if (mode == "--farm-shipping")
         {
             await CheckTradeAsync(id, config, changed, state, starter, clock, writes, logic, players, entities, Send, stop);
         }

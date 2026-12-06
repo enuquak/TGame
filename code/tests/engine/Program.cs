@@ -197,11 +197,11 @@ try
         return 0;
     }
 
-    if (args is ["--farm-growing" or "--farm-shipping"])
+    if (args is ["--farm-growing" or "--farm-shipping" or "--farm-jar"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await services.Ids.InitializeAsync(timeout.Token);
-        await FarmChecks.RunAsync(services, args[0] == "--farm-shipping", timeout.Token);
+        await FarmChecks.RunAsync(services, args[0], timeout.Token);
         Console.WriteLine($"PASS {args[0]}");
         return 0;
     }
