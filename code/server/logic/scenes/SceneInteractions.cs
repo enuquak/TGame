@@ -46,9 +46,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
 
     private static void RequireReach(PlayerSoul actor, GridCell target, long radius)
     {
-        long dx = (long)actor.X - target.X;
-        long dy = (long)actor.Y - target.Y;
-        if (Math.Abs(dx) > radius || Math.Abs(dy) > radius || dx * dx + dy * dy > radius * radius)
+        if (!actor.InReach(target, radius))
         {
             throw new RpcException(new Status(StatusCode.OutOfRange, "Target is too far away."));
         }
@@ -65,8 +63,23 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
 
         RequireReach(actor, new GridCell(target.X, target.Y), scene.Space.InteractionRadius);
 
+        if (actor.Fishing is { } line && line.RequestId == request.RequestId && line.Target != target)
+        {
+            throw new RpcException(new Status(StatusCode.AlreadyExists, "Request belongs to another fishing target."));
+        }
         point.Hosting?.CheckRequest(actor.BaseId, request.RequestId, target.Id);
         var result = new InteractionResult { RequestId = request.RequestId, TargetId = target.Id, Version = request.Version };
+        if (target is SceneResource { Spawn.Fishing: { } rod } spot)
+        {
+            var reply = await FishAsync(actor, point, spot, rod, request.Fishing, result, stop);
+            RequireVisit(peer, request.Control, request.SceneId, request.Version);
+            RequireReach(actor, new GridCell(spot.X, spot.Y), scene.Space.InteractionRadius);
+            return reply;
+        }
+        if (request.Fishing != FishingAction.None)
+        {
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Target is not a rod fishing spot."));
+        }
         if (target is SceneNpc npc)
         {
             if (point.Hosting is { } npcHost && npcHost.Routed(npc.X, npc.Y))
@@ -82,12 +95,19 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Target cannot be harvested."));
         }
 
-        if (point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, request.RequestId)))
+        return await HarvestAsync(actor, point, resource, result, stop);
+    }
+
+    private async Task<InteractionResult> HarvestAsync(PlayerSoul actor, SceneSinglePoint point, SceneResource resource,
+        InteractionResult result, CancellationToken stop, FishingCast? line = null)
+    {
+        var requestId = result.RequestId;
+        if (point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, requestId)))
         {
             throw new RpcException(new Status(StatusCode.AlreadyExists, "Request already used for dialogue."));
         }
 
-        var prior = point.FindHarvest(actor.BaseId, request.RequestId);
+        var prior = point.FindHarvest(actor.BaseId, requestId);
         if (prior != null && prior.ResourceId != resource.Id)
         {
             throw new RpcException(new Status(StatusCode.AlreadyExists, "Request belongs to another resource."));
@@ -96,17 +116,24 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         ResourceHarvest harvest;
         if (point.Hosting is { } hosting && hosting.Routed(resource.X, resource.Y))
         {
-            harvest = await hosting.GatherAsync(actor, resource, request.RequestId, stop);
+            harvest = await hosting.GatherAsync(actor, resource, requestId, stop, line);
         }
         else
         {
-            harvest = point.ReserveHarvest(actor, resource, request.RequestId);
+            harvest = point.ReserveHarvest(actor, resource, requestId);
         }
         if (!harvest.Accepted)
         {
             throw new RpcException(new Status(StatusCode.ResourceExhausted, "Resource depleted."));
         }
 
+        line?.RequireActive(actor);
+        return await SettleHarvestAsync(actor, point, harvest, result, stop);
+    }
+
+    private async Task<InteractionResult> SettleHarvestAsync(PlayerSoul actor, SceneSinglePoint point,
+        ResourceHarvest harvest, InteractionResult result, CancellationToken stop)
+    {
         if (!harvest.Delivered)
         {
             try
@@ -124,7 +151,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
                 }
 
                 actor.ApplyCombatStats(receipt.Combat);
-                harvest = point.ConfirmHarvest(actor.BaseId, request.RequestId, receipt.SettlementId, receipt.BalanceAfter);
+                harvest = point.ConfirmHarvest(actor.BaseId, harvest.RequestId, receipt.SettlementId, receipt.BalanceAfter);
             }
             catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.DeadlineExceeded)
             {
@@ -134,7 +161,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
 
         result.Harvest = new SettlementReceipt
         {
-            BaseId = actor.BaseId, ItemId = harvest.ItemId, Quantity = harvest.Quantity,
+            BaseId = harvest.BaseId, ItemId = harvest.ItemId, Quantity = harvest.Quantity,
             SettlementId = harvest.SettlementId, BalanceAfter = harvest.BalanceAfter.GetValueOrDefault()
         };
         return result;

@@ -136,9 +136,19 @@ try
         return 0;
     }
 
+    if (args is ["--fishing"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await FishingChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS river-bend fishing over Gate WebSockets, authoritative bite window, durable reel replay and hosted stock.");
+        return 0;
+    }
+
     if (args is ["--world-handoff" or "--world-coordinator" or "--world-worker-restart"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await services.Ids.InitializeAsync(timeout.Token);
         await WorldHandoffChecks.RunAsync(services, timeout.Token,
             coordinator: args[0] == "--world-coordinator", restart: args[0] == "--world-worker-restart");
         return 0;

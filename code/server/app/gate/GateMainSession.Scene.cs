@@ -183,7 +183,7 @@ internal sealed partial class GateMainSession
                     return await AttackAsync(ReadTarget(request, scene), scene, stop.Token);
                 case GateOperation.Interact:
                     var target = ReadTarget(request, scene);
-                    return await Actions.InteractAsync(scene, target.TargetId, target.RequestId, stop.Token);
+                    return await Actions.InteractAsync(scene, target.TargetId, target.RequestId, stop.Token, target.Fishing);
                 case GateOperation.RetryWave:
                     var retry = request.Read<RetryWave>();
                     if (retry.Version != scene.Destination.Version)

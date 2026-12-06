@@ -5,6 +5,7 @@ option csharp_namespace = "TGame.Business";
 import "scene.proto";
 import "inventory.proto";
 import "quests.proto";
+import "fishing.proto";
 
 message InteractWithTarget {
   PlayerControl control = 1;
@@ -12,6 +13,7 @@ message InteractWithTarget {
   string version = 3;
   string target_id = 4;
   string request_id = 5;
+  FishingAction fishing = 22;
 }
 
 message NpcDialogue {
@@ -28,4 +30,5 @@ message InteractionResult {
   bool pending = 4;
   SettlementReceipt harvest = 5;
   NpcDialogue dialogue = 6;
+  FishingPhase fishing_phase = 22;
 }

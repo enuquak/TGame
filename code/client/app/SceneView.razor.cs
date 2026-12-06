@@ -59,7 +59,7 @@ public partial class SceneView
             "monster" => "beast.png",
             "tree" => "pine.png",
             "grass" => "reeds.png",
-            "fish" => "shoal.png",
+            "fish" or FishingKind => "shoal.png",
             "landmark" => "arch.png",
             _ => "relic.png"
         };
@@ -68,6 +68,7 @@ public partial class SceneView
     protected override Task OnInitializedAsync()
     {
         activeEntry = Entry;
+        RestorePendingReel();
         return ConnectAsync();
     }
 

@@ -11,6 +11,15 @@ scenes:
       - { key: pine, itemId: wood, capacity: 3, refillSeconds: 30, kind: Tree, name: 香松, x: -4, y: 2 }
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 灯芯草, x: 2, y: 3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 银鳞鱼群, x: 5, y: 1 }
+      - key: river-bend
+        kind: Fish
+        name: 河湾钓竿 · 河鲈钓点
+        x: 8
+        y: 3
+        itemId: river_perch
+        capacity: 1
+        refillSeconds: 6
+        fishing: { waitMilliseconds: 1800, biteMilliseconds: 2400 }
   FirstDungeon:
     travelPoint: { x: 0, y: 0 }
     access: Private
@@ -30,8 +39,9 @@ sceneSpace:
   worldPartitions:
     cellSize: 4
     sampleMilliseconds: 500
-    splitResidents: 6
-    mergeResidents: 5
+    # 主世界有六个常驻实体；首位玩家进入后可分块，空场可合块。
+    splitResidents: 7
+    mergeResidents: 6
     hotSamples: 3
     coldSamples: 4
     cooldownSamples: 2

@@ -45,6 +45,32 @@
 .hp { display: block; font-variant-numeric: tabular-nums; text-align: center; color: #e6efbc; }
 .death-notice, .action-result { padding: .5rem 1rem; margin: 0; color: #203d36; }
 
+.actor[data-kind="fishing"] .actor-target { position: relative; }
+/* 鱼群贴图旁立起岸竿，漂体下沉和文字同时提示咬钩。 */
+.actor[data-kind="fishing"] .actor-target::before {
+    content: ""; position: absolute; left: 14%; bottom: 7%; height: 94%; width: 4px;
+    border: 1px solid #342c22; background: #efbd76; transform: rotate(29deg); transform-origin: bottom;
+}
+.actor[data-kind="fishing"] .actor-target::after {
+    content: ""; position: absolute; left: calc(14% + 1.35rem); top: 10%; height: 48%;
+    border-right: 2px solid #fcf4d1; border-bottom: 4px solid #cf342b; border-radius: 0 0 3px 0;
+}
+.rod-float {
+    position: absolute; top: 100%; margin-top: .15rem; z-index: 3; padding: .25rem .5rem;
+    display: flex; align-items: center; gap: .4rem; white-space: nowrap; pointer-events: none;
+    color: #fff; background: #123c49; border: 2px solid #c8e8e0; font-size: .85rem; font-weight: 700;
+}
+.rod-float i { width: .65rem; height: 1rem; border: 1px solid #182b30; border-radius: 55%;
+    background: linear-gradient(#ee503b 50%, #fff9df 50%); }
+.rod-float[data-fishing-phase="waiting"] i { animation: float-drift 1s ease-in-out infinite alternate; }
+.rod-float[data-fishing-phase="bite"] { background: #ffe06a; color: #251e12; border: 3px solid #322516; }
+.rod-float[data-fishing-phase="bite"] i { animation: float-dip .4s ease-in-out infinite alternate; }
+@keyframes float-drift { to { transform: translateY(-3px) rotate(12deg); } }
+@keyframes float-dip { to { transform: translateY(4px) rotate(-30deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .rod-float[data-fishing-phase] i { animation: none; }
+}
+
 .chapter-hud { margin: 0; padding: .55rem 1rem; background: #233e34; color: #fff3d2; }
 .chapter-hud strong, .chapter-hud span { margin-inline: .4rem; color: #ffda82; }
 .bridge-lamp { position: absolute; bottom: .3rem; right: 100%; width: .85rem; height: 1.2rem;

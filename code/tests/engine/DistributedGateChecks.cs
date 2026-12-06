@@ -130,7 +130,14 @@ internal static class DistributedGateChecks
         finally
         {
             sceneStop.Cancel();
-            await sceneHost.WaitAsync(TimeSpan.FromSeconds(4));
+            try
+            {
+                await sceneHost.WaitAsync(TimeSpan.FromSeconds(4));
+            }
+            catch (OperationCanceledException) when (sceneHost.IsCanceled && sceneStop.IsCancellationRequested)
+            {
+                // 场景循环响应夹具主动停服，继续释放连接并保留场景用例的结果。
+            }
             while (links.TryPop(out var link))
             {
                 await link.DisposeAsync();

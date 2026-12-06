@@ -391,7 +391,8 @@ public sealed partial class WorldBlockHosting
         return receipt;
     }
 
-    internal async Task<ResourceHarvest> GatherAsync(PlayerSoul actor, SceneResource resource, string requestId, CancellationToken stop)
+    internal async Task<ResourceHarvest> GatherAsync(PlayerSoul actor, SceneResource resource, string requestId,
+        CancellationToken stop, FishingCast? line = null)
     {
         var visit = actor.Visit.Version;
         var lease = leases[partitions.Locate(resource.X, resource.Y)];
@@ -405,6 +406,7 @@ public sealed partial class WorldBlockHosting
                 throw WorldBlockWorkers.Error(StatusCode.FailedPrecondition, "Actor left the world.");
             }
 
+            line?.RequireActive(actor);
             CheckRequest(actor.BaseId, requestId, resource.Id);
             if (point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, requestId)))
             {

@@ -4,7 +4,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
+public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
 {
     public PlayerSoul(string id, string baseId, LogicThread logic, IdGenerator ids) : base(id)
     {
@@ -22,6 +22,7 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         Name = id;
         Visit = new SceneVisit(logic, ids);
         Visit.Changed += RefreshVisibility;
+        Visit.Changed += CheckFishingLocation;
     }
 
     private string? returnWorldId;
