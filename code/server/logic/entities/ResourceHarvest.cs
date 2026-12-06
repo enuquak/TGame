@@ -51,7 +51,7 @@ public sealed partial class SceneSinglePoint
             return Receipt(saved);
         }
 
-        var now = DateTimeOffset.UtcNow;
+        var now = GameClock.GetUtcNow();
         RefillIfDue(target.Spawn, target.Stock, now.ToUnixTimeMilliseconds());
         var round = expectedRound ?? target.Stock.Round;
         saved = new HarvestRecordState(logic, schema)

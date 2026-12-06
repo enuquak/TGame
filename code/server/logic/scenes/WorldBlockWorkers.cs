@@ -216,7 +216,8 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
             throw Error(StatusCode.FailedPrecondition, "Stale World movement.");
         }
 
-        long now = clock.GetUtcNow().ToUnixTimeMilliseconds();
+        // 上一步的 UTC 毫秒会随分块跨进程移交，移动节流使用真实时间。
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var result = new WorldMoved { Request = request.Clone(), X = request.X, Y = request.Y };
         if (prior != null)
         {
@@ -292,7 +293,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
             stock.Remaining--;
             if (stock.Remaining == 0)
             {
-                stock.RefillAt = now.AddSeconds(spawn.RefillSeconds).ToUnixTimeMilliseconds();
+                stock.RefillAt = SceneSinglePoint.RefillDeadline(spawn, now);
             }
             grant.Settlement = request.Settlement;
             grant.Quantity = spawn.YieldQuantity;

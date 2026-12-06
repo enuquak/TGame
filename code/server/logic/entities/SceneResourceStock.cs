@@ -1,3 +1,4 @@
+using TGame.Server.Engine;
 using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
@@ -37,7 +38,7 @@ public sealed partial class SceneSinglePoint
         stock.Remaining--;
         if (stock.Remaining == 0)
         {
-            stock.RefillAtUnixMs = now.AddSeconds(resource.Spawn.RefillSeconds).ToUnixTimeMilliseconds();
+            stock.RefillAtUnixMs = RefillDeadline(resource.Spawn, now);
             refillChanged.TrySetResult();
         }
         return true;
@@ -49,7 +50,7 @@ public sealed partial class SceneSinglePoint
         while (true)
         {
             stop.ThrowIfCancellationRequested();
-            var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            var now = GameClock.GetUtcNow().ToUnixTimeMilliseconds();
             long earliest = long.MaxValue;
             foreach (var spawn in resources)
             {
@@ -69,22 +70,36 @@ public sealed partial class SceneSinglePoint
             {
                 refillChanged = new(TaskCreationOptions.RunContinuationsAsynchronously);
             }
-            if (earliest == long.MaxValue)
-            {
-                await refillChanged.Task.WaitAsync(stop);
-                continue;
-            }
-
-            var wait = TimeSpan.FromMilliseconds(Math.Min(int.MaxValue, earliest - now));
-            try
-            {
-                await refillChanged.Task.WaitAsync(wait, stop);
-            }
-            catch (TimeoutException)
-            {
-                // 到最早截止时间后重新检查，重复唤醒不会重复推进轮次。
-            }
+            using var timer = ScheduleRefill(earliest, refillChanged);
+            await refillChanged.Task.WaitAsync(stop);
         }
+    }
+
+    internal static long RefillDeadline(SceneSpawn spawn, DateTimeOffset now) =>
+        now.ToUnixTimeMilliseconds() + spawn.RefillSeconds * TimeSpan.MillisecondsPerSecond;
+
+    private ITimer? ScheduleRefill(long dueAt, TaskCompletionSource changed)
+    {
+        static void Wake(object? state) => ((TaskCompletionSource)state!).TrySetResult();
+
+        // 没有待补货资源，或游戏钟已接近 UTC 上限、无法到达下一轮的截止。
+        if (dueAt > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+        {
+            return null;
+        }
+        if (GameClock is ServerClock serverClock)
+        {
+            // 调时可能与扫描交错，直接挂到库存已保存的截止，回调只唤醒本轮扫描。
+            return serverClock.CreateTimerAt(DateTimeOffset.FromUnixTimeMilliseconds(dueAt), Wake, changed);
+        }
+
+        var remaining = Math.Clamp(dueAt - GameClock.GetUtcNow().ToUnixTimeMilliseconds(), 0, int.MaxValue);
+        var timer = GameClock.CreateTimer(Wake, changed, TimeSpan.FromMilliseconds(remaining), Timeout.InfiniteTimeSpan);
+        if (GameClock.GetUtcNow().ToUnixTimeMilliseconds() >= dueAt)
+        {
+            changed.TrySetResult();
+        }
+        return timer;
     }
 
     private static void RefillIfDue(SceneSpawn spawn, ResourceStockState stock, long now)

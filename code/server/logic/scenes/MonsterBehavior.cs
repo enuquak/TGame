@@ -67,7 +67,7 @@ public sealed partial class SceneMonster
             return;
         }
 
-        if (TickStrike(point, clock ?? point.ChallengeClock))
+        if (TickStrike(point, clock ?? point.GameClock))
         {
             return;
         }
@@ -120,16 +120,16 @@ public sealed partial class SceneMonster
 
 public sealed partial class SceneSinglePoint
 {
-    internal async Task RunSimulationAsync(SceneDefinition definition, EntityManager entities, TimeProvider clock, CancellationToken stop)
+    internal async Task RunSimulationAsync(SceneDefinition definition, EntityManager entities, CancellationToken stop)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var refills = RunRefillsAsync(definition, lifetime.Token);
-        var monsters = RunMonstersAsync(clock, lifetime.Token);
+        var monsters = RunMonstersAsync(GameClock, lifetime.Token);
         var waves = RunWavesAsync(entities, lifetime.Token);
         var workers = new List<Task> { refills, monsters, waves };
         if (Scene.Partitions is { } partitions)
         {
-            workers.Add(partitions.RunSamplingAsync(clock, lifetime.Token));
+            workers.Add(partitions.RunSamplingAsync(TimeProvider.System, lifetime.Token));
         }
         await Task.WhenAny(workers);
         lifetime.Cancel();

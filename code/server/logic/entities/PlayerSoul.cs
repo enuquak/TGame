@@ -114,7 +114,7 @@ public sealed class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         {
             var previous = Scene!;
             var target = admitted!.Scene;
-            if (target.Entry != admitted || admitted.ChallengeExpired(admitted.ChallengeClock))
+            if (target.Entry != admitted || admitted.ChallengeExpired())
             {
                 throw new RpcException(new Status(StatusCode.Unavailable, "Challenge closed before transfer."));
             }

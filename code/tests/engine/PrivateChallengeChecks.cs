@@ -16,6 +16,7 @@ internal static class PrivateChallengeChecks
         var config = TestNodes.LoadConfiguration();
         var ids = services.Ids;
         var clock = new Clock();
+        var gameClock = new ServerClock();
         await ids.InitializeAsync(stop);
         await using var logic = new LogicThread(config);
         logic.Start();
@@ -28,7 +29,7 @@ internal static class PrivateChallengeChecks
             var points = new SceneSinglePoints(logic, scenes, entities);
             var definition = config.DefaultDungeon!;
             Task<SceneInstance> Open(SceneKind kind, CancellationToken token) =>
-                points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema), token);
+                points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, gameClock), token);
             using var closing = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var pool = new PrivateChallenges(definition, Open, points, async (point, dungeon, token) =>
             {
@@ -64,7 +65,12 @@ internal static class PrivateChallengeChecks
                     throw new Exception("Roles shared a private instance.");
                 }
 
-                first.RetainChallenge(clock);
+                first.RetainChallenge();
+                gameClock.ApplyOffset(TimeSpan.FromDays(1));
+                if (first.ChallengeExpired())
+                {
+                    throw new Exception("推进游戏钟提前结束了副本的重连保留期。");
+                }
                 await entities.DestroyAsync(a.Id, stop);
                 var state = new SceneSinglePoint(first.Id, first.Scene, logic, schema);
                 state.Properties.RestoreFull(first.Properties.CaptureFull());

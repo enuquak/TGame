@@ -4,10 +4,12 @@ using TGame.Server.Logic.Properties;
 
 namespace TGame.Server.Logic;
 
-public sealed partial class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema)
+public sealed partial class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema,
+    TimeProvider? clock = null)
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;
+    internal TimeProvider GameClock { get; } = clock ?? TimeProvider.System;
     internal WorldEventHandoff? Coordinator { get; set; }
     public SceneAttributesState Properties { get; } = new(logic, schema);
 

@@ -267,7 +267,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         }
 
         stop.ThrowIfCancellationRequested();
-        entry.RetainChallenge(entry.ChallengeClock);
+        entry.RetainChallenge();
         await entities.DestroyAsync(soul.Id);
         return new SceneAdmission();
     }

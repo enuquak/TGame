@@ -52,7 +52,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 var point = (SceneSinglePoint)scene.Entry!;
                 if (definition.Access == DungeonAccess.Private)
                 {
-                    var pool = new PrivateChallenges(definition, OpenAsync, points, InitializeAsync, entities, clock ?? TimeProvider.System, log, stop);
+                    var pool = new PrivateChallenges(definition, OpenAsync, points, InitializeAsync, entities, TimeProvider.System, log, stop);
                     point.Challenges = pool;
                     await using var listing = await directory.PublishAsync(definition, new SceneLocation(scene.Id, point.Id), stop);
                     await pool.RunAsync();
@@ -83,14 +83,14 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                     point.Hosting = new WorldBlockHosting(point, definition, configuration, worldTransport);
                     using var simulation = CancellationTokenSource.CreateLinkedTokenSource(stop);
                     var hosting = point.Hosting.RunAsync(simulation.Token);
-                    var ticking = point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, simulation.Token);
+                    var ticking = point.RunSimulationAsync(definition, entities, simulation.Token);
                     await Task.WhenAny(hosting, ticking);
                     simulation.Cancel();
                     await Task.WhenAll(hosting, ticking);
                 }
                 else
                 {
-                    await point.RunSimulationAsync(definition, entities, clock ?? TimeProvider.System, stop);
+                    await point.RunSimulationAsync(definition, entities, stop);
                 }
             }
             finally
@@ -137,7 +137,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
 
             try
             {
-                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema), stop);
+                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, clock), stop);
             }
             catch (InvalidOperationException) when (snapshot.Changed.IsCompleted)
             {

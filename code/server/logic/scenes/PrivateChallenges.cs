@@ -5,7 +5,7 @@ namespace TGame.Server.Logic;
 // 一个公开的副本入口持有其子实例的运行任务。准入事实始终读取子实例当前 SinglePoint。
 internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKind, CancellationToken, Task<SceneInstance>> open,
     SceneSinglePoints points, Func<SceneSinglePoint, SceneDefinition, CancellationToken, Task> initialize,
-    EntityManager entities, TimeProvider clock, GameLog log, CancellationToken stop)
+    EntityManager entities, TimeProvider retentionClock, GameLog log, CancellationToken stop)
 {
     private const string SimulationFailed = "CHALLENGE_SIMULATION_FAILED";
     private sealed record Instance(SceneInstance Scene, CancellationTokenSource Lifetime, Task Simulation);
@@ -48,7 +48,7 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
                 continue;
             }
             var point = (SceneSinglePoint)instance.Scene.Entry!;
-            if (!instance.Simulation.IsCompleted && !point.ChallengeExpired(clock))
+            if (!instance.Simulation.IsCompleted && !point.ChallengeExpired())
             {
                 return point;
             }
@@ -66,13 +66,13 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
         try
         {
             var point = (SceneSinglePoint)scene.Entry!;
-            point.ChallengeClock = clock;
+            point.RetentionClock = retentionClock;
             point.Properties.ChallengeId = scene.Id;
             point.Properties.DefinitionName = definition.Name;
             point.Properties.ChallengeOwner = owner;
             await initialize(point, definition, opening.Token);
-            point.RetainChallenge(clock);
-            return new Instance(scene, lifetime, point.RunSimulationAsync(definition, entities, clock, lifetime.Token));
+            point.RetainChallenge();
+            return new Instance(scene, lifetime, point.RunSimulationAsync(definition, entities, lifetime.Token));
         }
         catch
         {
@@ -86,7 +86,7 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
     {
         try
         {
-            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), retentionClock);
             while (await timer.WaitForNextTickAsync(stop))
             {
                 foreach (var (owner, opening) in owners.ToArray())
@@ -104,7 +104,7 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
 
                     var instance = await opening;
                     var point = (SceneSinglePoint)instance.Scene.Entry!;
-                    if (instance.Simulation.IsCompleted || point.ChallengeExpired(clock))
+                    if (instance.Simulation.IsCompleted || point.ChallengeExpired())
                     {
                         owners.Remove(owner);
                         await CloseAsync(instance);
@@ -150,18 +150,18 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
 
 public sealed partial class SceneSinglePoint
 {
-    internal TimeProvider ChallengeClock { get; set; } = TimeProvider.System;
+    internal TimeProvider RetentionClock { private get; set; } = TimeProvider.System;
     internal PrivateChallenges? Challenges { get; set; }
 
-    internal void RetainChallenge(TimeProvider clock)
+    internal void RetainChallenge()
     {
         if (Properties.HasChallengeId)
         {
-            Properties.ReconnectUntilUnixMs = clock.GetUtcNow().AddSeconds(Scene.Space.ChallengeRetentionSeconds).ToUnixTimeMilliseconds();
+            Properties.ReconnectUntilUnixMs = RetentionClock.GetUtcNow().AddSeconds(Scene.Space.ChallengeRetentionSeconds).ToUnixTimeMilliseconds();
         }
     }
 
-    internal bool ChallengeExpired(TimeProvider clock)
+    internal bool ChallengeExpired()
     {
         if (!Properties.HasChallengeId)
         {
@@ -171,6 +171,6 @@ public sealed partial class SceneSinglePoint
         {
             return true;
         }
-        return Properties.ReconnectUntilUnixMs > 0 && Properties.ReconnectUntilUnixMs <= clock.GetUtcNow().ToUnixTimeMilliseconds();
+        return Properties.ReconnectUntilUnixMs > 0 && Properties.ReconnectUntilUnixMs <= RetentionClock.GetUtcNow().ToUnixTimeMilliseconds();
     }
 }

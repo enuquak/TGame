@@ -14,6 +14,8 @@ internal static class WorldHandoffChecks
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         var config = Configuration();
+        var clock = new ServerClock();
+        clock.ApplyOffset(TimeSpan.FromDays(1));
         var router = new ServerProcess(ProcessType.RouterSvr, 1);
         var anchor = new ServerProcess(ProcessType.SceneSvr, 1);
         var worker = new ServerProcess(ProcessType.SceneSvr, 2);
@@ -36,6 +38,7 @@ internal static class WorldHandoffChecks
             {
                 var services = new ServiceCollection();
                 ServerServices.AddProcessServices(services, config, test.Log);
+                services.AddSingleton<TimeProvider>(clock);
                 if (process == baseHost)
                 {
                     services.AddSingleton<IEntityArchiveStore>(_ => new MongoEntityArchiveStore(
@@ -144,6 +147,7 @@ internal static class WorldHandoffChecks
             }
 
             var movement = new MoveScenePlayer { SoulId = left.Control.SoulId, Version = left.Version, SceneId = scene.Id, Sequence = 1, Dx = 1 };
+            var moveStartedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var moved = await Node(gate).CallPeerAsync<SceneView>(anchor.Name, movement, stop);
             if (moved.BlockHost != worker.Name || moved.Entities.Single(actor => actor.Id == left.Control.SoulId).X != 0)
             {
@@ -265,9 +269,25 @@ internal static class WorldHandoffChecks
             var world = Transport(anchor);
             var generation = generations[worker.Name];
             var stock = await world.SendAsync(worker.Name, generation, new WorldBlockCall { Key = key, Read = true }, stop);
-            if (stock.Image.Stocks[fish.Id].Remaining != 0 || stock.Image.Grants.Values.Count(g => g.Settlement.Length > 0) != 1)
+            var depleted = stock.Image.Stocks[fish.Id];
+            if (depleted.Remaining != 0 || depleted.RefillAt <= clock.GetUtcNow().ToUnixTimeMilliseconds() ||
+                stock.Image.Grants.Values.Count(g => g.Settlement.Length > 0) != 1)
             {
-                throw new Exception("Expected one authoritative deduction and one grant.");
+                throw new Exception("分块采尽时应只授予一份资源，并按游戏钟记录补货截止。");
+            }
+            var lastStep = stock.Image.Movements.Values.Single().LastStepMs;
+            if (lastStep < moveStartedAt || lastStep > DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
+            {
+                throw new Exception("跨进程移动的节流时间受到了 GM 偏移影响。");
+            }
+
+            clock.ApplyOffset(TimeSpan.FromDays(2));
+            var visible = (await View(left)).Entities.Single(actor => actor.Id == fish.Id);
+            var nextGrant = await Gather(left, "next-round");
+            if (visible.Name != fish.Name || nextGrant?.Harvest.Quantity != 1 ||
+                nextGrant.Harvest.SettlementId == winner.Harvest.SettlementId)
+            {
+                throw new Exception("调时跨过截止后，分块显示或下一轮采集与权威库存不符。");
             }
             var spare = key.Clone();
             if (checks != null)
@@ -293,7 +313,7 @@ internal static class WorldHandoffChecks
             } while (merged.BlockHost != anchor.Name || merged.BlockId <= key.Block);
             await Reject(StatusCode.FailedPrecondition, () => world.SendAsync(worker.Name, generation,
                 new WorldBlockCall { Key = key, Gather = new WorldGather() }, stop));
-            Console.WriteLine($"PASS two Scene peers world={scene.Id} remote={worker.Name} epoch={key.Epoch} returned={merged.BlockId}; one grant.");
+            Console.WriteLine($"PASS two Scene peers world={scene.Id} remote={worker.Name} epoch={key.Epoch} returned={merged.BlockId}, one grant per round.");
         }
         catch (Exception error)
         {

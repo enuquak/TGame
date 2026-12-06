@@ -29,7 +29,9 @@ internal static class ConfiguredSceneChecks
         var points = new SceneSinglePoints(logic, scenes, entities);
         var schema = BusinessPropertySchema.Create();
         var directory = new MemoryDirectory();
-        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers, entities, services.Log);
+        var clock = new ServerClock();
+        clock.ApplyOffset(TimeSpan.FromDays(1));
+        ConfiguredScenes NewHost() => new(logic, points, directory, configuration, host, schema, routers, entities, services.Log, clock);
         var opened = new List<SceneLocation>();
         var residentIds = new HashSet<string>();
         directory.CheckLive = (definition, location) =>
@@ -119,9 +121,14 @@ internal static class ConfiguredSceneChecks
                     {
                         checkedRefill = true;
                         var round = resource.Stock.Round;
-                        if (!point.TryConsume(resource, round, DateTimeOffset.UtcNow) || resource.Stock.Remaining != 0)
+                        long ExpectedRefillAt() => clock.GetUtcNow().AddSeconds(resource.Spawn.RefillSeconds).ToUnixTimeMilliseconds();
+                        var before = ExpectedRefillAt();
+                        await HarvestChecks.RunAsync(point, entities, logic, services.Ids);
+                        if (resource.Stock.Remaining != 0 ||
+                            resource.Stock.RefillAtUnixMs < before ||
+                            resource.Stock.RefillAtUnixMs > ExpectedRefillAt())
                         {
-                            throw new Exception("资源最后一份未正确扣除。");
+                            throw new Exception("采尽资源时没有按场景游戏钟记录绝对补货时间。");
                         }
                         var saved = point.Properties.CaptureFull();
                         var copy = new SceneSinglePoint(point.Id, instance, logic, schema);
@@ -131,15 +138,26 @@ internal static class ConfiguredSceneChecks
                         {
                             throw new Exception("迁移后耗尽轮次或截止时间丢失。");
                         }
+                        // 让补货循环挂好定时器后跳过多个间隔，此后不再通过采集或查看触发补货。
+                        await Task.Yield();
+                        clock.ApplyOffset(TimeSpan.FromDays(2));
                         while (resource.Stock.Remaining == 0)
                         {
                             await Task.Delay(20, stop);
                         }
-                        if (resource.Stock.Round != round + 1 || resource.Stock.RefillAtUnixMs != 0)
+                        if (resource.Stock.Round != round + 1 ||
+                            resource.Stock.Remaining != resource.Spawn.Capacity ||
+                            resource.Stock.RefillAtUnixMs != 0)
                         {
                             throw new Exception("服务端补充时没有正确推进轮次。");
                         }
-                        await HarvestChecks.RunAsync(point, entities, logic, services.Ids);
+
+                        clock.ApplyOffset(TimeSpan.FromTicks(DateTime.MaxValue.Ticks));
+                        if (!point.TryConsume(resource, round + 1, clock.GetUtcNow()) ||
+                            resource.Stock.RefillAtUnixMs <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
+                        {
+                            throw new Exception("游戏钟达到 UTC 上限时仍应记住尚未到期的下一次补货。");
+                        }
                     }
                     foreach (var resident in residents)
                     {
@@ -229,6 +247,7 @@ internal static class ConfiguredSceneChecks
     internal static ServerConfiguration CreateConfiguration(ServerProcess host)
     {
         const string main = "CheckWorld";
+        const int refillSeconds = 60;
         var document = ConfigurationFixture.CreateDocument();
         var other = new ServerProcess(ProcessType.SceneSvr, 2);
         document["mainScene"] = main;
@@ -239,11 +258,11 @@ internal static class ConfiguredSceneChecks
                 spawns = new[] { new { key = "guide", kind = nameof(SpawnKind.Npc), name = "守桥人", x = -3, y = -2 } } },
             ["CheckDungeon"] = new { kind = nameof(SceneKind.Dungeon), host = host.Name,
                 resourceAreas = new { bank = new { name = "河岸", min = new { x = -6, y = -3 }, max = new { x = 1, y = 1 } } },
-                resourceTemplates = new { pool = new { name = "暗泉鱼群", kind = "Fish", itemId = "fish", refillSeconds = 1, capacity = 1 } },
+                resourceTemplates = new { pool = new { name = "暗泉鱼群", kind = "Fish", itemId = "fish", refillSeconds, capacity = 1 } },
                 spawns = new object[] {
                     new { key = "emberling", itemId = "", capacity = 0, refillSeconds = 1, kind = nameof(SpawnKind.Monster), name = "余烬兽", x = 3, y = 2 },
-                    new { key = "pine", itemId = "wood", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
-                    new { key = "reed", itemId = "grass", capacity = 1, refillSeconds = 1, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
+                    new { key = "pine", itemId = "wood", capacity = 1, refillSeconds, kind = nameof(SpawnKind.Tree), name = "岩根木", x = -3, y = 2 },
+                    new { key = "reed", itemId = "grass", capacity = 1, refillSeconds, kind = nameof(SpawnKind.Grass), name = "洞蕨", x = 1, y = -3 },
                     new { key = "shoal", resourceTemplate = "pool", areaId = "bank", x = -4, y = -2 }
                 } },
             ["RemoteWorld"] = new { kind = nameof(SceneKind.World), host = other.Name }

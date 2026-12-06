@@ -421,7 +421,7 @@ public sealed partial class WorldBlockHosting
             var request = new WorldGather
             {
                 Role = actor.BaseId, RequestId = requestId, Target = resource.Id, ActorX = actor.X, ActorY = actor.Y,
-                DecisionUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), Settlement = Guid.NewGuid().ToString("N")
+                DecisionUnixMs = point.GameClock.GetUtcNow().ToUnixTimeMilliseconds(), Settlement = Guid.NewGuid().ToString("N")
             };
             WorldBlockWorkers.ValidateGather(request, resource.Spawn, point.Scene.Space.InteractionRadius);
             lease.Pending = request;
