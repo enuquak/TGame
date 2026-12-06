@@ -86,6 +86,20 @@ internal static class PrivateChallengeChecks
                 {
                     throw new Exception("Expiry reclaimed incorrect entities.");
                 }
+
+                second.HitOwner(100);
+                await b.TransferAsync((SceneSinglePoint)world.Entry!, b.Visit.Version, "leave-down", stop);
+                if (second.Properties.ChallengeOwner.Length != 0 || ((SceneSinglePoint)world.Entry!).ReadCombat(b) != null)
+                {
+                    throw new Exception("主动退出后仍持有旧挑战或世界继承了倒地状态。");
+                }
+                await b.TransferAsync(lobby, b.Visit.Version, "fresh-start", stop);
+                var fresh = (SceneSinglePoint)b.Scene!.Entry!;
+                var combat = fresh.ReadCombat(b)!;
+                if (fresh == second || fresh.Encounter?.Wave != 1 || combat.Down || combat.Hp != combat.MaxHp)
+                {
+                    throw new Exception("整场重开没有从满生命第一波开始。");
+                }
             }
             finally
             {

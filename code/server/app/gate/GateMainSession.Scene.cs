@@ -8,6 +8,7 @@ internal sealed partial class GateMainSession
     internal sealed record Attach(string Ticket);
     private sealed record Snapshot;
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
+    private sealed record RetryWave(string Version, string RequestId, string RetryToken);
     private sealed record Move(double Dx, double Dy, long Sequence, string Version);
     private sealed record Change(string Version, string RequestId);
     private sealed record Transition(Change Request, SceneKind Target);
@@ -174,6 +175,15 @@ internal sealed partial class GateMainSession
                 case GateOperation.Interact:
                     var target = ReadTarget(request, scene);
                     return await Actions.InteractAsync(scene, target.TargetId, target.RequestId, stop.Token);
+                case GateOperation.RetryWave:
+                    var retry = request.Read<RetryWave>();
+                    if (retry.Version != scene.Destination.Version)
+                    {
+                        throw GateWire.WrongState();
+                    }
+                    snapshot = await Actions.RetryWaveAsync(scene, GateWire.Required(retry.RequestId),
+                        GateWire.Required(retry.RetryToken), stop.Token);
+                    break;
                 case GateOperation.Move:
                     var move = request.Read<Move>();
                     if (move.Version != scene.Destination.Version || move.Sequence <= lastSequence)

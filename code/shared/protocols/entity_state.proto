@@ -45,6 +45,8 @@ message SceneAttributes {
   optional string definition_name = 15 [(persistent) = true];
   // 私人挑战的生命由本实例入口持有，换 Soul 或恢复入口快照延续原值。
   optional int32 challenge_hp = 16 [(persistent) = true];
+  optional string retry_token = 17 [(persistent) = true];
+  map<string, string> wave_retries = 18 [(persistent) = true];
   map<string, MonsterState> monsters = 5 [(persistent) = true];
   map<string, HarvestRecord> harvest_records = 3 [(persistent) = true];
   map<string, string> talk_targets = 4 [(persistent) = true];
@@ -70,6 +72,7 @@ message MonsterState {
   optional sint32 aim_x = 6;
   optional sint32 aim_y = 7;
   optional int64 next_strike = 8;
+  optional bool death_credited = 9;
 }
 
 message ResourceStock {

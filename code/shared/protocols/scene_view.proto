@@ -61,6 +61,15 @@ message ChallengeCombat {
   int32 max_hp = 2;
   bool down = 3;
   StrikeWarning warning = 4;
+  optional string retry_token = 5;
+}
+
+message RetryChallengeWave {
+  string soul_id = 1;
+  string scene_id = 2;
+  string version = 3;
+  string request_id = 4;
+  string retry_token = 5;
 }
 
 message SceneView {

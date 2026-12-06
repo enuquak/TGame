@@ -27,7 +27,10 @@ public sealed partial class SceneSinglePoint
             Properties.EncounterCompleted = Properties.ActiveWave == waves.Count;
             waveCleared.TrySetResult();
         }
-        OnConfirmedMonsterDeath(attacker, monster);
+        if (!monster.DeathCredited)
+        {
+            OnConfirmedMonsterDeath(attacker, monster);
+        }
     }
 
     internal async Task InitializeEncounterAsync(SceneDefinition definition, IReadOnlyList<EncounterWave> plan,

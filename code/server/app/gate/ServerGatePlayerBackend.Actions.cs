@@ -25,6 +25,16 @@ public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
         return result;
     }
 
+    public async Task<GateSnapshot> RetryWaveAsync(GateSceneCall scene, string requestId, string token, CancellationToken stop)
+    {
+        var view = await CallAsync<SceneView>(scene.Destination.SceneHost, new RetryChallengeWave
+        {
+            SoulId = scene.Player.SoulId, Version = scene.Destination.Version, SceneId = scene.Destination.SceneId,
+            RequestId = requestId, RetryToken = token
+        }, stop);
+        return Snapshot(scene, view);
+    }
+
     public async Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop)
     {
         var receipt = await CallAsync<AttackResult>(scene.Destination.SceneHost, new AttackTarget
@@ -37,7 +47,7 @@ public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
             throw new Grpc.Core.RpcException(new Grpc.Core.Status(Grpc.Core.StatusCode.DataLoss, "Mismatched Scene receipt."));
         }
 
-        if (receipt.Accepted && receipt.Hit && receipt.Dead)
+        if (receipt.Accepted && receipt.Hit && receipt.Dead && !receipt.RepeatDeath)
         {
             if (string.IsNullOrEmpty(receipt.KilledSpawn) || receipt.KilledSceneId != scene.Destination.SceneId)
             {

@@ -31,7 +31,10 @@ internal static class HeavyStrikeChecks
             var point = (SceneSinglePoint)scene.Entry!;
             var original = point;
             var definition = config.DefaultDungeon!;
-            var plan = config.Encounters[definition.Name];
+            var plan = config.Encounters[definition.Name].ToArray();
+            // 同一波含普通怪，用于覆盖重置时已经兑现的死亡。
+            var minion = plan[0].Spawns[0] with { Key = "retry-minion" };
+            plan[^1] = plan[^1] with { Spawns = [.. plan[^1].Spawns, minion] };
             var player = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
             var methods = new PeerRpcMethods();
             new SceneViewService(logic, entities, clock).Bind(methods);
@@ -40,9 +43,16 @@ internal static class HeavyStrikeChecks
                 point.Properties.DefinitionName = definition.Name;
                 point.Properties.ChallengeId = scene.Id;
                 point.Properties.ChallengeOwner = player.BaseId;
-                await point.PublishWaveAsync(plan, plan.Count - 1, entities, stop);
+                await point.PublishWaveAsync(plan, plan.Length - 1, entities, stop);
                 player.EnterScene(scene);
-                var boss = scene.SnapshotMembers().OfType<SceneMonster>().Single();
+                var boss = scene.SnapshotMembers().OfType<SceneMonster>().Single(m => m.Spawn.Monster!.HeavyStrike != null);
+                var firstMinion = scene.SnapshotMembers().OfType<SceneMonster>().Single(m => m.Spawn.Key == minion.Key);
+                player.ApplyCombatStats(new PlayerCombatStats { Level = 1, BaseAttack = 100 });
+                var firstKill = player.Visit.Attack(player, new AttackTarget { TargetId = firstMinion.Id, Sequence = 1 }, clock);
+                if (!firstKill.Dead || firstKill.RepeatDeath)
+                {
+                    throw new Exception("普通怪首次死亡归属错误。");
+                }
                 var strike = boss.Spawn.Monster!.HeavyStrike!;
                 void Tick() => boss.Tick(scene, clock);
                 Task<SceneView> View() => CombatChecks.View(methods, player);
@@ -71,6 +81,12 @@ internal static class HeavyStrikeChecks
                         throw new Exception("预警提前结算。");
                     }
                     clock.Now++;
+                    // 截止时间恰好到达，即使定时器尚未调度，快照也必须先结算。
+                    var due = await View();
+                    if (due.Combat.Warning != null)
+                    {
+                        throw new Exception("已到期预警仍在等待下个 tick。");
+                    }
                     Tick();
                     Tick();
                     if (point.ReadCombat(player)!.Hp != Math.Max(0, hp - strike.Damage))
@@ -98,6 +114,53 @@ internal static class HeavyStrikeChecks
                 if (priorVersion == player.Visit.Version || !move.Combat.Down || player.X != 0 || attack.Reason != "down")
                 {
                     throw new Exception("入场或快照恢复绕过倒地。");
+                }
+                var retry = new RetryChallengeWave
+                {
+                    SceneId = scene.Id, SoulId = player.Id, Version = priorVersion,
+                    RequestId = "first", RetryToken = move.Combat.RetryToken
+                };
+                async Task RejectRetry(Grpc.Core.StatusCode code)
+                {
+                    try
+                    {
+                        await CombatChecks.Call<SceneView>(methods, retry);
+                    }
+                    catch (Grpc.Core.RpcException error) when (error.StatusCode == code)
+                    {
+                        return;
+                    }
+                    throw new Exception("无效重试通过了校验。");
+                }
+                await RejectRetry(Grpc.Core.StatusCode.FailedPrecondition);
+                retry.Version = player.Visit.Version;
+                var restored = await Task.WhenAll(CombatChecks.Call<SceneView>(methods, retry),
+                    CombatChecks.Call<SceneView>(methods, retry));
+                if (restored.Any(v => v.Combat.Down || v.Combat.Hp != v.Combat.MaxHp || v.Combat.Warning != null ||
+                    v.Encounter.Wave != plan.Length || v.Encounter.Completed) || entities.Find(boss.Id) != null ||
+                    scene.SnapshotMembers().OfType<SceneMonster>().Count() != 2)
+                {
+                    throw new Exception("重复重试改变了波号、实体数量或玩家恢复结果。");
+                }
+                var oldTarget = player.Visit.Attack(player, new AttackTarget { Sequence = 2, TargetId = boss.Id }, clock);
+                var replacement = scene.SnapshotMembers().OfType<SceneMonster>().Single(m => m.Spawn.Key == minion.Key);
+                var secondKill = player.Visit.Attack(player, new AttackTarget { Sequence = 3, TargetId = replacement.Id }, clock);
+                if (oldTarget.Hit || !secondKill.Dead || !secondKill.RepeatDeath)
+                {
+                    throw new Exception("旧目标仍能受击，或重试后重复产生死亡事件。");
+                }
+
+                point.HitOwner(100);
+                var secondDown = (await View()).Combat;
+                await CombatChecks.Call<SceneView>(methods, retry);
+                retry.RequestId = "late";
+                await RejectRetry(Grpc.Core.StatusCode.FailedPrecondition);
+                retry.RequestId = "first";
+                retry.RetryToken = secondDown.RetryToken;
+                await RejectRetry(Grpc.Core.StatusCode.AlreadyExists);
+                if (!point.IsDown(player) || secondDown.RetryToken == move.Combat.RetryToken)
+                {
+                    throw new Exception("旧令牌重置了后续失败。");
                 }
             }
             finally

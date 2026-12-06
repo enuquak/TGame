@@ -40,6 +40,14 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
                 return await ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop);
             }, stop));
 
+        methods.Bind<RetryChallengeWave, SceneView>((peer, request, stop) =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, async soul =>
+            {
+                var point = (SceneSinglePoint)soul.Scene!.Entry!;
+                await point.RetryWaveAsync(soul, request, entities, stop);
+                return await ReadAsync(soul, null, stop);
+            }, stop));
+
         methods.Bind<AttackTarget, AttackResult>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
                 soul => Task.FromResult(soul.Visit.Attack(soul, request, clock)), stop));
@@ -76,6 +84,8 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "This Gate generation does not control the Soul."));
             }
 
+            // 到期后的首个输入也必须先结算预警，不能利用两次 AI tick 之间的空档躲避。
+            (scene.Entry as SceneSinglePoint)?.SettleDueStrike(clock);
             return action(soul);
         }, stop);
     }

@@ -69,6 +69,7 @@ public sealed partial class SceneVisit
         {
             result.Accepted = true;
             result.Hit = true;
+            bool credited = monster.DeathCredited;
             monster.TakeHit(player, player.BaseAttack);
             lastAttack = now;
             result.Hp = monster.Hp;
@@ -76,6 +77,7 @@ public sealed partial class SceneVisit
             result.Dead = result.Hp == 0;
             if (result.Dead)
             {
+                result.RepeatDeath = credited;
                 result.KilledSceneId = scene.Id;
                 result.KilledSpawn = monster.Spawn.Key;
             }
@@ -93,6 +95,8 @@ public sealed partial class SceneVisit
 
 public sealed partial class SceneMonster
 {
+    internal bool DeathCredited => State.DeathCredited;
+
     internal void TakeHit(PlayerSoul attacker, int damage)
     {
         if (Scene == null || Hp <= 0)
@@ -113,6 +117,7 @@ public sealed partial class SceneMonster
             Status = NodeStatus.Success;
             RefreshVisibility(terminal: true);
             NotifyDeath(attacker);
+            State.DeathCredited = true;
         }
     }
 }

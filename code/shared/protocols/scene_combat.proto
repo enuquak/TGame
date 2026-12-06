@@ -21,4 +21,5 @@ message AttackResult {
   string reason = 8;
   string killed_spawn = 9;
   string killed_scene_id = 10;
+  bool repeat_death = 11;
 }

@@ -16,6 +16,15 @@ public sealed partial class SceneVisit
         receipts.Clear();
     }
 
+    internal void ResetWavePosition()
+    {
+        // 保留入场版本、输入序号和攻击回执，防止重试前的旧包重新生效。
+        position = default;
+        lastStep = null;
+        lastAttack = null;
+        Changed?.Invoke();
+    }
+
     internal void ConsumeDownMove(TGame.Business.MoveScenePlayer request)
     {
         if (request.Sequence <= 0 || !IsCardinal(request.Dx, request.Dy))
