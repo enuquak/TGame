@@ -1,0 +1,28 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+
+message GetWorldBlocks {
+  string soul_id = 1;
+  string scene_id = 2;
+  string version = 3;
+}
+
+// 坐标单位与角色移动相同，区域为 [min, max)。仅返回与当前视野相交的块。
+message WorldBlockOutline {
+  int64 id = 1;
+  sint64 min_x = 2;
+  sint64 min_y = 3;
+  sint64 max_x = 4;
+  sint64 max_y = 5;
+  int64 epoch = 6;
+  // 单宿主 World 未创建租约服务时，由 Gate 填入实际答复的 SceneSvr 名称。
+  string host = 7;
+}
+message WorldBlocksView {
+  string scene_id = 1;
+  string version = 2;
+  int64 revision = 3;
+  int64 current_block = 4;
+  repeated WorldBlockOutline blocks = 5;
+}

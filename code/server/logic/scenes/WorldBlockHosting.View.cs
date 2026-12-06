@@ -116,7 +116,6 @@ public sealed partial class WorldBlockHosting
 
     internal async Task<SceneView> ReadAsync(PlayerSoul soul, SceneView view, CancellationToken stop)
     {
-        var block = partitions.Locate(soul.X, soul.Y);
         // 只替换本次 AOI 已授权的公开实体。自身仍使用带 OWNER 属性的本地回执。
         var members = view.Entities.Where(actor => actor.Id != soul.Id)
             .GroupBy(actor => partitions.Locate(actor.X, actor.Y)).ToArray();
@@ -154,15 +153,20 @@ public sealed partial class WorldBlockHosting
             throw WorldBlockWorkers.Error(StatusCode.FailedPrecondition, "Visit changed during observation.");
         }
         // 观察 RPC 让出逻辑线程期间，分块可能已经取回。
-        var owner = leases.GetValueOrDefault(block);
+        var block = partitions.Locate(soul.X, soul.Y);
+        var (host, epoch) = GetBlockOwner(block);
         view.BlockId = block;
-        view.BlockHost = definition.Host;
-        view.BlockEpoch = epochs.GetValueOrDefault(block, 1);
-        if (owner is { Install: null })
-        {
-            view.BlockHost = owner.Host;
-            view.BlockEpoch = owner.Key.Epoch;
-        }
+        view.BlockHost = host;
+        view.BlockEpoch = epoch;
         return view;
+    }
+
+    internal (string Host, long Epoch) GetBlockOwner(long block)
+    {
+        if (leases.GetValueOrDefault(block) is { Install: null } owner)
+        {
+            return (owner.Host, owner.Key.Epoch);
+        }
+        return (definition.Host, epochs.GetValueOrDefault(block, 1));
     }
 }

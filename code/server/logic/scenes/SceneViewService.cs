@@ -9,10 +9,14 @@ public interface ISceneVisibleProperties
     PropertyNode Properties { get; }
 }
 
-public sealed class SceneViewService(LogicThread logic, EntityManager entities, TimeProvider clock)
+public sealed partial class SceneViewService(LogicThread logic, EntityManager entities, TimeProvider clock)
 {
     public void Bind(PeerRpcMethods methods)
     {
+        methods.Bind<GetWorldBlocks, WorldBlocksView>((peer, request, stop) =>
+            OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
+                soul => Task.FromResult(ReadWorldBlocks(soul)), stop));
+
         methods.Bind<GetSceneView, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
                 soul => ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop), stop));

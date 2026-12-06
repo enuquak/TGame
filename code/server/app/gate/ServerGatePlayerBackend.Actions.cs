@@ -4,6 +4,27 @@ namespace TGame.Server.Gate;
 
 public sealed partial class ServerGatePlayerBackend : IGatePlayerActions
 {
+    public async Task<WorldBlocksView> ReadWorldBlocksAsync(GateSceneCall scene, CancellationToken stop)
+    {
+        var destination = scene.Destination;
+        var result = await CallAsync<WorldBlocksView>(destination.SceneHost, new GetWorldBlocks
+        {
+            SoulId = scene.Player.SoulId, SceneId = destination.SceneId, Version = destination.Version
+        }, stop);
+        if (result.SceneId != destination.SceneId || result.Version != destination.Version)
+        {
+            throw GateWire.WrongState();
+        }
+        foreach (var block in result.Blocks)
+        {
+            if (block.Host.Length == 0)
+            {
+                block.Host = destination.SceneHost.Name;
+            }
+        }
+        return result;
+    }
+
     public async Task<AttackResult> AttackAsync(GateSceneCall scene, string targetId, long sequence, CancellationToken stop)
     {
         var receipt = await CallAsync<AttackResult>(scene.Destination.SceneHost, new AttackTarget

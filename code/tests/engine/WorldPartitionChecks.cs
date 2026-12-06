@@ -59,6 +59,16 @@ internal static class WorldPartitionChecks
                 var player = await entities.CreateAsync(id => new PlayerSoul(id, services.Ids.GenId(), logic, services.Ids));
                 player.EnterScene(world);
                 await split.Task.WaitAsync(stop.Token);
+                var outline = SceneViewService.ReadWorldBlocks(player);
+                var occupied = outline.Blocks.Single(block => block.MinX <= player.X && player.X < block.MaxX &&
+                    block.MinY <= player.Y && player.Y < block.MaxY);
+                if (outline.Blocks.Count != 2 ||
+                    outline.Revision != topology.Revision ||
+                    outline.CurrentBlock != occupied.Id ||
+                    occupied.Epoch != 1)
+                {
+                    throw new Exception("World overlay lost a live block, boundary or ownership epoch.");
+                }
                 var visible = world.VisibleTo(player.Id).OfType<SpawnedResident>().ToArray();
                 if (visible.Length != config.MainScene!.Spawns.Count ||
                     visible.Select(actor => topology.Locate(actor.X, actor.Y)).Distinct().Count() != 2)

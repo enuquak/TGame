@@ -148,6 +148,13 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.WorldBlocks:
+                    request.Read<Snapshot>();
+                    if (scene.Destination.Kind != SceneKind.World)
+                    {
+                        throw GateWire.WrongState();
+                    }
+                    return await Actions.ReadWorldBlocksAsync(scene, stop.Token);
                 case GateOperation.Story:
                     request.Read<Snapshot>();
                     return await Actions.ReadStoryAsync(scene, null, stop.Token);
