@@ -79,13 +79,24 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     }
 
     internal Task<SceneVisitResult> TransferAsync(SceneSinglePoint destination, string version, string requestId,
-        CancellationToken stop)
+        CancellationToken stop, string guestYardOwner = "", bool yardReceiptOnly = false)
     {
         SceneSinglePoint? admitted = null;
         var leavingYard = Scene?.Entry is SceneSinglePoint { Yard: not null };
         var arrival = leavingYard ? destination.FarmDoor.GetValueOrDefault() : default;
-        return Visit.TransitionAsync(version, requestId, destination.Id, async token =>
+        bool guest = guestYardOwner.Length > 0;
+        if (guest && (destination.Yard == null || !IdText.IsValid(guestYardOwner) || guestYardOwner == BaseId))
         {
+            throw AccountDirectory.Error(StatusCode.InvalidArgument, "拜访目标必须是好友的小院。");
+        }
+        var owner = guest ? guestYardOwner : BaseId;
+        var targetKey = guest ? destination.Id + "/" + owner : destination.Id;
+        return Visit.TransitionAsync(version, requestId, targetKey, async token =>
+        {
+            if (yardReceiptOnly)
+            {
+                throw AccountDirectory.Error(StatusCode.PermissionDenied, "只有已确认的好友才能拜访小院。");
+            }
             var source = Scene;
             if (source?.Entry is null || source.Kind == destination.Scene.Kind || source.FindMember(Id) != this)
             {
@@ -96,14 +107,14 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
             {
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "Private challenges require directory admission."));
             }
-            if (destination.Yard != null &&
+            if (!guest && destination.Yard != null &&
                 (source.Entry is not SceneSinglePoint { FarmDoor: { } door } || !this.InReach(door, source.Space.InteractionRadius)))
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "请走近河湾菜圃再进院。"));
             }
-            admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(BaseId, token) : destination;
+            admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(owner, token) : destination;
             var target = admitted.Scene;
-            if (admitted != destination && admitted.Properties.ChallengeOwner != BaseId)
+            if (admitted != destination && admitted.Properties.ChallengeOwner != owner)
             {
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "Challenge owner mismatch."));
             }
@@ -135,8 +146,14 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
             }
             if (previous.Entry is SceneSinglePoint prior && prior.Properties.HasChallengeId)
             {
-                // 主动退出后立即失去准入资格，等待宿主释放实体。
-                prior.Properties.ChallengeOwner = string.Empty;
+                if (prior.Yard != null)
+                {
+                    prior.RetainChallenge();
+                }
+                else
+                {
+                    prior.Properties.ChallengeOwner = string.Empty;
+                }
             }
             returnWorldId = target.Kind == SceneKind.Dungeon ? previous.Id : null;
         }, stop, arrival);

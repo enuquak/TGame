@@ -188,6 +188,7 @@ try
     if (args is ["--private-challenges"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
         await PrivateChallengeChecks.RunAsync(services, timeout.Token);
         Console.WriteLine("PASS private admission, snapshot retention, expiry and empty scene cleanup.");
         return 0;
@@ -290,7 +291,7 @@ try
         return 0;
     }
 
-    if (args is ["--farm-growing" or "--farm-shipping" or "--farm-jar" or "--chicken-coop" or "--cooking-meal" or "--guide-gifts" or "--harvest-fair"])
+    if (args is ["--farm-growing" or "--farm-shipping" or "--farm-jar" or "--chicken-coop" or "--cooking-meal" or "--guide-gifts" or "--harvest-fair" or "--yard-visits"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await services.Ids.InitializeAsync(timeout.Token);

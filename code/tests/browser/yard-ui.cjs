@@ -78,6 +78,7 @@ async function run() {
         await page.locator('[data-enter-yard]').click();
         await page.getByRole('button',{name:'重试本次切场'}).click();
         assert.deepEqual(travel[0],travel[1]);
+        assert.equal(Object.hasOwn(travel[0],'owner'),false);
         await field.waitFor();
         assert.equal(await page.locator('[data-farm-action], [data-player-hp], .chapter-hud').count(),0);
         await action('claim').click();

@@ -27,11 +27,15 @@ public partial class YardGarden
         }
     }
 
-    private static string Describe(int number, FarmPlot? plot, FarmCrop? crop)
+    private string Describe(int number, FarmPlot? plot)
     {
-        var plant = crop?.ProduceName ?? "空地";
-        var growth = plot?.Ready == true ? "成熟" : "";
-        return $"{number} 号田 · {growth}{plant} · {(plot?.Watered == true ? "湿润" : "干燥")}";
+        if (plot is null)
+        {
+            return $"{number} 号田 · 等待田况";
+        }
+        var plant = plot.Crop.Length == 0 ? "空地" : land?.ProduceName(plot.Crop) ?? plot.Crop;
+        var growth = plot.Ready ? "成熟" : "";
+        return $"{number} 号田 · {growth}{plant} · {(plot.Watered ? "湿润" : "干燥")}";
     }
 
     private double Distance(int number)
@@ -74,11 +78,11 @@ public partial class YardGarden
         }
     }
 
-    private string? ActionFor(int number) => view?.Plots.FirstOrDefault(p => p.Number == number) switch
+    private string? ActionFor(int number) => land?.Plots.FirstOrDefault(p => p.Number == number) switch
     {
-        { Ready: true } => "harvest",
-        { Crop: "" } => "plant",
-        { Watered: false } => "water",
+        { Ready: true } when !Entry.IsYardGuest => "harvest",
+        { Crop: "" } when !Entry.IsYardGuest => "plant",
+        { Crop.Length: > 0, Ready: false, Watered: false } => "water",
         _ => null
     };
 
@@ -113,7 +117,7 @@ public partial class YardGarden
 
     private async Task TendAsync(int number)
     {
-        if (!Open || Self is null || Locked)
+        if (!Open || Self is null || Locked || land is null)
         {
             return;
         }
@@ -124,9 +128,14 @@ public partial class YardGarden
         }
         plotNumber = number;
         var action = ActionFor(number);
-        if (action is null || (action == "plant" && view?.Crops.Any(c => c.Id == cropId && c.Seeds > 0) != true))
+        if (action is null)
         {
-            hint = action == "plant" ? "种袋里没有这种种子。" : "田地已经湿润，等下一次生长。";
+            hint = Entry.IsYardGuest ? "拜访时只能给未成熟的干燥作物浇水。" : "田地已经湿润，等下一次生长。";
+            return;
+        }
+        if (action == "plant" && view?.Crops.Any(c => c.Id == cropId && c.Seeds > 0) != true)
+        {
+            hint = "种袋里没有这种种子。";
             return;
         }
         hint = null;

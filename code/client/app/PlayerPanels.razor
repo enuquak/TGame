@@ -42,7 +42,7 @@
             <p role="status">正在读取任务…</p>
         }
     </section>
-    <FriendPanel @key="Owner" Main="Main" Owner="@Owner" Stop="Stop" />
+    <FriendPanel @key="Owner" Main="Main" Owner="@Owner" Stop="Stop" CanVisit="CanVisitYard" VisitYard="VisitYard" />
     <MarketPanel Main="Main" Owner="@Owner" Stop="Stop" AssetsChanged="RefreshAsync" />
 </section>
 <MailPanel Main="Main" Owner="@Owner" Stop="Stop" ItemName="ItemName" OnClaimed="RefreshAsync" />

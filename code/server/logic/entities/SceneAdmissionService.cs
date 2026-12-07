@@ -64,10 +64,12 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         }
 
         soul.ApplyCombatStats(request.Combat);
-        var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop);
+        var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop, request.YardOwner, request.YardReceiptOnly);
+        var yardOwner = request.YardOwner.Length > 0 ? request.YardOwner : soul.BaseId;
         return new SceneAdmission
         {
             DirectorySceneId = point.Scene.Id,
+            YardOwner = point.Yard == null ? string.Empty : yardOwner,
             DirectoryEntryId = point.Id,
             BaseId = soul.BaseId,
             SoulId = soul.Id,
@@ -267,7 +269,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         }
 
         stop.ThrowIfCancellationRequested();
-        entry.RetainChallenge();
+        entry.RetainChallenge(soul);
         await entities.DestroyAsync(soul.Id);
         return new SceneAdmission();
     }

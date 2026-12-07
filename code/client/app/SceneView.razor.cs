@@ -23,7 +23,7 @@ public partial class SceneView
     private Task polling = Task.CompletedTask;
     private string? sceneError;
     private string? travelError;
-    private (string Op, string Id)? pendingTravel;
+    private (string Op, string Id, string? Owner)? pendingTravel;
     private YardGarden? yardGarden;
     private (int X, int Y) facing = (0, 1);
     private bool transferring;
@@ -34,6 +34,13 @@ public partial class SceneView
 
     private bool CanTravel => keyboard is not null && !transferring && !retryingWave && pendingTravel is null;
     private bool InWorld => activeEntry.Kind == SceneSnapshot.World;
+    private bool CanLeaveGuestYard => activeEntry.IsYardGuest && sceneError is not null && Main.Connected && !transferring && pendingTravel is null;
+    private string SceneTitle => activeEntry switch
+    {
+        { IsYardGuest: true } => "好友的小院",
+        { IsYard: true } => "农家小院",
+        _ => snapshot?.Name ?? activeEntry.Name
+    };
     private string SceneLabel => TerrainClass switch { "yard" => "河湾小院", "world" => "主场景", _ => "副本" };
     private string TerrainClass => activeEntry.IsYard ? "yard" : activeEntry.Kind.ToLowerInvariant();
     private string PortalLabel => TerrainClass switch { "yard" => "院门", "world" => "副本入口", _ => "返回出口" };
@@ -87,7 +94,7 @@ public partial class SceneView
 
         sceneError = null;
         await polling;
-        await ConnectAsync();
+        await ConnectAsync(renewTicket: true);
     }
 
     private Task EnterYardAsync(Admission source)
@@ -104,17 +111,26 @@ public partial class SceneView
         return TravelAsync(source, "enterYard");
     }
 
-    private async Task TravelAsync(Admission source, string? operation = null)
+    private Task VisitYardAsync(Admission source, string owner)
+    {
+        if (source != activeEntry || !InWorld || !CanTravel || owner == source.BaseId)
+        {
+            return Task.CompletedTask;
+        }
+        return TravelAsync(source, "enterYard", owner);
+    }
+
+    private async Task TravelAsync(Admission source, string? operation = null, string? owner = null)
     {
         if (transferring ||
             source != activeEntry ||
-            (!CanTravel && pendingTravel is null) ||
+            (!CanTravel && !CanLeaveGuestYard && pendingTravel is null) ||
             lifetime.IsCancellationRequested)
         {
             return;
         }
 
-        if (source.IsYard && pendingTravel is null && source.GatePoint is { } gate && snapshot is { } yard &&
+        if (source.IsYard && !source.IsYardGuest && pendingTravel is null && source.GatePoint is { } gate && snapshot is { } yard &&
             DistanceSquared(yard.Self, gate.X, gate.Y) > (double)source.InteractionRadius * source.InteractionRadius)
         {
             actionMessage = "请走近院门再回主场景。";
@@ -122,16 +138,27 @@ public partial class SceneView
         }
         transferring = true;
         travelError = null;
-        pendingTravel ??= (operation ?? (InWorld ? "enterDungeon" : "exitDungeon"), Guid.NewGuid().ToString("N"));
-        var (op, id) = pendingTravel.Value;
+        pendingTravel ??= (operation ?? (InWorld ? "enterDungeon" : "exitDungeon"), Guid.NewGuid().ToString("N"), owner);
+        var (op, id, targetOwner) = pendingTravel.Value;
         StopInput();
         await polling;
         try
         {
-            var reply = await Main.CallAsync(op, new() { ["requestId"] = id, ["version"] = source.Version }, lifetime.Token);
+            var body = new JsonObject { ["requestId"] = id, ["version"] = source.Version };
+            if (targetOwner is not null)
+            {
+                body["owner"] = targetOwner;
+            }
+            var reply = await Main.CallAsync(op, body, lifetime.Token);
             var next = Admission.Read(reply);
             var expectedKind = InWorld ? SceneSnapshot.Dungeon : SceneSnapshot.World;
-            if (next.Version == source.Version || next.Kind != expectedKind || next.IsYard != (op == "enterYard"))
+            var wrongYard = op == "enterYard" && next.YardOwner != (targetOwner ?? source.BaseId);
+            if (next.BaseId != source.BaseId ||
+                next.SoulId != source.SoulId ||
+                next.Version == source.Version ||
+                next.Kind != expectedKind ||
+                next.IsYard != (op == "enterYard") ||
+                wrongYard)
             {
                 throw new InvalidDataException("切场回执与目标不匹配。");
             }
@@ -143,13 +170,13 @@ public partial class SceneView
             pendingTravel = null;
             Console.WriteLine($"Gate 已确认切场 scene={next.SceneId} version={next.Version}");
         }
-        catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "OutOfRange" or "FailedPrecondition" or
-            "PermissionDenied" or "Unauthenticated" or "NotFound" or "AlreadyExists" or "ResourceExhausted" or "Unimplemented")
+        catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "FailedPrecondition" or "PermissionDenied")
         {
-            // 明确拒绝后先重新读取原场景快照，再恢复按键。
-            travelError = ex.Message;
+            // Gate 仅在这三种拒绝下解除待确认切场，其余状态仍须按原目标和请求号重试。
+            travelError = targetOwner is not null && ex.Message == "PermissionDenied"
+                ? "无法拜访这座小院，请刷新好友列表确认关系。" : ex.Message;
             pendingTravel = null;
-            await ConnectAsync(refresh: true);
+            await ConnectAsync(renewTicket: true);
             return;
         }
         catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
@@ -170,25 +197,34 @@ public partial class SceneView
         await ConnectAsync();
     }
 
-    private async Task ConnectAsync(bool refresh = false)
+    private async Task ConnectAsync(bool renewTicket = false)
     {
         sceneError = null;
         snapshot = null;
         StateHasChanged();
         try
         {
-            JsonObject data;
-            if (refresh && scene is { Connected: true })
+            var ticket = activeEntry.Ticket;
+            if (renewTicket)
             {
-                data = await scene.CallAsync("snapshot", new(), lifetime.Token);
-            }
-            else
-            {
-                scene?.Dispose();
-                scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, ScenePath));
-                data = await scene.CallAsync("attach", new() { ["ticket"] = activeEntry.Ticket }, lifetime.Token);
+                // Gate 在切场判定前收回旧票。重选当前角色只重领票据，不能把别的场次接到本页。
+                var receipt = await Main.CallAsync("selectRole", new() { ["id"] = activeEntry.BaseId }, lifetime.Token);
+                var next = Admission.Read(receipt);
+                if (next.BaseId != activeEntry.BaseId ||
+                    next.SoulId != activeEntry.SoulId ||
+                    next.Version != activeEntry.Version ||
+                    next.SceneId != activeEntry.SceneId ||
+                    next.Kind != activeEntry.Kind ||
+                    next.YardOwner != activeEntry.YardOwner)
+                {
+                    throw new InvalidDataException("重新取得的票据与当前角色或场景不符。");
+                }
+                ticket = next.Ticket;
             }
 
+            scene?.Dispose();
+            scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, ScenePath));
+            var data = await scene.CallAsync("attach", new() { ["ticket"] = ticket }, lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             snapshot = SceneSnapshot.Read(data, activeEntry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");
             Console.WriteLine($"Gate 场景已连接 scene={snapshot.SceneId} version={snapshot.Version} self={snapshot.Self.Id} x={Coord(snapshot.Self.X)} y={Coord(snapshot.Self.Y)}");

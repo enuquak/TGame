@@ -42,6 +42,7 @@ message ReleaseScenePlayer {
 }
 
 message EnterDungeon {
+  string yard_owner = 4;
   string dungeon = 1;
   string version = 2;
   string request_id = 3;
@@ -77,6 +78,7 @@ message AdmitPlayer {
 }
 
 message SceneAdmission {
+  string yard_owner = 9;
   // 私有挑战的分配入口，由已登记的 Dungeon 入口在准入成功后填写。
   string directory_scene_id = 6;
   string directory_entry_id = 7;
@@ -90,6 +92,9 @@ message SceneAdmission {
 
 // Base 将请求发送到目标场景入口，SceneSvr 只移交本机已绑定的 Soul。
 message TransferPlayer {
+  string yard_owner = 8;
+  // 好友关系已撤销时，仅可确认此前已提交的同一请求。
+  bool yard_receipt_only = 9;
   PlayerCombatStats combat = 7;
   string base_id = 1;
   string soul_id = 2;

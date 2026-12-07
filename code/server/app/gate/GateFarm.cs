@@ -17,7 +17,8 @@ public sealed partial class ServerGatePlayerBackend : IGateFarm
             Control = Control(Get(scene.SessionId), scene.Player), SceneId = scene.Destination.SceneId,
             Version = scene.Destination.Version, Command = command
         }, stop);
-        if (result.BaseId != scene.Player.BaseId || result.SceneId != scene.Destination.SceneId || result.Version != scene.Destination.Version)
+        var owner = scene.Destination.YardOwner ?? scene.Player.BaseId;
+        if (result.BaseId != owner || result.SceneId != scene.Destination.SceneId || result.Version != scene.Destination.Version)
         {
             throw new RpcException(new Status(StatusCode.DataLoss, "Mismatched farm receipt."));
         }
@@ -30,7 +31,7 @@ internal sealed partial class GateMainSession
     private sealed record FarmInput(string Action, string Version, string RequestId = "", int Plot = 0,
         string Crop = "", int Quantity = 0, long ExpectedRevision = 0);
 
-    private async Task<FarmResult> FarmAsync(GateWire.Request request, GateSceneCall scene, CancellationToken stop)
+    private async Task<object> FarmAsync(GateWire.Request request, GateSceneCall scene, CancellationToken stop)
     {
         var input = request.Read<FarmInput>();
         var combatAction = input.Action is "read-meals" or "eat";
@@ -69,10 +70,24 @@ internal sealed partial class GateMainSession
         {
             GateWire.Required(input.RequestId);
         }
-        return await farm.UseFarmAsync(scene, new FarmCommand
+        var result = await farm.UseFarmAsync(scene, new FarmCommand
         {
             Operation = operation, RequestId = input.RequestId, Plot = input.Plot, Crop = input.Crop,
             Quantity = input.Quantity, ExpectedRevision = input.ExpectedRevision
         }, stop);
+        if (destination.YardOwner == null || destination.YardOwner == scene.Player.BaseId)
+        {
+            return result;
+        }
+
+        // 公共回执单独选字段，避免序列化器把私有库存字段以默认值发给访客。
+        var sprinkler = result.Sprinkler;
+        return new
+        {
+            result.BaseId, result.SceneId, result.Version, result.Revision, result.Day, result.NextDayAt, result.ServerNow,
+            result.RainingToday, result.RainingTomorrow, result.Plots,
+            Crops = result.Crops.Select(crop => new { crop.Id, crop.ProduceName, crop.GrowthDays }),
+            Sprinkler = sprinkler == null ? null : new { sprinkler.Active, sprinkler.Installed, sprinkler.StartsAt, sprinkler.Plots }
+        };
     }
 }

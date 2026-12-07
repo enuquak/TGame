@@ -153,10 +153,14 @@ public sealed partial class SceneSinglePoint
     internal TimeProvider RetentionClock { private get; set; } = TimeProvider.System;
     internal PrivateChallenges? Challenges { get; set; }
 
-    internal void RetainChallenge()
+    internal void RetainChallenge(PlayerSoul? leaving = null)
     {
         if (Properties.HasChallengeId)
         {
+            if (Yard != null && Scene.SnapshotMembers().OfType<PlayerSoul>().Any(member => member != leaving))
+            {
+                return;
+            }
             Properties.ReconnectUntilUnixMs = RetentionClock.GetUtcNow().AddSeconds(Scene.Space.ChallengeRetentionSeconds).ToUnixTimeMilliseconds();
         }
     }

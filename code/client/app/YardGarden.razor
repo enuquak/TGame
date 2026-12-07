@@ -1,13 +1,14 @@
 @inherits FarmPanel
 
 <div class="yard-path" style="@CellStyle(Entry.GatePoint!)" aria-hidden="true"></div>
-<div class="farmstead" data-yard-owner="@Entry.YardOwner" aria-hidden="true" style="@FenceStyle">
+<div class="farmstead" data-yard-owner="@Entry.YardOwner" data-yard-mode="@(Entry.IsYardGuest ? "guest" : "owner")"
+     aria-hidden="true" style="@FenceStyle">
     <div class="hedge"></div><div class="shed"><i></i></div><div class="barrel"></div>
     <i class="orchard"></i><i class="orchard east"></i>
 </div>
 @if (Open)
 {
-    @if (view?.RainingToday == true)
+    @if (land?.RainingToday == true)
     {
         <div class="yard-rain" aria-hidden="true"></div>
     }
@@ -16,12 +17,11 @@
     {
         var number = i + 1;
         var cell = Entry.YardPlots[i];
-        var plot = view?.Plots.FirstOrDefault(p => p.Number == number);
+        var plot = land?.Plots.FirstOrDefault(p => p.Number == number);
         var state = SoilState(plot);
-        var crop = view?.Crops.FirstOrDefault(c => c.Id == plot?.Crop);
         <button type="button" @key="number" class="soil" data-yard-plot="@number" data-x="@cell.X" data-y="@cell.Y"
                 data-state="@state" data-crop="@plot?.Crop" data-wet="@Flag(plot?.Watered)" data-sprinkled="@Flag(plot?.Sprinkled)"
-                data-facing="@Flag(number == facingPlot)" style="@CellStyle(cell)" aria-label="@Describe(number, plot, crop)"
+                data-facing="@Flag(number == facingPlot)" style="@CellStyle(cell)" aria-label="@Describe(number, plot)"
                 @onclick="() => TendAsync(number)">
             <span class="leaves" aria-hidden="true"></span><span class="produce" aria-hidden="true"></span>
             @if (plot?.Sprinkled == true)
@@ -31,20 +31,27 @@
         </button>
     }
     <aside class="yard-tools" aria-label="农具">
-        @if (view is { } farm)
+        @if (land is { } field)
         {
-            <span class="forecast" data-yard-weather="@(farm.RainingToday ? "rain" : "sun")">
-                @(farm.RainingToday ? "☂ 今日雨" : "☀ 今日晴") · 明日@(farm.RainingTomorrow ? "雨" : "晴")
+            <span class="forecast" data-yard-weather="@(field.RainingToday ? "rain" : "sun")">
+                @(field.RainingToday ? "☂ 今日雨" : "☀ 今日晴") · 明日@(field.RainingTomorrow ? "雨" : "晴")
             </span>
-            <label>种袋 <select data-yard-seed @bind="cropId" disabled="@Locked">
-                @foreach (var crop in farm.Crops)
-                {
-                    <option value="@crop.Id">@crop.SeedName × @crop.Seeds</option>
-                }
-            </select></label>
-            @if (!farm.StarterClaimed)
+            @if (view is { } farm)
             {
-                <button data-yard-action="claim" disabled="@Locked" @onclick='() => SendAsync("claim")'>领入门种</button>
+                <label>种袋 <select data-yard-seed @bind="cropId" disabled="@Locked">
+                    @foreach (var crop in farm.Crops)
+                    {
+                        <option value="@crop.Id">@crop.SeedName × @crop.Seeds</option>
+                    }
+                </select></label>
+                @if (!farm.StarterClaimed)
+                {
+                    <button data-yard-action="claim" disabled="@Locked" @onclick='() => SendAsync("claim")'>领入门种</button>
+                }
+            }
+            else
+            {
+                <span>好友帮工 · 走近干燥的作物可浇水</span>
             }
             @if (facingPlot is { } target && ActionFor(target) is { } action)
             {

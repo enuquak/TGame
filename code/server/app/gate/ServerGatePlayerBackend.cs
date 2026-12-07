@@ -180,9 +180,14 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             throw Unavailable("Admission no longer matches the published scene.");
         }
 
+        var yardOwner = request.EnterDungeon?.YardOwner ?? "";
+        if (definition.Yard != null && admission.YardOwner != (yardOwner.Length > 0 ? yardOwner : player.BaseId))
+        {
+            throw Unavailable("小院主人与准入回执不符。");
+        }
         return new GateDestination(admission.SceneId, admission.Version, definition.Kind, definition.Name, host)
         {
-            YardOwner = definition.Yard == null ? null : player.BaseId,
+            YardOwner = definition.Yard == null ? null : admission.YardOwner,
             YardPlots = definition.Yard?.Plots,
             FarmPoint = definition.Kind == SceneKind.World && configuration.Farm?.Scene == definition.Name ? configuration.Farm.Point : null,
             TravelPoint = definition.TravelPoint,

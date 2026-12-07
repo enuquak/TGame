@@ -26,8 +26,14 @@ internal static class RegistrationServices
         if (node.Type == ProcessType.BaseSvr)
         {
             var players = services.GetRequiredService<PlayerService>();
+            var clock = services.GetRequiredService<TimeProvider>();
+            var config = services.GetRequiredService<ServerConfiguration>();
             players.BindRegistration(node);
-            players.BindMarketAssets(node, services.GetRequiredService<ServerConfiguration>(), services.GetRequiredService<TimeProvider>());
+            if (config.FarmYard != null)
+            {
+                players.BindYardHelp(node, services.GetRequiredService<EntityMethods>(), config, clock);
+            }
+            players.BindMarketAssets(node, config, clock);
         }
 
         if (node.Type == ProcessType.DBMgrSvr)
@@ -46,6 +52,17 @@ internal static class RegistrationServices
 
     internal static void BindStorage(ServerNode node, MongoAccountStore storage)
     {
+        node.Methods.Bind<FindFriendYard, CharacterLocation>((peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            return storage.FindFriendYardAsync(request.Visitor, request.Owner, stop);
+        });
+        node.Methods.Bind<FriendYardCommand, FarmResult>(async (peer, request, stop) =>
+        {
+            LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+            var owner = await storage.FindFriendYardAsync(request.Visitor, request.Owner, stop);
+            return await node.CallPeerAsync<FarmResult>(owner.BaseName, new ApplyYardHelp { Visit = request }, stop);
+        });
         node.Methods.Bind<StoredActivity, ActivityPage>((peer, request, stop) =>
         {
             LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);

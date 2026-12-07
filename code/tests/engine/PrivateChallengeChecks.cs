@@ -11,13 +11,12 @@ internal static class PrivateChallengeChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    internal static async Task RunAsync(TestServices services, CancellationToken stop, bool yard = false)
     {
         var config = TestNodes.LoadConfiguration();
         var ids = services.Ids;
         var clock = new Clock();
         var gameClock = new ServerClock();
-        await ids.InitializeAsync(stop);
         await using var logic = new LogicThread(config);
         logic.Start();
         await logic.InvokeAsync(async () =>
@@ -27,14 +26,17 @@ internal static class PrivateChallengeChecks
             var scenes = new SceneInstances(logic, ids, config.SceneSpace);
             var schema = BusinessPropertySchema.Create();
             var points = new SceneSinglePoints(logic, scenes, entities);
-            var definition = config.DefaultDungeon!;
+            var definition = yard ? config.FarmYard! : config.DefaultDungeon!;
             Task<SceneInstance> Open(SceneKind kind, CancellationToken token) =>
-                points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, gameClock), token);
+                points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, gameClock, config.Farm), token);
             using var closing = CancellationTokenSource.CreateLinkedTokenSource(stop);
             var pool = new PrivateChallenges(definition, Open, points, async (point, dungeon, token) =>
             {
                 await point.InitializeResidentsAsync(dungeon, entities, token);
-                await point.InitializeEncounterAsync(dungeon, config.Encounters[dungeon.Name], entities, token);
+                if (config.Encounters.TryGetValue(dungeon.Name, out var waves))
+                {
+                    await point.InitializeEncounterAsync(dungeon, waves, entities, token);
+                }
             }, entities, clock, services.Log, closing.Token);
 
             var running = pool.RunAsync();
@@ -48,6 +50,14 @@ internal static class PrivateChallengeChecks
                 var b = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
                 a.EnterScene(world);
                 b.EnterScene(world);
+                if (yard)
+                {
+                    lobby.Yard = definition.Yard;
+                    var street = (SceneSinglePoint)world.Entry!;
+                    street.Properties.DefinitionName = config.MainScene!.Name;
+                    await CheckYardGuestsAsync(a, b, lobby, street, clock, stop);
+                    return;
+                }
                 await a.TransferAsync(lobby, a.Visit.Version, "start-a", stop);
                 var first = (SceneSinglePoint)a.Scene!.Entry!;
                 try
@@ -121,5 +131,37 @@ internal static class PrivateChallengeChecks
                 await points.CloseAsync(world);
             }
         }, stop);
+    }
+
+    private static async Task CheckYardGuestsAsync(PlayerSoul owner, PlayerSoul guest, SceneSinglePoint lobby,
+        SceneSinglePoint world, Clock clock, CancellationToken stop)
+    {
+        var door = world.FarmDoor!.Value;
+        await owner.Visit.ReportPositionAsync(owner.Visit.Version, _ => Task.FromResult((door.X, door.Y)), stop);
+        await owner.TransferAsync(lobby, owner.Visit.Version, "enter-owner", stop);
+        var version = guest.Visit.Version;
+        await MongoArchiveChecks.ExpectErrorAsync(() =>
+            guest.TransferAsync(lobby, version, "unconfirmed", stop, owner.BaseId, yardReceiptOnly: true), StatusCode.PermissionDenied);
+
+        var entered = await guest.TransferAsync(lobby, version, "visit", stop, owner.BaseId);
+        var confirmed = await guest.TransferAsync(lobby, version, "visit", stop, owner.BaseId, yardReceiptOnly: true);
+        var room = (SceneSinglePoint)owner.Scene!.Entry!;
+        if (entered != confirmed || owner.Scene != guest.Scene || !room.Scene.VisibleTo(owner.Id).Contains(guest))
+        {
+            throw new Exception("同院访客应在主人的 AOI 内，已接纳的拜访在好友关系撤销后仍可确认原回执。");
+        }
+
+        await owner.TransferAsync(world, owner.Visit.Version, "owner-goes-home", stop);
+        clock.Now = clock.Now.AddSeconds(room.Scene.Space.ChallengeRetentionSeconds + 1);
+        if (room.ChallengeExpired() || guest.Scene != room.Scene)
+        {
+            throw new Exception("主人离院后仍有访客，不能回收场景。");
+        }
+        await guest.TransferAsync(world, guest.Visit.Version, "guest-goes-home", stop);
+        clock.Now = clock.Now.AddSeconds(room.Scene.Space.ChallengeRetentionSeconds + 1);
+        if (!room.ChallengeExpired())
+        {
+            throw new Exception("最后一人离院后应开始回收倒计时。");
+        }
     }
 }

@@ -45,6 +45,14 @@ message ApplyFarmCommand {
   string base_id = 1;
   FarmCommand command = 2;
 }
+// 客人取自当前 Soul，主人取自所在小院的 SinglePoint。
+message FriendYardCommand {
+  string visitor = 1;
+  string owner = 2;
+  FarmCommand command = 3;
+}
+message ApplyYardHelp { FriendYardCommand visit = 1; }
+message FindFriendYard { string visitor = 1; string owner = 2; }
 message FarmPlotView {
   int32 number = 1;
   string crop = 2;

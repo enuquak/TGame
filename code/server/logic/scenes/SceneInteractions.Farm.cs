@@ -1,3 +1,4 @@
+using Google.Protobuf;
 using Grpc.Core;
 using TGame.Business;
 using TGame.Server.Engine;
@@ -26,13 +27,15 @@ public sealed partial class SceneInteractions
         {
             return await UseCombatMealAsync(peer, request, actor, point, stop);
         }
+        var owner = actor.BaseId;
         if (point.Yard is { } yard)
         {
-            if (point.Properties.ChallengeOwner != actor.BaseId)
-            {
-                throw AccountDirectory.Error(StatusCode.PermissionDenied, "小院只能由主人操作。");
-            }
+            owner = point.Properties.ChallengeOwner;
             var cmd = request.Command;
+            if (owner != actor.BaseId && cmd.Operation is not (FarmOperation.Read or FarmOperation.Water))
+            {
+                throw AccountDirectory.Error(StatusCode.PermissionDenied, "客人只能查看田地和浇水。");
+            }
             if (cmd.Operation is FarmOperation.Plant or FarmOperation.Water or FarmOperation.Harvest)
             {
                 if (cmd.Plot < 1 || cmd.Plot > yard.Plots.Count)
@@ -55,10 +58,18 @@ public sealed partial class SceneInteractions
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "No farm in this scene."));
         }
 
-        // 私人田产始终按已受控角色路由，菜圃坐标不创建场景居民。
-        var result = await routes.CallAsync<FarmResult>(actor.BaseId,
-            new ApplyFarmCommand { BaseId = actor.BaseId, Command = request.Command }, stop);
-        if (result.BaseId != actor.BaseId)
+        // 主人来自当前小院，客人来自受控 Soul，两者都不从客户端命令读取。
+        IMessage command;
+        if (actor.BaseId != owner)
+        {
+            command = new FriendYardCommand { Visitor = actor.BaseId, Owner = owner, Command = request.Command };
+        }
+        else
+        {
+            command = new ApplyFarmCommand { BaseId = owner, Command = request.Command };
+        }
+        var result = await routes.CallAsync<FarmResult>(actor.BaseId, command, stop);
+        if (result.BaseId != owner)
         {
             throw new RpcException(new Status(StatusCode.DataLoss, "Mismatched farm owner."));
         }

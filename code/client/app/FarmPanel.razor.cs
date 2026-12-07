@@ -7,6 +7,7 @@ namespace TGame.Client;
 
 public partial class FarmPanel : IDisposable
 {
+    private const int YardReadIntervalMs = 750;
     [Parameter, EditorRequired] public Admission Entry { get; set; } = default!;
     [Parameter] public GateChannel? Channel { get; set; }
     [Parameter] public CancellationToken Stop { get; set; }
@@ -14,7 +15,8 @@ public partial class FarmPanel : IDisposable
     [Parameter] public EventCallback Close { get; set; }
     [Parameter] public EventCallback InventoryChanged { get; set; }
 
-    private protected FarmView? view;
+    private protected FarmLand? land;
+    private protected FarmView? view => land as FarmView;
     private protected JsonObject? pending;
     private protected string? error;
     private protected string cropId = "";
@@ -29,7 +31,7 @@ public partial class FarmPanel : IDisposable
     private long refreshAt = long.MaxValue;
     private long receivedAt;
     private long SecondsUntil(long unixMs) => Math.Max(0, unixMs - view!.ServerNow - (Environment.TickCount64 - receivedAt) + 999) / 1000;
-    private FarmPlot? Plot => view?.Plots.FirstOrDefault(p => p.Number == plotNumber);
+    private FarmPlot? Plot => land?.Plots.FirstOrDefault(p => p.Number == plotNumber);
     private FarmCrop? Crop => view?.Crops.FirstOrDefault(c => c.Id == cropId);
     private FarmJarRecipe? JarRecipe => view?.JarRecipes?.FirstOrDefault(r => r.Crop == cropId);
 
@@ -39,14 +41,15 @@ public partial class FarmPanel : IDisposable
         {
             opening++;
             wasOpen = Open;
-            view = null;
+            land = null;
             error = null;
             needRead = Open;
             refreshAt = long.MaxValue;
         }
 
-        // 场景已有快照节拍；只在打开或跨过服务端给定的换日边界时请求。
-        if (Open && !busy && (needRead || Environment.TickCount64 >= refreshAt))
+        // 小院里的帮工会改变地块，复用场景快照节拍；原菜圃仍按换日刷新。
+        var yardDue = Entry.IsYard && land is not null && pending is null && Environment.TickCount64 - receivedAt >= YardReadIntervalMs;
+        if (Open && !busy && (needRead || yardDue || Environment.TickCount64 >= refreshAt))
         {
             await SendAsync("read");
         }
@@ -56,6 +59,10 @@ public partial class FarmPanel : IDisposable
     {
         var channel = Channel;
         if (!Open || busy || disposed || channel?.Connected != true || Stop.IsCancellationRequested)
+        {
+            return;
+        }
+        if (Entry.IsYardGuest && action is not ("read" or "water" or "retry"))
         {
             return;
         }
@@ -71,14 +78,14 @@ public partial class FarmPanel : IDisposable
         }
         else
         {
-            if (pending is not null || view is null || !CanSubmit(action, recipe))
+            if (pending is not null || land is null || !CanSubmit(action, recipe))
             {
                 return;
             }
 
             body = new()
             {
-                ["action"] = action, ["version"] = Entry.Version, ["expectedRevision"] = view.Revision,
+                ["action"] = action, ["version"] = Entry.Version, ["expectedRevision"] = land.Revision,
                 ["requestId"] = Guid.NewGuid().ToString("N")
             };
             if (action is "plant" or "water" or "harvest")
@@ -112,8 +119,13 @@ public partial class FarmPanel : IDisposable
         {
             // Gate 将 JSON 挂到请求封装上；保留原始参数供未知结果原样确认。
             var result = await channel.CallAsync("farm", (JsonObject)body.DeepClone(), Stop);
-            var next = result.Deserialize(FarmJson.Default.FarmView) ?? throw Wire.Missing("farm");
-            if (next.BaseId != Entry.BaseId || next.SceneId != Entry.SceneId || next.Version != Entry.Version)
+            FarmLand? next = Entry.IsYardGuest
+                ? result.Deserialize(FarmJson.Default.GuestFarmView)
+                : result.Deserialize(FarmJson.Default.FarmView);
+            if (next is null ||
+                next.BaseId != (Entry.YardOwner ?? Entry.BaseId) ||
+                next.SceneId != Entry.SceneId ||
+                next.Version != Entry.Version)
             {
                 throw new InvalidDataException("菜圃回执与当前角色或场景不符。");
             }
@@ -123,28 +135,28 @@ public partial class FarmPanel : IDisposable
                 return;
             }
             var wrote = action != "read";
-            var newDay = view is not null && next.Day > view.Day;
+            var newDay = land is not null && next.Day > land.Day;
             if (wrote)
             {
                 pending = null;
             }
             if (generation == opening && Open && Channel == channel)
             {
-                view = next;
-                if (Crop is null)
+                land = next;
+                if (view is { } ownerFarm && Crop is null)
                 {
-                    cropId = next.Crops.FirstOrDefault()?.Id ?? "";
+                    cropId = ownerFarm.Crops.FirstOrDefault()?.Id ?? "";
                 }
                 if (Plot is null)
                 {
                     plotNumber = next.Plots.FirstOrDefault()?.Number ?? 1;
                 }
                 var boundary = next.HasNextDay ? next.NextDayAt : long.MaxValue;
-                if (next.Furnace is { Ready: false, ReadyAt: > 0 } furnace)
+                if (view?.Furnace is { Ready: false, ReadyAt: > 0 } furnace)
                 {
                     boundary = Math.Min(boundary, furnace.ReadyAt);
                 }
-                if (next.Jar is { Ready: false } batch)
+                if (view?.Jar is { Ready: false } batch)
                 {
                     boundary = Math.Min(boundary, batch.ReadyAt);
                 }
@@ -155,7 +167,7 @@ public partial class FarmPanel : IDisposable
                 // 幂等重试可能返回原先的结果，再读一次最新的日历与库存。
                 needRead = action == "retry";
             }
-            if (wrote || newDay)
+            if (!Entry.IsYardGuest && (wrote || newDay))
             {
                 await InventoryChanged.InvokeAsync();
             }
@@ -166,15 +178,22 @@ public partial class FarmPanel : IDisposable
         catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "OutOfRange" or
             "FailedPrecondition" or "Aborted" or "PermissionDenied" or "ResourceExhausted" or "NotFound" or "AlreadyExists")
         {
-            if (action != "read")
+            var revoked = Entry.IsYardGuest && ex.Message == "PermissionDenied";
+            if (action != "read" || revoked)
             {
                 pending = null;
             }
             if (generation == opening)
             {
-                view = null;
+                land = null;
                 refreshAt = long.MaxValue;
-                error = $"操作被拒绝（{ex.Message}），请靠近菜圃并刷新。";
+                needRead = Entry.IsYard && action != "read" && ex.Message == "Aborted";
+                error = ex.Message switch
+                {
+                    "PermissionDenied" when revoked => "这座小院的访问权限已撤销，可返回主场景。",
+                    "Aborted" when needRead => "田况已变化，正在重新查看。",
+                    _ => $"操作被拒绝（{ex.Message}），请靠近菜圃并刷新。"
+                };
             }
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or WebSocketException or
@@ -183,8 +202,13 @@ public partial class FarmPanel : IDisposable
             if (generation == opening)
             {
                 refreshAt = long.MaxValue;
-                view = null;
+                land = null;
                 error = pending is null ? "未能读取菜圃，请刷新。" : "本次操作结果待确认。";
+                if (Entry.IsYard && action == "read" && pending is null && ex is GateRejectedException { Message: "Unavailable" })
+                {
+                    refreshAt = Environment.TickCount64 + YardReadIntervalMs;
+                    error = "田况暂时不可用，正在重连。";
+                }
             }
         }
         finally

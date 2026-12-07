@@ -11,6 +11,8 @@ public partial class FriendPanel
     [Parameter, EditorRequired] public GateChannel Main { get; set; } = default!;
     [Parameter, EditorRequired] public string Owner { get; set; } = "";
     [Parameter] public CancellationToken Stop { get; set; }
+    [Parameter] public bool CanVisit { get; set; }
+    [Parameter] public EventCallback<string> VisitYard { get; set; }
 
     private readonly List<Row> rows = [];
     private string cursor = "";

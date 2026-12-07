@@ -12,6 +12,25 @@ internal sealed partial class MongoAccountStore
     private static readonly FilterDefinitionBuilder<BsonDocument> FriendFilter = Builders<BsonDocument>.Filter;
     private Task? friendIndex;
 
+    internal Task<CharacterLocation> FindFriendYardAsync(string visitor, string owner, CancellationToken stop) => ConfirmAsync(async storage =>
+    {
+        var key = FriendRelationship.PairKey(visitor, owner);
+        var friends = storage.Characters.Database.GetCollection<BsonDocument>(options.CharacterCollectionName + EntityStorageOptions.FriendCollectionSuffix);
+        var accepted = FriendFilter.Eq("_id", key) & FriendFilter.Eq("status", (int)FriendStatus.Accepted);
+        if (!await friends.Find(accepted).AnyAsync(stop))
+        {
+            throw AccountDirectory.Error(StatusCode.PermissionDenied, "只有已确认的好友才能拜访小院。");
+        }
+
+        var character = FriendFilter.Eq("playerId", owner) & FriendFilter.Ne("soulId", "");
+        var row = await storage.Characters.Find(character).FirstOrDefaultAsync(stop);
+        if (row == null)
+        {
+            throw AccountDirectory.Error(StatusCode.NotFound, "小院主人不存在。");
+        }
+        return Location(row);
+    });
+
     internal Task<FriendResult> FriendsAsync(StoredFriends request, CancellationToken stop) => ConfirmAsync(async storage =>
     {
         var owner = request.Owner;

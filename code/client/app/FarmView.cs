@@ -18,16 +18,34 @@ internal sealed record ChickenCoop(bool Built, long ReadyAt, bool Ready, int Woo
 {
     public string Status => this switch { { Ready: true } => "鸡蛋可收取", { ReadyAt: > 0 } => "已喂养，换日后产蛋", _ => "母鸡等待喂养" };
 }
+internal abstract record FarmLand(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
+    long ServerNow, long Revision, FarmPlot[] Plots, bool RainingToday, bool RainingTomorrow)
+{
+    public bool HasNextDay => NextDayAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+    public abstract string? ProduceName(string id);
+}
+
+internal sealed record YardCrop(string Id, string ProduceName);
+internal sealed record GuestFarmView(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
+    long ServerNow, long Revision, FarmPlot[] Plots, bool RainingToday = false, bool RainingTomorrow = false,
+    YardCrop[]? Crops = null)
+    : FarmLand(BaseId, SceneId, Version, Day, NextDayAt, ServerNow, Revision, Plots, RainingToday, RainingTomorrow)
+{
+    public override string? ProduceName(string id) => Crops?.FirstOrDefault(c => c.Id == id)?.ProduceName;
+}
+
 internal sealed record FarmView(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
     long ServerNow, long Revision, bool StarterClaimed, string CurrencyName, long Coins, long PendingCoins,
     FarmPlot[] Plots, FarmCrop[] Crops, FarmJarRecipe[]? JarRecipes = null, FarmJarBatch? Jar = null,
     bool RainingToday = false, bool RainingTomorrow = false, FarmFurnace? Furnace = null, FarmSprinkler? Sprinkler = null,
     ChickenCoop? Coop = null, MealView[]? Meals = null)
+    : FarmLand(BaseId, SceneId, Version, Day, NextDayAt, ServerNow, Revision, Plots, RainingToday, RainingTomorrow)
 {
-    public bool HasNextDay => NextDayAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
+    public override string? ProduceName(string id) => Crops.FirstOrDefault(c => c.Id == id)?.ProduceName;
 }
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     RespectRequiredConstructorParameters = true, RespectNullableAnnotations = true)]
 [JsonSerializable(typeof(FarmView))]
+[JsonSerializable(typeof(GuestFarmView))]
 internal partial class FarmJson : JsonSerializerContext;

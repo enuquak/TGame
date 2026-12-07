@@ -130,6 +130,12 @@ internal static partial class FarmChecks
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
         };
 
+        if (mode == "--yard-visits")
+        {
+            await CheckYardHelpAsync(config, clock, logic, players, entities, initialPlayer, Send, stop);
+            await PrivateChallengeChecks.RunAsync(services, stop, yard: true);
+            return;
+        }
         if (mode == "--harvest-fair")
         {
             await CheckFairAsync(config, clock, writes, logic, players, entities, initialPlayer, store, execute, mailbox, services.Log, stop);

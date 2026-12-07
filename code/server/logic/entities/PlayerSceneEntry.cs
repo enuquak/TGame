@@ -5,7 +5,7 @@ using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
 
-public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDirectory directory, IEntityCalls calls)
+public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDirectory directory, IEntityCalls calls, ServerNode? node = null)
 {
     public void Bind(EntityMethods methods)
     {
@@ -27,7 +27,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         }, null, stop);
     }
 
-    public Task<SceneAdmission> EnterDungeonAsync(Player player, EnterDungeon request, CancellationToken stop = default)
+    public async Task<SceneAdmission> EnterDungeonAsync(Player player, EnterDungeon request, CancellationToken stop = default)
     {
         var dungeon = configuration.DefaultDungeon;
         if (request.Dungeon.Length > 0)
@@ -45,7 +45,29 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Dungeon belongs to another host."));
         }
 
-        return TransferAsync(player, dungeon, request.Version, request.RequestId, stop);
+        bool receiptOnly = false;
+        if (request.YardOwner.Length > 0)
+        {
+            if (dungeon.Yard == null || !IdText.IsValid(request.YardOwner) || player.Id == request.YardOwner)
+            {
+                throw AccountDirectory.Error(StatusCode.InvalidArgument, "好友拜访需要对方的小院。");
+            }
+            if (node == null)
+            {
+                throw AccountDirectory.Error(StatusCode.Unavailable, "好友服务暂不可用。");
+            }
+            try
+            {
+                await node.CallPeerAsync<CharacterLocation>(PlayerService.FriendStorage(node),
+                    new FindFriendYard { Visitor = player.Id, Owner = request.YardOwner }, stop);
+            }
+            catch (RpcException error) when (error.StatusCode is StatusCode.PermissionDenied or StatusCode.NotFound)
+            {
+                // Scene 也许已接纳上一次请求，只是回执丢失。允许确认该结果以便访客正常退出。
+                receiptOnly = true;
+            }
+        }
+        return await TransferAsync(player, dungeon, request.Version, request.RequestId, stop, request.YardOwner, receiptOnly);
     }
 
     public Task<SceneAdmission> ExitDungeonAsync(Player player, ExitDungeon request, CancellationToken stop = default) =>
@@ -55,7 +77,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         throw new RpcException(new Status(StatusCode.Unavailable, "No main scene is configured."));
 
     private Task<SceneAdmission> TransferAsync(Player player, SceneDefinition target, string version, string requestId,
-        CancellationToken stop)
+        CancellationToken stop, string yardOwner = "", bool yardReceiptOnly = false)
     {
         if (!IdText.IsValid(version) || string.IsNullOrWhiteSpace(requestId))
         {
@@ -64,6 +86,8 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
 
         return CallEntryAsync(player, target, location => new TransferPlayer
         {
+            YardOwner = yardOwner,
+            YardReceiptOnly = yardReceiptOnly,
             BaseId = player.BaseId,
             SoulId = player.SoulId,
             SceneId = location.SceneId,

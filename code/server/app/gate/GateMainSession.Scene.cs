@@ -19,7 +19,8 @@ internal sealed partial class GateMainSession
     private sealed record RetryWave(string Version, string RequestId, string RetryToken);
     private sealed record Move(double Dx, double Dy, long Sequence, string Version);
     private sealed record Change(string Version, string RequestId);
-    private sealed record Transition(Change Request, SceneKind Target, bool Yard);
+    private sealed record YardChange(string Version, string RequestId, string Owner = "");
+    private sealed record Transition(Change Request, SceneKind Target, bool Yard, string Owner);
 
     private static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MaxMoveInterval = TimeSpan.FromMilliseconds(250);
@@ -36,9 +37,24 @@ internal sealed partial class GateMainSession
 
     private async Task<object> ChangeAsync(GateWire.Request request, SceneKind target, CancellationToken stop, bool yard = false)
     {
-        var change = request.Read<Change>();
+        var owner = string.Empty;
+        Change change;
+        if (yard)
+        {
+            var input = request.Read<YardChange>();
+            owner = input.Owner;
+            if (owner == null || (owner.Length != 0 && !IdText.IsValid(owner)))
+            {
+                throw GateWire.Invalid();
+            }
+            change = new Change(input.Version, input.RequestId);
+        }
+        else
+        {
+            change = request.Read<Change>();
+        }
         GateWire.Required(change.RequestId);
-        var transition = new Transition(change, target, yard);
+        var transition = new Transition(change, target, yard, owner);
         if (pendingChange == null && transition == lastChange)
         {
             return Receipt();
@@ -60,7 +76,7 @@ internal sealed partial class GateMainSession
             if (yard)
             {
                 var yards = backend as IGateFarmYard ?? throw GateWire.WrongState();
-                next = await yards.EnterYardAsync(scene, change.RequestId, stop);
+                next = await yards.EnterYardAsync(scene, owner, change.RequestId, stop);
             }
             else
             {

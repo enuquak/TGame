@@ -23,6 +23,11 @@
             <strong>@row.Name</strong> <small>@row.OtherId</small>
             @if (row.Status == "Accepted")
             {
+                @if (CanVisit)
+                {
+                    <button data-visit-yard="@row.OtherId" disabled="@busy"
+                            @onclick="() => VisitYard.InvokeAsync(row.OtherId)">拜访小院</button>
+                }
                 <button disabled="@busy" @onclick='() => ChangeAsync("remove", row)'>移除好友</button>
             }
             else if (row.Incoming)

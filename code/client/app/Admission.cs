@@ -16,6 +16,7 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
     public string? YardOwner { get; init; }
     public IReadOnlyList<MapPoint> YardPlots { get; init; } = [];
     public bool IsYard => Kind == SceneSnapshot.Dungeon && !string.IsNullOrEmpty(YardOwner);
+    public bool IsYardGuest => IsYard && YardOwner != BaseId;
     public MapPoint? GatePoint => TravelPoint ?? (IsYard ? YardDoor : null);
     private static readonly MapPoint YardDoor = new(0, 0);
     public int InteractionRadius { get; init; }
