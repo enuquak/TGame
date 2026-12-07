@@ -115,7 +115,14 @@
                     {
                         <button type="button" class="actor-target" aria-label="选择 @entity.Name"
                                 aria-pressed="@(entity.Id == selectedId ? "true" : "false")">
-                            <img @key="spriteKey" src="@Sprite(entity, false)" alt="" draggable="false" />
+                            @if (entity.Kind == "ore")
+                            {
+                                <span class="ore-vein" aria-hidden="true"></span>
+                            }
+                            else
+                            {
+                                <img @key="spriteKey" src="@Sprite(entity, false)" alt="" draggable="false" />
+                            }
                         </button>
                     }
                     else

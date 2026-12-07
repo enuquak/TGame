@@ -30,6 +30,7 @@ message PlayerAttributes {
   SavedFarmJar farm_jar = 66 [(persistent) = true];
   // 请求号在同一角色内永久绑定原收集板，世界入口重建也不能重复扣包。
   map<string, SavedDockDebit> dock_debits = 70 [(persistent) = true];
+  SavedFurnaceBatch furnace = 80 [(persistent) = true];
 }
 
 message SavedDockDebit {
@@ -37,6 +38,11 @@ message SavedDockDebit {
   optional string item_id = 2;
   optional int32 quantity = 3;
   optional bool paid = 4;
+}
+
+message SavedFurnaceBatch {
+  optional string bar_item = 1;
+  optional int64 ready_at = 2;
 }
 
 message SavedFarmJar {

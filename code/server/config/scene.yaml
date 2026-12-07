@@ -40,6 +40,7 @@ scenes:
       - { key: pine, itemId: wood, capacity: 3, refillSeconds: 30, kind: Tree, name: 岩根木, x: -3, y: 2 }
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 洞蕨, x: 1, y: -3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
+      - { key: copper-vein, itemId: copper_ore, capacity: 4, refillSeconds: 12, kind: Ore, name: 铜矿脉, x: -2, y: 1 }
 
 sceneSpace:
   challengeRetentionSeconds: 120

@@ -97,6 +97,7 @@ public sealed partial class ServerConfiguration
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
+            Furnace = ParseFurnace(document.Furnace),
             Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };
     }

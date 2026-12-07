@@ -17,7 +17,7 @@ public sealed record SceneDefinition(string Name, SceneKind Kind, string Host)
 
 public readonly record struct GridCell(int X, int Y);
 
-public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish }
+public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish, Ore }
 
 public sealed record FishingOptions
 {
@@ -48,7 +48,7 @@ public sealed record SceneSpawn
     public int Capacity { get; init; }
     public int RefillSeconds { get; init; }
     public FishingOptions? Fishing { get; init; }
-    public bool IsResource => Kind is SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish;
+    public bool IsResource => Kind is SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish or SpawnKind.Ore;
 
     internal void Validate(string scene, HashSet<string> keys)
     {

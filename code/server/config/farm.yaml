@@ -2,6 +2,7 @@ farm:
   scene: MainWorld
   point: { x: -5, y: -2 }
   plotCount: 4
+  furnace: { oreItem: copper_ore, barItem: copper_bar, oreCost: 2, days: 1 }
   daySeconds: 45
   weatherCycle: [晴, 晴, 雨]
   crops:

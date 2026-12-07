@@ -88,6 +88,24 @@
                     </div>
                 }
             </fieldset>
+            @if (farm.Furnace is { } furnace)
+            {
+                <fieldset data-furnace data-state="@furnace.State"
+                          disabled="@(busy || pending is not null)">
+                    <legend>矿石熔炉</legend>
+                    @if (furnace.OreCost > 0)
+                    {
+                        <p>@furnace.OreName × @furnace.OreCost → @furnace.BarName × 1，经过 @furnace.Days 次换日可取。</p>
+                        <p>矿石 @furnace.Ore · 锭 @furnace.Bars</p>
+                    }
+                    @if (furnace.ReadyAt > 0)
+                    {
+                        <p role="status">@(furnace.Ready ? $"{furnace.BarName}已炼成" : $"正在熔炼，剩 {SecondsUntil(furnace.ReadyAt)} 秒")</p>
+                    }
+                    <button data-farm-action="light-furnace" disabled='@(!CanSubmit("light-furnace"))' @onclick='() => SendAsync("light-furnace")'>投矿生火</button>
+                    <button data-farm-action="collect-bar" disabled='@(!CanSubmit("collect-bar"))' @onclick='() => SendAsync("collect-bar")'>收取金属锭</button>
+                </fieldset>
+            }
             @if (farm.JarRecipes is { Length: > 0 } || farm.Jar is not null)
             {
                 <fieldset data-preserves-jar data-state="@(farm.Jar switch { null => "empty", { Ready: true } => "ready", _ => "processing" })"

@@ -72,7 +72,7 @@ public sealed partial class SceneSinglePoint
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
             SpawnKind.Monster => CreateMonster(id, spawn),
-            SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish => CreateResource(id, spawn),
+            _ when spawn.IsResource => CreateResource(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);
 

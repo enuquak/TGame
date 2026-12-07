@@ -48,6 +48,11 @@
 .actor[data-kind="fishing"] .actor-target { position: relative; }
 .actor[data-deep-fishing] .nameplate { background: #123c54; border-color: #a2e1e8; }
 .actor[data-deep-fishing] .actor-target { border-bottom: 3px double #b2f5fa; border-radius: 50%; background: #154962bb; }
+.actor[data-kind="ore"] .actor-target { width: var(--unit); height: var(--unit); }
+.ore-vein { display: block; width: 100%; height: 85%; clip-path: polygon(0 75%, 12% 37%, 37% 20%, 56% 30%, 71% 5%, 93% 38%, 100% 83%, 74% 95%, 26% 100%);
+    background: radial-gradient(ellipse at 64% 43%, #ffd5a3 0 5%, #b5643a 6% 13%, transparent 14%),
+        radial-gradient(ellipse at 35% 65%, #ffc48f 0 6%, #aa5935 7% 15%, transparent 16%),
+        linear-gradient(145deg, #9ba0af 5%, #545667 47%, #343647 70%, #666773); }
 /* 鱼群贴图旁立起岸竿，漂体下沉和文字同时提示咬钩。 */
 .actor[data-kind="fishing"] .actor-target::before {
     content: ""; position: absolute; left: 14%; bottom: 7%; height: 94%; width: 4px;

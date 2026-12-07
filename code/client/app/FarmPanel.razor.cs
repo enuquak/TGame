@@ -136,6 +136,10 @@ public partial class FarmPanel : IDisposable
                     plotNumber = next.Plots.FirstOrDefault()?.Number ?? 1;
                 }
                 var boundary = next.HasNextDay ? next.NextDayAt : long.MaxValue;
+                if (next.Furnace is { Ready: false, ReadyAt: > 0 } furnace)
+                {
+                    boundary = Math.Min(boundary, furnace.ReadyAt);
+                }
                 if (next.Jar is { Ready: false } batch)
                 {
                     boundary = Math.Min(boundary, batch.ReadyAt);
@@ -195,6 +199,8 @@ public partial class FarmPanel : IDisposable
         "ship" => Crop is { } crop && quantity > 0 && quantity <= crop.Produce,
         "put-jar" => view?.Jar is null && JarRecipe is not null && Crop is { Produce: > 0 },
         "collect-jar" => view?.Jar is { Ready: true },
+        "light-furnace" => view?.Furnace is { ReadyAt: 0, OreCost: > 0 } furnace && furnace.Ore >= furnace.OreCost,
+        "collect-bar" => view?.Furnace is { Ready: true },
         "ship-jar" => JarRecipe is { } recipe && jarQuantity > 0 && jarQuantity <= recipe.Stock,
         _ => false
     };

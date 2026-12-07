@@ -15,6 +15,8 @@ enum FarmOperation {
   FARM_OPERATION_JAR_START = 8;
   FARM_OPERATION_JAR_COLLECT = 9;
   FARM_OPERATION_JAR_SHIP = 10;
+  FARM_OPERATION_LIGHT_FURNACE = 30;
+  FARM_OPERATION_COLLECT_BAR = 31;
 }
 
 // 写命令携带上次读到的菜圃版本。地块从 1 开始编号。
@@ -74,6 +76,18 @@ message FarmResult {
   FarmJarBatchView jar = 15;
   bool raining_today = 20;
   bool raining_tomorrow = 21;
+  FurnaceView furnace = 30;
+}
+
+message FurnaceView {
+  string ore_name = 1;
+  string bar_name = 2;
+  int32 ore_cost = 3;
+  int32 days = 4;
+  int64 ore = 5;
+  int64 bars = 6;
+  optional int64 ready_at = 7;
+  bool ready = 8;
 }
 
 message FarmJarRecipeView {

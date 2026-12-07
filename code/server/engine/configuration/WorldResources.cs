@@ -50,7 +50,7 @@ public sealed partial class ServerConfiguration
         {
             if (string.IsNullOrWhiteSpace(id) ||
                 template is null ||
-                template.Kind is not (SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish) ||
+                template.Kind is not (SpawnKind.Tree or SpawnKind.Grass or SpawnKind.Fish or SpawnKind.Ore) ||
                 string.IsNullOrWhiteSpace(template.Name) ||
                 string.IsNullOrWhiteSpace(template.ItemId) ||
                 !Items.ContainsKey(template.ItemId) ||

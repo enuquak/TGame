@@ -12,7 +12,7 @@ public partial class SceneView
     private readonly Dictionary<string, string> pendingActions = new(StringComparer.Ordinal);
     private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId)
         ?? (pendingAttack?.Id == selectedId ? pendingAttack : null);
-    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or FishingKind or "npc" or "monster";
+    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "ore" or FishingKind or "npc" or "monster";
     private string ActionLabel(SceneEntity target)
     {
         if (target.Kind == FishingKind)
@@ -33,6 +33,7 @@ public partial class SceneView
         {
             "npc" => "交谈",
             "monster" => "攻击",
+            "ore" => "采矿",
             _ => "采集"
         };
     }

@@ -42,6 +42,10 @@ public sealed partial class Player
             {
                 TradeFarm(cmd, farm.Crops[cmd.Crop], config.MarketCurrency!, now, nextDay);
             }
+            else if (cmd.Operation is FarmOperation.LightFurnace or FarmOperation.CollectBar)
+            {
+                ChangeFurnace(cmd.Operation, farm, now, nextDay);
+            }
             else if (cmd.Operation is FarmOperation.JarStart or FarmOperation.JarCollect or FarmOperation.JarShip)
             {
                 ChangeFarmJar(cmd, farm, now, nextDay);
@@ -99,6 +103,7 @@ public sealed partial class Player
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
             FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
             FarmOperation.JarCollect => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.LightFurnace or FarmOperation.CollectBar => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.JarShip => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity > 0,
             FarmOperation.Water or FarmOperation.Harvest => validPlot && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             _ => false
@@ -228,6 +233,7 @@ public sealed partial class Player
             });
         }
         AddFarmJarView(result, config, farm, now);
+        AddFurnaceView(result, config, farm, now);
         return result;
     }
 }

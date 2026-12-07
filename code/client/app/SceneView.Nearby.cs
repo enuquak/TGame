@@ -54,7 +54,7 @@ public partial class SceneView
         var self = snapshot!.Self;
         var radius = (double)activeEntry.InteractionRadius;
         var targets = snapshot.Entities
-            .Where(actor => actor.Kind is "npc" or "tree" or "grass" or "fish" or FishingKind)
+            .Where(actor => actor.Kind is "npc" or "tree" or "grass" or "fish" or "ore" or FishingKind)
             .Select(actor => new Nearby(actor, DistanceSquared(self, actor.X, actor.Y)));
         if (activeEntry.TravelPoint is { } point)
         {
