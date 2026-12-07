@@ -2,6 +2,7 @@ syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
 import "fishing.proto";
+import "dock.proto";
 
 message GetSceneView {
   string soul_id = 1;
@@ -95,4 +96,5 @@ message SceneView {
   // 只有使用露天菜圃日历的世界才发送天气。
   optional bool raining = 14;
   FishingFloat fishing = 22;
+  DockBoardMarker dock_board = 24;
 }

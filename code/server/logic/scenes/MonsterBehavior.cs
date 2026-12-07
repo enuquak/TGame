@@ -127,6 +127,10 @@ public sealed partial class SceneSinglePoint
         var monsters = RunMonstersAsync(GameClock, lifetime.Token);
         var waves = RunWavesAsync(entities, lifetime.Token);
         var workers = new List<Task> { refills, monsters, waves };
+        if (DockOptions != null && PayDock != null)
+        {
+            workers.Add(RunDockRecoveryAsync(lifetime.Token));
+        }
         if (Scene.Partitions is { } partitions)
         {
             workers.Add(partitions.RunSamplingAsync(TimeProvider.System, lifetime.Token));

@@ -60,6 +60,14 @@
                             @onclick="() => OpenFarm(renderedEntry)"></button>
                 </div>
             }
+            @if (snapshot.DockBoard is { } board)
+            {
+                <div class="actor dock-marker" style="@MapStyle(board.X, board.Y)" data-x="@board.X" data-y="@board.Y">
+                    <span class="nameplate">旧码头</span>
+                    <button type="button" data-dock-board aria-label="打开码头收集板" disabled="@(!CanUseNearby)"
+                            @onclick="() => OpenDock(renderedEntry)"></button>
+                </div>
+            }
             @if (activeEntry.TravelPoint is { } point)
             {
                 <div class="actor travel-point" style="@MapStyle(point.X, point.Y)" data-x="@point.X" data-y="@point.Y">
@@ -129,6 +137,12 @@
     {
         <FarmPanel @key="renderedEntry" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
                    Open="@(farmOpen && NearFarm && CanUseNearby)" Close="() => farmOpen = false"
+                   InventoryChanged="RefreshFarmInventoryAsync" />
+    }
+    @if (snapshot?.DockBoard is { } dock)
+    {
+        <DockPanel @key="(renderedEntry, typeof(DockPanel))" Entry="renderedEntry" Marker="dock" Channel="scene" Stop="lifetime.Token"
+                   Open="@(dockOpen && NearDock && CanUseNearby)" Close="() => dockOpen = false"
                    InventoryChanged="RefreshFarmInventoryAsync" />
     }
     @if (snapshot?.Combat is { Down: true } fallen)

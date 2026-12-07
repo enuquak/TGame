@@ -1,0 +1,69 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum DockStage {
+  DOCK_STAGE_RUINED = 0;
+  DOCK_STAGE_FRAME = 1;
+  DOCK_STAGE_OPEN = 2;
+}
+
+message UseSceneDock {
+  PlayerControl control = 1;
+  string scene_id = 2;
+  string version = 3;
+  DockCommand command = 4;
+}
+
+// 空指令只读，交物用稳定的请求号。
+message DockCommand {
+  string request_id = 1;
+  string item_id = 2;
+  int32 quantity = 3;
+}
+
+message DockResult {
+  string base_id = 1;
+  string scene_id = 2;
+  string version = 3;
+  DockStage stage = 4;
+  repeated DockMaterial materials = 5;
+  string request_id = 6;
+  int64 revision = 7;
+}
+
+message DockMaterial {
+  string item_id = 1;
+  string name = 2;
+  int32 required = 3;
+  int32 delivered = 4;
+}
+
+message DockBoardMarker {
+  int32 x = 1;
+  int32 y = 2;
+  DockStage stage = 3;
+  int64 revision = 4;
+}
+
+// 内部结算走 Scene → Router → 指定 Base；角色离线后同一笔仍可取回回执。
+message DockDebit {
+  string base_id = 1;
+  string base_host = 2;
+  string scene_id = 3;
+  string entry_id = 4;
+  DockCommand command = 5;
+  string board_id = 6;
+}
+
+message DockDebitReceipt {
+  DockDebit debit = 1;
+  enum Outcome {
+    UNKNOWN = 0;
+    PAID = 1;
+    INSUFFICIENT = 2;
+    CONFLICT = 3;
+  }
+  Outcome outcome = 2;
+}

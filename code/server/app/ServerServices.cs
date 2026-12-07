@@ -21,6 +21,17 @@ internal static class ServerServices
         }
         services.GetRequiredService<EntityRouting>().Bind();
         services.GetRequiredService<ProcessBroadcast>().Bind();
+        if (configuration.Dock is { } dock)
+        {
+            if (node.Type == ProcessType.RouterSvr)
+            {
+                services.GetRequiredService<DockPayments>().BindRouter();
+            }
+            if (node.Type == ProcessType.BaseSvr && configuration.EntityStorage != null)
+            {
+                services.GetRequiredService<PlayerService>().BindDockPayments(node, dock);
+            }
+        }
         var entityMethods = services.GetRequiredService<EntityMethods>();
         if (node.Type == ProcessType.BaseSvr)
         {
@@ -70,6 +81,7 @@ internal static class ServerServices
         services.AddSingleton<ZooKeeperProxy>();
         services.AddSingleton<IServerTimeSource>(provider => provider.GetRequiredService<ZooKeeperProxy>());
         services.AddSingleton<ISceneDirectory>(provider => provider.GetRequiredService<ZooKeeperProxy>());
+        services.AddSingleton<IWorldCheckpointStore>(provider => provider.GetRequiredService<ZooKeeperProxy>());
         services.AddSingleton<IdGenerator>();
         services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
         services.AddSingleton<ServerNode>();
@@ -90,6 +102,7 @@ internal static class ServerServices
         services.AddSingleton<TimeProvider>(provider => provider.GetRequiredService<ServerClock>());
         services.AddSingleton<SceneViewService>();
         services.AddSingleton<SceneInteractions>();
+        services.AddSingleton<DockPayments>();
         services.AddSingleton<WorldBlockWorkers>();
         services.AddSingleton<WorldBlockTransport>();
         services.AddSingleton<WorldCoordinatorRpc>();

@@ -60,6 +60,7 @@ internal static class DistributedGateChecks
                 services.AddSingleton(test.Ids);
                 services.AddSingleton(test.ZooKeeper);
                 services.AddSingleton<ISceneDirectory>(directory);
+                services.AddSingleton<IWorldCheckpointStore>(directory.Checkpoints);
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult<long?>(generations[name])));
                 if (configuration == null)
                 {

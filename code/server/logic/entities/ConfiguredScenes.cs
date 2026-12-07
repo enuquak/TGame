@@ -6,7 +6,8 @@ namespace TGame.Server.Logic;
 public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points, ISceneDirectory directory,
     ServerConfiguration configuration, ServerProcess host, PropertySchema schema, IEntityRouters routers, EntityManager entities,
     GameLog log, TimeProvider? clock = null, WorldBlockTransport? worldTransport = null,
-    WorldCoordinatorRpc? coordinatorRpc = null, IEntityCalls? questCalls = null)
+    WorldCoordinatorRpc? coordinatorRpc = null, IEntityCalls? questCalls = null, DockPayments? dockPayments = null,
+    IWorldCheckpointStore? checkpoints = null)
 {
     private static readonly TimeSpan RegistrationRetry = TimeSpan.FromSeconds(1);
     private readonly Lock gate = new();
@@ -113,6 +114,14 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
     private async Task InitializeAsync(SceneSinglePoint point, SceneDefinition definition, CancellationToken stop)
     {
         await point.InitializeResidentsAsync(definition, entities, stop);
+        if (point.DockOptions != null)
+        {
+            await point.OpenDockAsync(checkpoints ?? throw new InvalidOperationException("码头需要世界存档服务。"), definition, stop);
+            if (dockPayments != null)
+            {
+                point.PayDock = dockPayments.SendAsync;
+            }
+        }
         if (configuration.Encounters.TryGetValue(definition.Name, out var waves))
         {
             if (clears != null)
@@ -137,7 +146,8 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
 
             try
             {
-                return await points.OpenAsync(kind, (id, scene) => new SceneSinglePoint(id, scene, logic, schema, clock, configuration.Farm), stop);
+                return await points.OpenAsync(kind, (id, scene) =>
+                    new SceneSinglePoint(id, scene, logic, schema, clock, configuration.Farm, configuration.Dock), stop);
             }
             catch (InvalidOperationException) when (snapshot.Changed.IsCompleted)
             {

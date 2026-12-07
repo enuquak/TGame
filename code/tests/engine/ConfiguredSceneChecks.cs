@@ -281,6 +281,7 @@ internal static class ConfiguredSceneChecks
 
     internal sealed class MemoryDirectory : ISceneDirectory
     {
+        internal MemoryWorldCheckpoints Checkpoints { get; } = new();
         private readonly Dictionary<SceneDefinition, Lease> current = [];
         internal Channel<(SceneDefinition, SceneLocation)> Published { get; } =
             Channel.CreateUnbounded<(SceneDefinition, SceneLocation)>();

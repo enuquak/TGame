@@ -105,6 +105,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         };
 
         var point = scene.Entry as SceneSinglePoint;
+        view.DockBoard = point?.ReadDockMarker();
         if (point?.Raining is { } raining)
         {
             view.Raining = raining;

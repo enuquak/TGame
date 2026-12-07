@@ -1,0 +1,47 @@
+@if (Open)
+{
+    <section class="dock-card" data-dock-panel aria-label="码头收集板">
+        <header>
+            <h2>码头收集板</h2>
+            <button type="button" @onclick="Close">关闭</button>
+        </header>
+        @if (view is not null)
+        {
+            <p class="phase" role="status">@StageLabel(view.Stage)</p>
+            @foreach (var material in view.Materials)
+            {
+                var remaining = material.Required - material.Delivered;
+                <div class="material" @key="material.ItemId" data-material="@material.ItemId" data-delivered="@material.Delivered">
+                    <span>@material.Name</span>
+                    <strong>@material.Delivered / @material.Required</strong>
+                    @if (remaining > 0)
+                    {
+                        <button type="button" data-dock-give disabled="@(busy || pending is not null)"
+                                aria-label="@($"交一份{material.Name}")" @onclick="() => GiveAsync(material, 1)">交 1 份</button>
+                        @if (remaining > 1)
+                        {
+                            <button type="button" disabled="@(busy || pending is not null)"
+                                    @onclick="() => GiveAsync(material, remaining)">交余下 @remaining 份</button>
+                        }
+                    }
+                    else
+                    {
+                        <span class="filled">已交齐</span>
+                    }
+                </div>
+            }
+        }
+        @if (error is not null)
+        {
+            <p role="alert">@error</p>
+        }
+        @if (pending is not null && !busy)
+        {
+            <button type="button" data-dock-retry @onclick="() => SendAsync(pending)">确认上次交物</button>
+        }
+        else if (error is not null && !busy)
+        {
+            <button type="button" @onclick="() => SendAsync(null)">重新查看</button>
+        }
+    </section>
+}

@@ -9,6 +9,8 @@ internal static partial class FarmChecks
 {
     private static void RemoveJarConfiguration(string directory, FarmOptions farm)
     {
+        // 这个旧目录也早于使用腌萝卜的码头收集板。
+        File.WriteAllText(Path.Combine(directory, "dock.yaml"), "{}");
         RemoveKeys("farm.yaml", "farm", ["jarRecipes"]);
         RemoveKeys("items.yaml", "items", farm.JarRecipes.Values.Select(r => r.ProductItem));
 

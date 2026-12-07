@@ -34,6 +34,8 @@ public sealed partial record GateSnapshot(string SceneId, string Version, SceneK
     public Business.FishingFloat? Fishing { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Raining { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Business.DockBoardMarker? DockBoard { get; init; }
     public IReadOnlyList<string> Deaths { get; init; } = [];
 }
 public sealed record GateMove(double Dx, double Dy, long Sequence, TimeSpan Elapsed);

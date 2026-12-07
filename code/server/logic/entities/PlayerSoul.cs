@@ -52,6 +52,7 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     public int Y => Visit.Y;
 
     public string BaseId { get; }
+    internal string BaseHost { get; set; } = "";
     public string SoulId => Id;
     public SceneVisit Visit { get; }
 

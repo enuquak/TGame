@@ -85,6 +85,11 @@
     background: repeating-linear-gradient(90deg, transparent 0 12%, #64864b 12% 22%, transparent 22% 33%),
         repeating-linear-gradient(0deg, #775234 0 5px, #b38a58 5px 10px); }
 .farm-marker button:focus-visible { outline: 3px solid #ffdc83; }
+.dock-marker button { position: relative; width: calc(var(--unit) * .85); height: calc(var(--unit) * .8); pointer-events: auto;
+    cursor: pointer; border: 3px solid #58371f; border-bottom: 6px solid #846039; border-radius: 2px;
+    background: repeating-linear-gradient(0deg, #d3af74 0 5px, #bb935b 5px 7px); }
+.dock-marker button::after { content: ""; position: absolute; top: 100%; left: 40%; height: calc(var(--unit) * .25); width: 20%; background: #6f4b2e; }
+.dock-marker button:focus-visible { outline: 3px solid #ffdc83; }
 
 .map-weather { color: #f7e4aa; white-space: nowrap; }
 .map-weather[data-world-weather="rain"] { color: #c9e9f5; }

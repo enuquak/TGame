@@ -5,7 +5,7 @@ using TGame.Server.Logic.Properties;
 namespace TGame.Server.Logic;
 
 public sealed partial class SceneSinglePoint(string id, SceneInstance scene, LogicThread logic, PropertySchema schema,
-    TimeProvider? clock = null, FarmOptions? farm = null)
+    TimeProvider? clock = null, FarmOptions? farm = null, DockOptions? dock = null)
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;

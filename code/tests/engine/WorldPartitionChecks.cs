@@ -22,7 +22,7 @@ internal static class WorldPartitionChecks
             var directory = new ConfiguredSceneChecks.MemoryDirectory();
             var points = new SceneSinglePoints(logic, scenes, entities);
             var hosted = new ConfiguredScenes(logic, points, directory, config, host,
-                BusinessPropertySchema.Create(), routers, entities, log: services.Log);
+                BusinessPropertySchema.Create(), routers, entities, log: services.Log, checkpoints: directory.Checkpoints);
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(timeout.Token);
             var running = hosted.RunAsync(stop.Token);
             try

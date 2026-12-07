@@ -242,6 +242,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             LastSequence = view.LastSequence,
             Fishing = view.Fishing,
             Raining = view.HasRaining ? view.Raining : null,
+            DockBoard = view.DockBoard,
             Combat = GateCombat.From(view.Combat),
             Encounter = view.Encounter is { } info ? new GateEncounter(info.Wave, info.TotalWaves, info.Completed, info.ChallengeId) : null,
             Deaths = view.Changes.Where(edge => edge.Dead).Select(edge => edge.ActorId).ToArray()

@@ -10,6 +10,9 @@ public partial class SceneView
         snapshot is not null && !acting && !choosing && story is null && storyError is null && !lifetime.IsCancellationRequested;
 
     private bool farmOpen;
+    private bool dockOpen;
+    private bool NearDock => snapshot?.DockBoard is { } board && activeEntry.InteractionRadius > 0 &&
+        DistanceSquared(snapshot.Self, board.X, board.Y) <= (double)activeEntry.InteractionRadius * activeEntry.InteractionRadius;
     private bool NearFarm => InWorld && activeEntry.FarmPoint is { } point && snapshot is { } view &&
         activeEntry.InteractionRadius > 0 && DistanceSquared(view.Self, point.X, point.Y) <= Math.Pow(activeEntry.InteractionRadius, 2);
 
@@ -29,7 +32,17 @@ public partial class SceneView
 
     private Task RefreshFarmInventoryAsync() => panels?.RefreshAsync() ?? Task.CompletedTask;
 
-    private sealed record Nearby(SceneEntity? Actor, double Distance, bool Farm = false);
+    private void OpenDock(Admission source)
+    {
+        if (source != activeEntry || !CanUseNearby)
+        {
+            return;
+        }
+        dockOpen = NearDock;
+        actionMessage = dockOpen ? null : "请走近码头收集板。";
+    }
+
+    private sealed record Nearby(SceneEntity? Actor, double Distance, bool Farm = false, bool Dock = false);
 
     private Nearby? FindNearby()
     {
@@ -52,12 +65,16 @@ public partial class SceneView
         {
             targets = targets.Append(new Nearby(null, DistanceSquared(self, farm.X, farm.Y), Farm: true));
         }
+        if (snapshot.DockBoard is { } board)
+        {
+            targets = targets.Append(new Nearby(null, DistanceSquared(self, board.X, board.Y), Dock: true));
+        }
 
         // 站在田畦上优先进圃，避免相邻守桥人的主线标记始终抢走 E。
         return targets.Where(target => target.Distance <= radius * radius)
-            .OrderByDescending(target => target.Farm && target.Distance == 0)
+            .OrderByDescending(target => (target.Farm || target.Dock) && target.Distance == 0)
             .ThenByDescending(target => target.Actor is { } actor && actor.Id == selectedId)
-            .ThenByDescending(target => target.Actor is { } actor ? IsChapterTarget(actor) : !target.Farm && TravelObjective)
+            .ThenByDescending(target => target.Actor is { } actor ? IsChapterTarget(actor) : !target.Farm && !target.Dock && TravelObjective)
             .ThenBy(target => target.Distance)
             .ThenBy(target => target.Actor?.Id, StringComparer.Ordinal)
             .FirstOrDefault();
@@ -67,6 +84,7 @@ public partial class SceneView
     {
         { Actor: { } actor } => $"{ActionLabel(actor)} · {actor.Name}",
         { Farm: true } => "打开菜圃",
+        { Dock: true } => "打开码头收集板",
         { Actor: null } => TravelLabel,
         _ => "靠近后互动"
     };
@@ -87,6 +105,10 @@ public partial class SceneView
         else if (target.Farm)
         {
             OpenFarm(activeEntry);
+        }
+        else if (target.Dock)
+        {
+            OpenDock(activeEntry);
         }
         else
         {

@@ -207,6 +207,27 @@ try
         return 0;
     }
 
+    if (args is ["--dock-board"] or ["--dock-board", _])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
+        await services.Ids.InitializeAsync(timeout.Token);
+        if (args.Length == 1)
+        {
+            await DockBoardChecks.RunAsync(services, timeout.Token);
+            await WorldHandoffChecks.RunAsync(services, timeout.Token, coordinator: true, restart: false, dockBoard: true);
+        }
+        else if (ushort.TryParse(args[1], out var dockPort) && dockPort > 0)
+        {
+            await DockBoardChecks.ZooKeeperAsync(services, dockPort, timeout.Token);
+        }
+        else
+        {
+            throw new ArgumentException("Usage: --dock-board [ZooKeeper port]");
+        }
+        Console.WriteLine("PASS --dock-board");
+        return 0;
+    }
+
     if (args is ["--farm-weather"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

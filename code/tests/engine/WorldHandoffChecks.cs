@@ -10,9 +10,11 @@ using TGame.Server.Logic;
 
 internal static class WorldHandoffChecks
 {
-    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart, bool fishing = false)
+    internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart,
+        bool fishing = false, bool dockBoard = false, Func<CancellationToken, Task<IWorldCheckpointStore>>? openDockStore = null)
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
+        IWorldCheckpointStore checkpoints = openDockStore == null ? directory.Checkpoints : await openDockStore(stop);
         var config = Configuration(fishing);
         var clock = new ServerClock();
         clock.ApplyOffset(TimeSpan.FromDays(1));
@@ -23,6 +25,7 @@ internal static class WorldHandoffChecks
         var gm = new ServerProcess(ProcessType.GMSvr, 1);
         var coordinatorDirectory = new WorldCoordinatorChecks.DelayedDirectory(directory);
         var baseHost = new ServerProcess(ProcessType.BaseSvr, 1);
+        bool withPlayerBase = restart || fishing || dockBoard;
         var roots = new Dictionary<ServerProcess, ServiceProvider>();
         var links = new List<MemoryPeerConnection>();
         ServiceProvider? retired = null;
@@ -47,6 +50,7 @@ internal static class WorldHandoffChecks
                 services.AddSingleton(test.Ids);
                 services.AddSingleton(test.ZooKeeper);
                 services.AddSingleton<ISceneDirectory>(directory);
+                services.AddSingleton(checkpoints);
                 if (coordinator && process == worker)
                 {
                     services.AddSingleton(p => ActivatorUtilities.CreateInstance<WorldCoordinatorRpc>(p, coordinatorDirectory));
@@ -92,7 +96,7 @@ internal static class WorldHandoffChecks
                 Start(gm);
                 Connect(gm, router);
             }
-            if (restart || fishing)
+            if (withPlayerBase)
             {
                 generations.Add(baseHost.Name, generations.Count + 1);
                 Start(baseHost);
@@ -109,7 +113,7 @@ internal static class WorldHandoffChecks
 
             Task<(PlayerControl Control, string Version)> Player(int x) => logic.InvokeAsync(async () =>
             {
-                var baseId = restart || fishing ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
+                var baseId = withPlayerBase ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
                 var soul = await entities.CreateAsync(id => new PlayerSoul(id, baseId, logic, test.Ids), stop);
                 var control = new PlayerControl { PlayerId = soul.BaseId, SoulId = soul.Id, SessionId = Guid.NewGuid().ToString("N") };
                 soul.EnterScene(scene, PlayerControlIdentity.ControllerId(gatePeer, control), soul.Id);
@@ -134,6 +138,25 @@ internal static class WorldHandoffChecks
             {
                 checks = new WorldCoordinatorChecks(roots[gm], roots[anchor], roots[worker], definition, location,
                     worker, coordinatorDirectory, generations[worker.Name]);
+                if (dockBoard)
+                {
+                    await DockBoardChecks.HandoffAsync(point, logic, roots[baseHost], Node(gate), definition.Host, left.Control, checks, stop);
+                    lifetime.Cancel();
+                    try
+                    {
+                        await running;
+                    }
+                    catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+                    {
+                        // 等原入口撤销目录并关闭，再按正常宿主路径重新开场。
+                    }
+                    if (openDockStore != null)
+                    {
+                        checkpoints = await openDockStore(stop);
+                    }
+                    await DockBoardChecks.ReopenAsync(rootScene, directory, location, baseHost.Name, left.Control.PlayerId, checkpoints, stop);
+                    return;
+                }
                 await checks.MoveOutAsync(stop);
             }
             var key = new WorldBlockKey { World = definition.Name, SceneId = scene.Id,

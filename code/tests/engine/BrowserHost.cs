@@ -45,6 +45,7 @@ internal static class BrowserHost
                 services.AddSingleton(shared.Ids);
                 services.AddSingleton(shared.ZooKeeper);
                 services.AddSingleton<ISceneDirectory>(directory);
+                services.AddSingleton<IWorldCheckpointStore>(directory.Checkpoints);
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult(generations.GetValueOrDefault(name))));
                 if (type == ProcessType.DBMgrSvr)
                 {

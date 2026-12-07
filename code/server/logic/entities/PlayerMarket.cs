@@ -65,21 +65,8 @@ public sealed partial class PlayerService
         node.Methods.Bind<MarketAsset, MarketAck>((peer, request, stop) =>
         {
             LoginAccounts.RequirePeer(peer, ProcessType.DBMgrSvr);
-            return WithPlayerAsync(request.Owner, async () =>
-            {
-                var player = await OpenAssignedAsync(request.Owner, false, stop);
-                try
-                {
-                    return await player.ApplyMarketAsync(request, stop, config.MarketCurrency, clock);
-                }
-                finally
-                {
-                    if (!owners.ContainsKey(player.Id))
-                    {
-                        await entities.DestroyAsync(player.Id);
-                    }
-                }
-            }, stop);
+            return WithAssignedPlayerAsync(request.Owner,
+                player => player.ApplyMarketAsync(request, stop, config.MarketCurrency, clock), stop);
         }, queueOnReceive: true);
     }
 }

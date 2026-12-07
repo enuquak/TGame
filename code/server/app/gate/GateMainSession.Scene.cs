@@ -158,6 +158,8 @@ internal sealed partial class GateMainSession
                     break;
                 case GateOperation.Farm:
                     return await FarmAsync(request, scene, stop.Token);
+                case GateOperation.Dock:
+                    return await DockAsync(request, scene, stop.Token);
                 case GateOperation.WorldBlocks:
                     request.Read<Snapshot>();
                     if (scene.Destination.Kind != SceneKind.World)

@@ -51,7 +51,7 @@ public sealed partial class PlayerService
                 throw AccountDirectory.Error(StatusCode.FailedPrecondition, "The admitting controller is no longer current.");
             }
 
-            return Task.FromResult(new PlayerPair { BaseId = player.Id, SoulId = player.SoulId });
+            return Task.FromResult(new PlayerPair { BaseId = player.Id, SoulId = player.SoulId, BaseHost = node.Name });
         });
 
         BindQueries(node.Methods, local);

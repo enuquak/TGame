@@ -1,0 +1,5 @@
+dock:
+  scene: MainWorld
+  board: { x: 4, y: 6 }
+  frameItem: wood
+  materials: { wood: 2, pickled_radish: 1, river_perch: 1 }

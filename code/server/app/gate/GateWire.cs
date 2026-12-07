@@ -16,6 +16,7 @@ internal static class GateOperation
     internal const string Attach = "attach";
     internal const string Snapshot = "snapshot";
     internal const string Farm = "farm";
+    internal const string Dock = "dock";
     internal const string WorldBlocks = "worldBlocks";
     internal const string RetryWave = "retryWave";
     internal const string Move = "move";

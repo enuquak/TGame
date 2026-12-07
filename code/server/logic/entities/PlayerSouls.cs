@@ -82,6 +82,10 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
         var existing = entities.Find(soulId);
         if (existing is PlayerSoul soul && soul.BaseId == baseId)
         {
+            if (controller.Length != 0)
+            {
+                soul.BaseHost = pair.BaseHost;
+            }
             return soul;
         }
 
@@ -92,7 +96,10 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
 
         try
         {
-            return await entities.CreateWithIdAsync(soulId, id => new PlayerSoul(id, baseId, logic, ids), stop);
+            return await entities.CreateWithIdAsync(soulId, id => new PlayerSoul(id, baseId, logic, ids)
+            {
+                BaseHost = pair.BaseHost
+            }, stop);
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
         {

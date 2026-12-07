@@ -8,6 +8,8 @@ message GetControlledPair { string controller = 1; }
 message PlayerPair {
   string base_id = 1;
   string soul_id = 2;
+  // 受控绑定由角色所在 Base 填写，供离线续办已受理的扣包。
+  string base_host = 3;
 }
 
 message EnterMainWorld {

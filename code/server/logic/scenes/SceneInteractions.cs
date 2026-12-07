@@ -9,6 +9,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
     public void Bind(PeerRpcMethods methods)
     {
         BindFarm(methods);
+        BindDock(methods);
         methods.Bind<InteractWithTarget, InteractionResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);

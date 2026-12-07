@@ -215,6 +215,10 @@ public partial class SceneView
                     {
                         farmOpen = false;
                     }
+                    if (!NearDock)
+                    {
+                        dockOpen = false;
+                    }
                     if (Selected is null)
                     {
                         selectedId = null;
@@ -272,6 +276,7 @@ public partial class SceneView
     private void StopInput()
     {
         farmOpen = false;
+        dockOpen = false;
         SetWorldOverlay(false);
         ClearPerformance();
         keyboard?.InvokeVoid("stop");
