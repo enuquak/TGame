@@ -229,6 +229,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         var actors = view.Entities.Select(actor => new GateSceneEntity(actor.Id, actor.Kind.ToLowerInvariant(), actor.Name, actor.X, actor.Y)
         {
             SpawnKey = actor.SpawnKey,
+            DeepFishing = actor.DeepFishing,
             WaveTarget = actor.WaveTarget,
             Hp = actor.HasHp ? actor.Hp : null,
             MaxHp = actor.HasMaxHp ? actor.MaxHp : null,

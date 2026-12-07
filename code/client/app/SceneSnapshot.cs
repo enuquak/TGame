@@ -5,6 +5,7 @@ namespace TGame.Client;
 public sealed record SceneEntity(string Id, string Kind, string Name, double X, double Y, int? Hp, int? MaxHp)
 {
     public string? SpawnKey { get; init; }
+    public DeepFishingView? DeepFishing { get; init; }
     public bool WaveTarget { get; init; }
 
     internal static SceneEntity Read(JsonNode? node) => new(
@@ -12,6 +13,7 @@ public sealed record SceneEntity(string Id, string Kind, string Name, double X, 
         Coordinate(node, "x"), Coordinate(node, "y"), node?["hp"]?.GetValue<int>(), node?["maxHp"]?.GetValue<int>())
     {
         SpawnKey = node?["spawnKey"]?.GetValue<string>(),
+        DeepFishing = DeepFishingView.Read(node?["deepFishing"]),
         WaveTarget = node?["waveTarget"]?.GetValue<bool>() == true
     };
 

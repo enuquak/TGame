@@ -11,12 +11,13 @@ using TGame.Server.Logic;
 internal static class WorldHandoffChecks
 {
     internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart,
-        bool fishing = false, bool dockBoard = false, bool dockWalk = false,
+        bool fishing = false, bool dockBoard = false, bool dockWalk = false, bool deepFishing = false,
         Func<CancellationToken, Task<IWorldCheckpointStore>>? openDockStore = null)
     {
+        bool rodFishing = fishing || deepFishing;
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         IWorldCheckpointStore checkpoints = openDockStore == null ? directory.Checkpoints : await openDockStore(stop);
-        var config = Configuration(fishing);
+        var config = Configuration(rodFishing, deepFishing);
         var clock = new ServerClock();
         clock.ApplyOffset(TimeSpan.FromDays(1));
         var router = new ServerProcess(ProcessType.RouterSvr, 1);
@@ -26,7 +27,7 @@ internal static class WorldHandoffChecks
         var gm = new ServerProcess(ProcessType.GMSvr, 1);
         var coordinatorDirectory = new WorldCoordinatorChecks.DelayedDirectory(directory);
         var baseHost = new ServerProcess(ProcessType.BaseSvr, 1);
-        bool withPlayerBase = restart || fishing || dockBoard;
+        bool withPlayerBase = restart || rodFishing || dockBoard;
         var roots = new Dictionary<ServerProcess, ServiceProvider>();
         var links = new List<MemoryPeerConnection>();
         ServiceProvider? retired = null;
@@ -112,17 +113,18 @@ internal static class WorldHandoffChecks
             var scene = await logic.InvokeAsync(() => Task.FromResult(rootScene.GetRequiredService<SceneInstances>().Find(location.SceneId)!), stop);
             var gatePeer = new PeerIdentity(gate.Name, generations[gate.Name]);
 
-            Task<(PlayerControl Control, string Version)> Player(int x) => logic.InvokeAsync(async () =>
+            Task<(PlayerControl Control, string Version)> Player(int x, int y) => logic.InvokeAsync(async () =>
             {
                 var baseId = withPlayerBase ? (await roots[baseHost].GetRequiredService<PlayerService>().CreateAsync(stop)).Id : test.Ids.GenId();
                 var soul = await entities.CreateAsync(id => new PlayerSoul(id, baseId, logic, test.Ids), stop);
                 var control = new PlayerControl { PlayerId = soul.BaseId, SoulId = soul.Id, SessionId = Guid.NewGuid().ToString("N") };
                 soul.EnterScene(scene, PlayerControlIdentity.ControllerId(gatePeer, control), soul.Id);
-                await soul.Visit.ReportPositionAsync(soul.Visit.Version, _ => Task.FromResult((x, 0)), stop);
+                await soul.Visit.ReportPositionAsync(soul.Visit.Version, _ => Task.FromResult((x, y)), stop);
                 return (control, soul.Visit.Version);
             }, stop);
-            var left = await Player(-1);
-            var right = await Player(0);
+            var angler = deepFishing ? config.Dock!.Deck[^1] : default;
+            var left = await Player(angler.X - 1, angler.Y);
+            var right = await Player(angler.X, angler.Y);
             Task<SceneView> View((PlayerControl Control, string Version) player) => Node(gate).CallPeerAsync<SceneView>(
                 anchor.Name, new GetSceneView { SoulId = player.Control.SoulId, SceneId = scene.Id, Version = player.Version }, stop);
 
@@ -176,16 +178,23 @@ internal static class WorldHandoffChecks
                 }
                 return;
             }
-            if (fishing)
+            if (rodFishing)
             {
                 var spot = remote.Entities.Single(actor => actor.Kind == "fishing");
                 var rod = definition.Spawns.Single(spawn => spawn.Key == spot.SpawnKey).Fishing!;
+                if (deepFishing)
+                {
+                    var calls = rootScene.GetRequiredService<IEntityCalls>();
+                    await logic.InvokeAsync(() => DeepFishingChecks.OpenDockAsync(point, (PlayerSoul)scene.FindMember(left.Control.SoulId)!, calls, stop), stop);
+                    DeepFishingChecks.AdvanceToRain(clock, config.Farm!);
+                }
                 await FishingChecks.CheckHostedAsync(new InteractWithTarget { Control = right.Control, SceneId = scene.Id,
                     Version = right.Version, TargetId = spot.Id, RequestId = "hosted-cast" },
                     request => Node(gate).CallPeerAsync<InteractionResult>(anchor.Name, request, stop),
                     () => View(left), () => View(right),
                     () => clock.ApplyOffset(clock.Offset + TimeSpan.FromMilliseconds(rod.WaitMilliseconds)),
-                    () => Transport(anchor).SendAsync(worker.Name, generations[worker.Name], new WorldBlockCall { Key = key, Read = true }, stop));
+                    () => Transport(anchor).SendAsync(worker.Name, generations[worker.Name], new WorldBlockCall { Key = key, Read = true }, stop),
+                    deepFishing ? "cloud_eel" : "river_perch");
                 return;
             }
             var fish = remote.Entities.Single(actor => actor.Kind == "fish");
@@ -392,7 +401,7 @@ internal static class WorldHandoffChecks
         throw new Exception($"Expected {code}.");
     }
 
-    private static ServerConfiguration Configuration(bool fishing)
+    private static ServerConfiguration Configuration(bool fishing, bool deepFishing)
     {
         var temp = Directory.CreateTempSubdirectory("tgame-world-peer-");
         try
@@ -404,15 +413,19 @@ internal static class WorldHandoffChecks
             }
             var processes = Path.Combine(temp.FullName, "process.yaml");
             File.WriteAllText(processes, File.ReadAllText(processes).Replace("SceneSvr: 1", "SceneSvr: 2"));
-            var resource = fishing ? "key: river-bend, itemId: river_perch, fishing: { waitMilliseconds: 5000, biteMilliseconds: 5000 }"
-                : "key: shoal, itemId: fish";
+            var resource = fishing ? "key: river-bend, x: 0, y: 0, itemId: river_perch, fishing: { waitMilliseconds: 5000, biteMilliseconds: 5000 }"
+                : "key: shoal, x: 0, y: 0, itemId: fish";
+            if (deepFishing)
+            {
+                resource = "key: deep-water, x: 9, y: 6, itemId: river_perch, fishing: { waitMilliseconds: 5000, biteMilliseconds: 5000, deepWaterRainItem: cloud_eel }";
+            }
             File.WriteAllText(Path.Combine(temp.FullName, "scene.yaml"), $$"""
                 mainScene: MainWorld
                 scenes:
                   MainWorld:
                     kind: World
                     host: SceneSvr1
-                    spawns: [{ {{resource}}, capacity: 1, refillSeconds: 30, kind: Fish, name: fish, x: 0, y: 0 }]
+                    spawns: [{ {{resource}}, capacity: 1, refillSeconds: 30, kind: Fish, name: fish }]
                   FirstDungeon: { kind: Dungeon, host: SceneSvr2 }
                 sceneSpace:
                   worldHostCapacity: 1

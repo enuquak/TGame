@@ -164,6 +164,10 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             actor.Behavior = monster.Intent.ToString();
             actor.BehaviorStatus = monster.Status.ToString();
         }
+        if (member is SceneResource { Spawn.Fishing.DeepWaterRainItem: { } rainy } rod)
+        {
+            actor.DeepFishing = new DeepFishingSpot { SunnyItem = rod.Spawn.ItemId, RainItem = rainy };
+        }
 
         if (member is ISceneVisibleProperties source)
         {

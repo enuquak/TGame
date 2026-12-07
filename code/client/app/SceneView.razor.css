@@ -46,6 +46,8 @@
 .death-notice, .action-result { padding: .5rem 1rem; margin: 0; color: #203d36; }
 
 .actor[data-kind="fishing"] .actor-target { position: relative; }
+.actor[data-deep-fishing] .nameplate { background: #123c54; border-color: #a2e1e8; }
+.actor[data-deep-fishing] .actor-target { border-bottom: 3px double #b2f5fa; border-radius: 50%; background: #154962bb; }
 /* 鱼群贴图旁立起岸竿，漂体下沉和文字同时提示咬钩。 */
 .actor[data-kind="fishing"] .actor-target::before {
     content: ""; position: absolute; left: 14%; bottom: 7%; height: 94%; width: 4px;

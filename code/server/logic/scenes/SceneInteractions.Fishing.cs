@@ -12,6 +12,10 @@ public sealed partial class SceneInteractions
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Use the fishing rod here."));
         }
+        if (rules.DeepWaterRainItem != null)
+        {
+            DeepFishing.RequireDockEnd(point, actor);
+        }
 
         var now = point.GameClock.GetUtcNow().ToUnixTimeMilliseconds();
         var line = actor.Fishing;
@@ -33,7 +37,14 @@ public sealed partial class SceneInteractions
                 throw new RpcException(new Status(StatusCode.AlreadyExists, "Cast request already used for another interaction."));
             }
             long biteAt = now + rules.WaitMilliseconds;
-            line = new FishingCast(spot, result.Version, result.RequestId, biteAt, biteAt + rules.BiteMilliseconds);
+            var deepWaterItem = string.Empty;
+            if (rules.DeepWaterRainItem is { } rainy)
+            {
+                bool raining = point.RainingAt(now) ??
+                    throw new RpcException(new Status(StatusCode.FailedPrecondition, "Deep-water weather unavailable."));
+                deepWaterItem = raining ? rainy : spot.Spawn.ItemId;
+            }
+            line = new FishingCast(spot, result.Version, result.RequestId, biteAt, biteAt + rules.BiteMilliseconds, deepWaterItem);
             actor.Fishing = line;
             result.FishingPhase = line.Phase;
             return result;

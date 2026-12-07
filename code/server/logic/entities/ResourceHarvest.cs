@@ -29,7 +29,10 @@ public sealed partial class SceneSinglePoint
         return Properties.HarvestRecords.TryGetValue(key, out var saved) ? Receipt(saved) : null;
     }
 
-    public ResourceHarvest ReserveHarvest(PlayerSoul actor, SceneResource target, string requestId, long? expectedRound = null)
+    public ResourceHarvest ReserveHarvest(PlayerSoul actor, SceneResource target, string requestId, long? expectedRound = null) =>
+        ReserveHarvest(actor, target, requestId, expectedRound, null);
+
+    internal ResourceHarvest ReserveHarvest(PlayerSoul actor, SceneResource target, string requestId, long? expectedRound, FishingCast? line)
     {
         logic.VerifyAccess();
         if (Scene.Entry != this || actor.Scene != Scene || target.Scene != Scene)
@@ -41,6 +44,8 @@ public sealed partial class SceneSinglePoint
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Resource belongs to a fenced World block."));
         }
+        line?.RequireActive(actor);
+        var item = DeepFishing.GrantItem(target.Spawn, line?.DeepWaterItem);
         var key = HarvestKey(actor.BaseId, requestId);
         if (Properties.HarvestRecords.TryGetValue(key, out var saved))
         {
@@ -66,7 +71,7 @@ public sealed partial class SceneSinglePoint
         if (TryConsume(target, round, now))
         {
             saved.SettlementId = Guid.NewGuid().ToString("N");
-            saved.ItemId = target.Spawn.ItemId;
+            saved.ItemId = item;
             saved.Quantity = target.Spawn.YieldQuantity;
         }
         Properties.HarvestRecords.Add(key, saved);

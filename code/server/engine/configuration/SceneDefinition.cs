@@ -23,6 +23,7 @@ public sealed record FishingOptions
 {
     public int WaitMilliseconds { get; init; }
     public int BiteMilliseconds { get; init; }
+    public string? DeepWaterRainItem { get; init; }
 }
 
 public sealed record SceneSpawn

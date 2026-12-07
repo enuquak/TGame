@@ -90,6 +90,7 @@
                 <div data-motion="@actorPose?.Motion" @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
                      data-entity-id="@entity.Id" data-kind="@entity.Kind" data-self="@(self ? "true" : "false")"
                      data-spawn-key="@entity.SpawnKey"
+                     data-deep-fishing="@(entity.DeepFishing == null ? null : "true")"
                      data-x="@Coord(entity.X)" data-y="@Coord(entity.Y)" @onclick="() => SelectActor(entity, self)">
                     @if (IsGuide(entity) && chapter?.LampLit == true)
                     {
@@ -211,9 +212,22 @@
             <strong>@selected.Name</strong>
             @if (selected.Kind == FishingKind)
             {
+                var condition = DeepFishingRestriction(selected);
                 <button data-fishing-action="@(FloatFor(selected)?.CanReel == true ? "reel" : "cast")"
-                        disabled="@(!CanUseNearby || !NearRod(selected))" @onclick="() => UseTargetAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
-                @if (!NearRod(selected))
+                        disabled="@(!CanUseNearby || !NearRod(selected) || condition != null)" @onclick="() => UseTargetAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+                @if (selected.DeepFishing is { } water)
+                {
+                    <span data-deep-fishing-ready="@(condition == null ? "true" : "false")">@(condition ?? "已到栈桥尽头")</span>
+                    @if (water.OfferedItem(snapshot?.Raining) is { } item)
+                    {
+                        <span data-deep-fishing-offer="@item">@(snapshot!.Raining == true ? "雨天" : "晴天")可钓@(panels?.ItemName(item) ?? item)</span>
+                    }
+                    @if (snapshot?.Fishing is { CanReel: true, DeepWaterItem.Length: > 0 } cast && cast.TargetId == selected.Id)
+                    {
+                        <strong data-deep-fishing-locked="@cast.DeepWaterItem">本竿锁定@(panels?.ItemName(cast.DeepWaterItem) ?? cast.DeepWaterItem)</strong>
+                    }
+                }
+                else if (!NearRod(selected))
                 {
                     <span>走近河岸再抛竿</span>
                 }

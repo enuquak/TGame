@@ -249,7 +249,7 @@ public sealed partial class WorldBlockHosting
             var image = lease.Frozen ?? point.CaptureBlock(lease.Key.Block);
             if (lease.Pending is { } pending)
             {
-                WorldBlockWorkers.Gather(image, definition, point.Scene.Space.InteractionRadius, pending);
+                WorldBlockWorkers.Gather(image, definition, point.Scene.Space.InteractionRadius, pending, point.DockOptions);
                 // Gather 已将回执写入 image，统一在 FinishReturn 中发布。
                 lease.Pending = null;
             }
@@ -423,9 +423,10 @@ public sealed partial class WorldBlockHosting
             var request = new WorldGather
             {
                 Role = actor.BaseId, RequestId = requestId, Target = resource.Id, ActorX = actor.X, ActorY = actor.Y,
+                DeepWaterItem = line?.DeepWaterItem ?? string.Empty,
                 DecisionUnixMs = point.GameClock.GetUtcNow().ToUnixTimeMilliseconds(), Settlement = Guid.NewGuid().ToString("N")
             };
-            WorldBlockWorkers.ValidateGather(request, resource.Spawn, point.Scene.Space.InteractionRadius);
+            WorldBlockWorkers.ValidateGather(request, resource.Spawn, point.Scene.Space.InteractionRadius, point.DockOptions);
             lease.Pending = request;
             return (await FlushGatherAsync(lease, stop))!;
         }

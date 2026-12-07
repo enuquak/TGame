@@ -26,6 +26,8 @@ message WorldGather {
   sint32 actor_y = 5;
   int64 decision_unix_ms = 6;
   string settlement = 7;
+  // 入口宿主在抛竿时选定，工作块用钓点配置校验后写入原采集收据。
+  string deep_water_item = 8;
 }
 
 message WorldGrant {

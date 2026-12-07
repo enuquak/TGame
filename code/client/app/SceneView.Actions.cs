@@ -76,6 +76,11 @@ public partial class SceneView
         {
             return;
         }
+        if (DeepFishingRestriction(target) is { } condition)
+        {
+            actionMessage = condition;
+            return;
+        }
 
         acting = true;
         var line = FloatFor(target);
@@ -83,7 +88,7 @@ public partial class SceneView
         if (reel)
         {
             pendingActions[target.Id] = line!.RequestId;
-            SavePendingReel(new RodFloat(target.Id, line.RequestId, "settling"));
+            SavePendingReel(target.Id, new RodFloat(target.Id, line.RequestId, "settling"));
         }
         if (!pendingActions.TryGetValue(target.Id, out var requestId))
         {
@@ -150,7 +155,7 @@ public partial class SceneView
                 var phase = Wire.Text(reply, "fishingPhase").ToLowerInvariant();
                 if (reel && phase != "settling")
                 {
-                    SavePendingReel(null);
+                    SavePendingReel(target.Id, null);
                 }
                 if (!reel || snapshot!.Fishing is not { CanReel: true } active || active.RequestId == requestId)
                 {
@@ -194,7 +199,7 @@ public partial class SceneView
             if (reel && entry == activeEntry && !transferring &&
                 ex.Message is "FailedPrecondition" or "AlreadyExists" or "InvalidArgument")
             {
-                SavePendingReel(null);
+                SavePendingReel(target.Id, null);
                 pendingActions.Remove(target.Id);
             }
             // 距离拒绝也可能发生在原结算待确认时，保留原号供走近后重试。

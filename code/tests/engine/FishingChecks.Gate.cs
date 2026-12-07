@@ -28,7 +28,21 @@ internal static partial class FishingChecks
         var version = admission.GetProperty("version").GetString();
         await scene.ConnectAsync(new UriBuilder(address) { Scheme = "ws", Path = "/play/scene" }.Uri, stop);
         var frame = await Call(scene, "attach", new { ticket = admission.GetProperty("ticket").GetString() });
-        var rod = frame.GetProperty("entities").EnumerateArray().Single(actor => actor.GetProperty("kind").GetString() == "fishing");
+        var actors = frame.GetProperty("entities").EnumerateArray();
+        var rod = actors.Single(actor => actor.GetProperty("spawnKey").GetString() == "river-bend");
+        var deep = actors.Single(actor => actor.GetProperty("spawnKey").GetString() == "deep-water").GetProperty("deepFishing");
+        var board = frame.GetProperty("dockBoard");
+        var tip = board.GetProperty("deck").EnumerateArray().Last();
+        if (board.GetProperty("stage").GetString() != "Ruined" || (tip.GetProperty("x").GetInt32(), tip.GetProperty("y").GetInt32()) != (8, 6))
+        {
+            throw new Exception("出生首帧丢失深水抛竿需要的码头阶段或桥端坐标。");
+        }
+        if (deep.GetProperty("sunnyItem").GetString() != "river_perch" ||
+            deep.GetProperty("rainItem").GetString() != "cloud_eel" ||
+            rod.TryGetProperty("deepFishing", out _))
+        {
+            throw new Exception("角色出生首帧未区分普通钓点与深水鱼种。");
+        }
         var targetId = rod.GetProperty("id").GetString();
         int x = rod.GetProperty("x").GetInt32();
         int y = rod.GetProperty("y").GetInt32();

@@ -35,6 +35,7 @@ message VisibleActor {
   optional int32 max_hp = 10;
   string spawn_key = 11;
   bool wave_target = 12;
+  DeepFishingSpot deep_fishing = 26;
 }
 
 message VisibilityEdge {

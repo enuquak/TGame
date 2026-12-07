@@ -94,6 +94,11 @@ public sealed partial class ServerConfiguration
         {
             throw new InvalidDataException($"Invalid item or forbidden position for {name}/{spawn.Key} ({spawn.X},{spawn.Y}).");
         }
+        if (spawn.Fishing?.DeepWaterRainItem is { } rainy &&
+            (scene.Kind != nameof(SceneKind.World) || rainy == spawn.ItemId || !Items.ContainsKey(rainy)))
+        {
+            throw new InvalidDataException($"Invalid deep-water rain item for {name}/{spawn.Key}.");
+        }
         return spawn;
     }
 }

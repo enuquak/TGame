@@ -5,8 +5,11 @@ namespace TGame.Client;
 
 public sealed record RodFloat(string TargetId, string RequestId, string Phase)
 {
+    public string? DeepWaterItem { get; init; }
+
     internal static RodFloat? Read(JsonNode? value) => value == null ? null : new(
-        Wire.Id(value, "targetId").ToString(), Wire.Text(value, "requestId"), Wire.Text(value, "phase").ToLowerInvariant());
+        Wire.Id(value, "targetId").ToString(), Wire.Text(value, "requestId"), Wire.Text(value, "phase").ToLowerInvariant())
+        { DeepWaterItem = value["deepWaterItem"]?.GetValue<string>() };
 
     internal bool CanReel => Phase is "waiting" or "bite" or "settling";
 
@@ -26,7 +29,7 @@ public sealed record RodFloat(string TargetId, string RequestId, string Phase)
 public partial class SceneView
 {
     private const string FishingKind = "fishing";
-    private RodFloat? pendingReel;
+    private readonly Dictionary<string, RodFloat> pendingReels = new(StringComparer.Ordinal);
     private string ReelStorageKey => $"tgame.fishing.{Entry.BaseId}";
 
     // 标签页只记本人的目标和请求号。领奖资格、库存与结果均由场景和 Base 核对。
@@ -35,9 +38,13 @@ public partial class SceneView
         try
         {
             var saved = ((IJSInProcessRuntime)JS).Invoke<string?>("sessionStorage.getItem", ReelStorageKey);
-            if (saved?.Split('/', 2) is [{ Length: > 0 } target, { Length: > 0 } request])
+            // 旧标签页只有一行，新标签页按钓点各保留一笔。
+            foreach (var row in (saved ?? string.Empty).Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {
-                pendingReel = new RodFloat(target, request, "settling");
+                if (row.Split('/', 2) is [{ Length: > 0 } target, { Length: > 0 } request])
+                {
+                    pendingReels[target] = new RodFloat(target, request, "settling");
+                }
             }
         }
         catch (JSException)
@@ -46,19 +53,27 @@ public partial class SceneView
         }
     }
 
-    private void SavePendingReel(RodFloat? reel)
+    private void SavePendingReel(string target, RodFloat? reel)
     {
-        pendingReel = reel;
+        if (reel == null)
+        {
+            pendingReels.Remove(target);
+        }
+        else
+        {
+            pendingReels[target] = reel;
+        }
         try
         {
             var browser = (IJSInProcessRuntime)JS;
-            if (reel == null)
+            if (pendingReels.Count == 0)
             {
                 browser.InvokeVoid("sessionStorage.removeItem", ReelStorageKey);
             }
             else
             {
-                browser.InvokeVoid("sessionStorage.setItem", ReelStorageKey, $"{reel.TargetId}/{reel.RequestId}");
+                var rows = pendingReels.Values.Select(value => $"{value.TargetId}/{value.RequestId}");
+                browser.InvokeVoid("sessionStorage.setItem", ReelStorageKey, string.Join('\n', rows));
             }
         }
         catch (JSException)
@@ -69,7 +84,7 @@ public partial class SceneView
 
     private RodFloat? FloatFor(SceneEntity actor)
     {
-        if (pendingReel?.TargetId == actor.Id)
+        if (pendingReels.TryGetValue(actor.Id, out var pendingReel))
         {
             return pendingReel;
         }

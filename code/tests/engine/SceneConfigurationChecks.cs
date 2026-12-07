@@ -7,16 +7,19 @@ internal static class SceneConfigurationChecks
     {
         var defaults = new ServerConfiguration(Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName));
         var firstHost = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
-        if (defaults.SceneSpace.WorldPartitions is not { SplitResidents: 6, MergeResidents: 5 })
-        {
-            throw new Exception("Default world partition thresholds were not loaded.");
-        }
         if (defaults.MainScene?.Kind != SceneKind.World ||
             defaults.Scenes.Count != 2 ||
             defaults.Scenes.Values.Count(scene => scene.Kind == SceneKind.Dungeon) != 1 ||
             defaults.Scenes.Values.Any(scene => scene.Host != firstHost))
         {
             throw new Exception("Default scene configuration must place the main world and one dungeon on the first host.");
+        }
+        int residents = defaults.MainScene.Spawns.Count;
+        if (defaults.SceneSpace.WorldPartitions is not { } partitions ||
+            partitions.MergeResidents != residents ||
+            partitions.SplitResidents != residents + 1)
+        {
+            throw new Exception("默认世界应在首位玩家进入后分块，在只剩常驻实体时合块。");
         }
 
         var path = Path.GetTempFileName();

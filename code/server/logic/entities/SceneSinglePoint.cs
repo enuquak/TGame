@@ -11,17 +11,15 @@ public sealed partial class SceneSinglePoint(string id, SceneInstance scene, Log
     public SceneInstance Scene { get; } = scene;
     internal TimeProvider GameClock { get; } = clock ?? TimeProvider.System;
 
-    internal bool? Raining
+    internal bool? Raining => RainingAt(GameClock.GetUtcNow().ToUnixTimeMilliseconds());
+
+    internal bool? RainingAt(long unixMs)
     {
-        get
+        if (farm?.Weather is null || Scene.Kind != SceneKind.World || Properties.DefinitionName != farm.Scene)
         {
-            if (farm?.Weather is null || Scene.Kind != SceneKind.World || Properties.DefinitionName != farm.Scene)
-            {
-                return null;
-            }
-            long day = farm.GameDayAt(GameClock.GetUtcNow().ToUnixTimeMilliseconds());
-            return farm.RainsOn(day);
+            return null;
         }
+        return farm.RainsOn(farm.GameDayAt(unixMs));
     }
 
     internal WorldEventHandoff? Coordinator { get; set; }

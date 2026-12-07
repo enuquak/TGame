@@ -20,6 +20,15 @@ scenes:
         capacity: 1
         refillSeconds: 6
         fishing: { waitMilliseconds: 1800, biteMilliseconds: 2400 }
+      - key: deep-water
+        kind: Fish
+        name: 码头深水钓点
+        x: 9
+        y: 6
+        itemId: river_perch
+        capacity: 2
+        refillSeconds: 8
+        fishing: { waitMilliseconds: 1800, biteMilliseconds: 2400, deepWaterRainItem: cloud_eel }
   FirstDungeon:
     travelPoint: { x: 0, y: 0 }
     access: Private
@@ -39,9 +48,9 @@ sceneSpace:
   worldPartitions:
     cellSize: 4
     sampleMilliseconds: 500
-    # 主世界有六个常驻实体；首位玩家进入后可分块，空场可合块。
-    splitResidents: 7
-    mergeResidents: 6
+    # 首位玩家加入七个常驻实体后可分块，空场可合块。
+    splitResidents: 8
+    mergeResidents: 7
     hotSamples: 3
     coldSamples: 4
     cooldownSamples: 2

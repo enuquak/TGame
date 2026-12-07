@@ -31,8 +31,8 @@ internal static partial class FishingChecks
     {
         var config = TestNodes.LoadConfiguration();
         var main = config.MainScene!;
-        var perch = main.Spawns.SingleOrDefault(spawn => spawn.ItemId == "river_perch");
-        if (perch == null || perch.Key != "river-bend" || (perch.X, perch.Y) != (8, 3))
+        var perch = main.Spawns.SingleOrDefault(spawn => spawn.Key == "river-bend" && spawn.ItemId == "river_perch");
+        if (perch == null || (perch.X, perch.Y) != (8, 3))
         {
             throw new Exception("主世界 (8,3) 缺少河湾河鲈专用钓点。");
         }
@@ -43,9 +43,10 @@ internal static partial class FishingChecks
         }
 
         if (config.Items[perch.ItemId] != "河鲈" || perch.Fishing is not { } rules ||
-            config.Scenes.Values.SelectMany(scene => scene.Spawns).Count(spawn => spawn.ItemId == perch.ItemId) != 1)
+            config.Scenes.Values.SelectMany(scene => scene.Spawns)
+                .Count(spawn => spawn.ItemId == perch.ItemId && spawn.Fishing?.DeepWaterRainItem == null) != 1)
         {
-            throw new Exception("河鲈应来自唯一的抛竿钓点。");
+            throw new Exception("普通河鲈钓点应保留原物品和独立入口。");
         }
 
         await using var logic = new LogicThread(config);
@@ -291,7 +292,7 @@ internal static partial class FishingChecks
     }
 
     internal static async Task CheckHostedAsync(InteractWithTarget request, Func<InteractWithTarget, Task<InteractionResult>> send,
-        Func<Task<SceneView>> witnessView, Func<Task<SceneView>> ownerView, Action advance, Func<Task<WorldBlockReply>> readWorker)
+        Func<Task<SceneView>> witnessView, Func<Task<SceneView>> ownerView, Action advance, Func<Task<WorldBlockReply>> readWorker, string expectedItem)
     {
         await RejectAsync(StatusCode.FailedPrecondition, () => send(request));
         request.Fishing = FishingAction.Cast;
@@ -312,7 +313,9 @@ internal static partial class FishingChecks
         if (!replay.Equals(caught) ||
             caught.FishingPhase != FishingPhase.Caught ||
             caught.Pending ||
-            caught.Harvest is not { ItemId: "river_perch", Quantity: 1, BalanceAfter: 1 } ||
+            caught.Harvest is not { Quantity: 1, BalanceAfter: 1 } ||
+            caught.Harvest.ItemId != expectedItem ||
+            grant.Item != expectedItem ||
             grant.Settlement != caught.Harvest.SettlementId ||
             block.Stocks[request.TargetId].Remaining != 0)
         {

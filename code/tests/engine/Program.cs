@@ -136,6 +136,15 @@ try
         return 0;
     }
 
+    if (args is ["--deep-fishing"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await DeepFishingChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS --deep-fishing");
+        return 0;
+    }
+
     if (args is ["--fishing"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

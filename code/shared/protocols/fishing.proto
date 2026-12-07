@@ -24,4 +24,10 @@ message FishingFloat {
   string request_id = 1;
   string target_id = 2;
   FishingPhase phase = 3;
+  string deep_water_item = 4;
+}
+
+message DeepFishingSpot {
+  string sunny_item = 1;
+  string rain_item = 2;
 }

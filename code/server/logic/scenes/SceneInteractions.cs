@@ -75,6 +75,10 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
             var reply = await FishAsync(actor, point, spot, rod, request.Fishing, result, stop);
             RequireVisit(peer, request.Control, request.SceneId, request.Version);
             RequireReach(actor, new GridCell(spot.X, spot.Y), scene.Space.InteractionRadius);
+            if (rod.DeepWaterRainItem != null)
+            {
+                DeepFishing.RequireDockEnd(point, actor);
+            }
             return reply;
         }
         if (request.Fishing != FishingAction.None)
@@ -121,7 +125,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         }
         else
         {
-            harvest = point.ReserveHarvest(actor, resource, requestId);
+            harvest = point.ReserveHarvest(actor, resource, requestId, null, line);
         }
         if (!harvest.Accepted)
         {

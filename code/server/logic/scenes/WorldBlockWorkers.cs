@@ -135,7 +135,8 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
                     reply.Moved = Move(slot, definition, call.Move);
                     break;
                 case WorldBlockCall.OperationOneofCase.Gather when !slot.Frozen:
-                    reply.Grant = Gather(slot.Image, definition, config.SceneSpace.InteractionRadius, call.Gather);
+                    var dock = config.Dock?.Scene == definition.Name ? config.Dock : null;
+                    reply.Grant = Gather(slot.Image, definition, config.SceneSpace.InteractionRadius, call.Gather, dock);
                     reply.Image = new WorldBlockImage();
                     reply.Image.Stocks.Add(call.Gather.Target, slot.Image.Stocks[call.Gather.Target].Clone());
                     break;
@@ -252,7 +253,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         }
     }
 
-    internal static void ValidateGather(WorldGather request, SceneSpawn spawn, long radius)
+    internal static string ValidateGather(WorldGather request, SceneSpawn spawn, long radius, DockOptions? dock)
     {
         if (request.Settlement.Length == 0 || request.DecisionUnixMs <= 0)
         {
@@ -264,9 +265,14 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         {
             throw Error(StatusCode.OutOfRange, "Resource outside interaction radius.");
         }
+        if (spawn.Fishing?.DeepWaterRainItem != null)
+        {
+            DeepFishing.RequireEndCell(dock, request.ActorX, request.ActorY);
+        }
+        return DeepFishing.GrantItem(spawn, request.DeepWaterItem);
     }
 
-    internal static WorldGrant Gather(WorldBlockImage image, SceneDefinition definition, long radius, WorldGather request)
+    internal static WorldGrant Gather(WorldBlockImage image, SceneDefinition definition, long radius, WorldGather request, DockOptions? dock)
     {
         var receipt = SceneSinglePoint.HarvestKey(request.Role, request.RequestId);
         if (!image.Stocks.TryGetValue(request.Target, out var stock))
@@ -283,7 +289,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         }
 
         var spawn = definition.Spawns.Single(value => value.Key == stock.Spawn && value.IsResource);
-        ValidateGather(request, spawn, radius);
+        var item = ValidateGather(request, spawn, radius, dock);
 
         var now = DateTimeOffset.FromUnixTimeMilliseconds(request.DecisionUnixMs);
         Refill(stock, spawn, now.ToUnixTimeMilliseconds());
@@ -298,7 +304,7 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
             }
             grant.Settlement = request.Settlement;
             grant.Quantity = spawn.YieldQuantity;
-            grant.Item = spawn.ItemId;
+            grant.Item = item;
         }
         image.Grants.Add(receipt, grant);
         return grant.Clone();

@@ -17,6 +17,8 @@ public sealed record GateDestination(string SceneId, string Version, SceneKind K
 public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
 public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Business.DeepFishingSpot? DeepFishing { get; init; }
     public string? SpawnKey { get; init; }
     public bool WaveTarget { get; init; }
     public int? Hp { get; init; }
