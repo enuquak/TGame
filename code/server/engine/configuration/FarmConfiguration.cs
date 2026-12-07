@@ -102,6 +102,7 @@ public sealed partial class ServerConfiguration
             Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),
             Coop = ParseCoop(document.Coop, itemIds),
             Meals = meals,
+            Fair = ParseFair(document.Fair),
             Guide = ParseGuide(document.Guide, scene, meals),
             Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };

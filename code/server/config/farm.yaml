@@ -6,6 +6,13 @@ farm:
   sprinkler: { barItem: copper_bar, cost: 1, plots: [1, 2] }
   daySeconds: 45
   weatherCycle: [晴, 晴, 雨]
+  fair:
+    cycleDays: 3
+    openDays: 2
+    firstPrize: 8
+    entryPrize: 3
+    capacity: 24
+    exhibits: { radish: 2, bean: 3, river_perch: 4, bean_omelet: 5, bridgekeeper_fish_soup: 6 }
   guide:
     npc: guide
     threshold: 4

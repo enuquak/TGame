@@ -23,7 +23,8 @@ internal static partial class FarmChecks
         public Task<ArchiveAck> WriteAsync(ArchiveWrite request, CancellationToken stop)
         {
             if (Reject && (request.Fields.ContainsKey(PlayerAttributes.FarmFingerprintFieldNumber) ||
-                request.Fields.ContainsKey(PlayerAttributes.GuideGiftRequestFieldNumber)) &&
+                request.Fields.ContainsKey(PlayerAttributes.GuideGiftRequestFieldNumber) ||
+                request.Fields.ContainsKey(PlayerAttributes.FairEntryFieldNumber)) &&
                 request.Fields.ContainsKey(PlayerAttributes.InventoryFieldNumber))
             {
                 Reject = false;
@@ -94,7 +95,9 @@ internal static partial class FarmChecks
         throw new Exception($"Expected {status}.");
     }
 
-    internal static async Task RunAsync(TestServices services, string mode, CancellationToken stop)
+    internal static async Task RunAsync(TestServices services, string mode, CancellationToken stop,
+        Func<MongoDB.Bson.BsonDocument, CancellationToken, Task<MongoDB.Bson.BsonDocument>>? execute = null,
+        MongoAccountStore? mailbox = null)
     {
         var config = ConfigureFarm(node => node.Children.Remove("weatherCycle"));
         var farm = config.Farm!;
@@ -104,7 +107,8 @@ internal static partial class FarmChecks
         var router = new PeerIdentity(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), 1);
         var entities = new EntityManager(logic, services.Ids, new MemoryEntityRouters(new RouterMember(router, true)));
         var mongo = new MemoryArchiveCommands();
-        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, mongo.ExecuteAsync);
+        execute ??= mongo.ExecuteAsync;
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), new EntityStorageOptions().CollectionName, execute);
         var writes = new FailedWrite(store);
         var persistence = new EntityPersistence(logic, services.Ids, writes);
         var players = new PlayerService(logic, entities, BusinessPropertySchema.Create(), persistence, services.Ids);
@@ -126,6 +130,11 @@ internal static partial class FarmChecks
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
         };
 
+        if (mode == "--harvest-fair")
+        {
+            await CheckFairAsync(config, clock, writes, logic, players, entities, initialPlayer, store, execute, mailbox, services.Log, stop);
+            return;
+        }
         if (mode == "--guide-gifts")
         {
             if (!state.Meals.Any(m => m.Recipe == "bridgekeeper_fish_soup" && !m.Unlocked))

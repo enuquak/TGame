@@ -80,6 +80,13 @@ internal static class BrowserHost
             var sceneRoot = roots[ProcessType.SceneSvr];
             var gateRoot = roots[ProcessType.GateSvr];
             var stop = serving.Token;
+            if (config.Farm?.Fair != null)
+            {
+                var db = roots[ProcessType.DBMgrSvr];
+                workers.Add(db.GetRequiredService<MongoEntityArchiveStore>().RunFairMaintenanceAsync(
+                    db.GetRequiredService<MongoAccountStore>(), shared.Log, processes[ProcessType.DBMgrSvr].Role,
+                    db.GetRequiredService<ServerClock>(), stop));
+            }
             workers.Add(baseRoot.GetRequiredService<ProcessSinglePoints>().RunAsync(stop));
             workers.Add(roots[ProcessType.DBMgrSvr].GetRequiredService<ProcessSinglePoints>().RunAsync(stop));
             workers.Add(baseRoot.GetRequiredService<EntityManager>().DrainPersistentOnStopAsync(config.EntityStorage!,

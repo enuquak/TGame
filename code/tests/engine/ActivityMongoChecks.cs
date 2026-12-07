@@ -14,7 +14,7 @@ using YamlDotNet.Serialization;
 
 internal static partial class ActivityMongoChecks
 {
-    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop, ushort? zkPort = null)
+    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop, ushort? zkPort = null, bool fairOnly = false)
     {
         var temp = Directory.CreateTempSubdirectory("tgame-rank-");
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -48,6 +48,15 @@ internal static partial class ActivityMongoChecks
                 authenticationDatabase = db.DatabaseNamespace.DatabaseName, userName = "rank_test",
                 serverSelectionTimeoutSeconds = 3, passwordVariables = new { dbmgr = secretKey } };
             var path = Path.Combine(temp.FullName, "test.yaml");
+            if (fairOnly)
+            {
+                File.WriteAllText(path, new SerializerBuilder().Build().Serialize(document));
+                var mailConfig = new ServerConfiguration(path);
+                using var mailbox = new MongoAccountStore(mailConfig, new EntityStorageOptions(), new PhysicalTimeSource());
+                await FarmChecks.RunAsync(services, "--harvest-fair", stop,
+                    (cmd, token) => db.RunCommandAsync<BsonDocument>(cmd, cancellationToken: token), mailbox);
+                return;
+            }
             if (zkPort is { } localPort)
             {
                 await CheckServerTimeAsync(services, document, path, db, localPort, stop);

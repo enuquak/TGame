@@ -1,0 +1,43 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+message FairCommand {
+  string action = 1;
+  string item = 2;
+  int64 day = 3;
+  string request_id = 4;
+  optional int64 history = 5;
+}
+message VisitHarvestFair { PlayerControl control = 1; string scene_id = 2; string version = 3; FairCommand command = 4; }
+message PlayerFairCommand { string owner = 1; FairCommand command = 2; }
+message FairBoardCommand {
+  int64 start_at = 1;
+  string owner = 2;
+  string item = 3;
+  string request_id = 4;
+}
+message FairExhibit { string owner = 1; string item = 2; string name = 3; int32 points = 4; string receipt = 5; }
+message FairBoard {
+  int64 start_at = 1;
+  int64 close_at = 2;
+  bool frozen = 3;
+  repeated FairExhibit entries = 4;
+  int32 first_prize = 5;
+  int32 entry_prize = 6;
+  string currency = 7;
+}
+message FairItem { string id = 1; string name = 2; int32 points = 3; int64 stock = 4; }
+message FairResult {
+  string owner = 1;
+  string version = 2;
+  int64 day = 3;
+  FairBoard board = 4;
+  repeated FairItem items = 5;
+  bool can_show = 6;
+  int64 previous = 7;
+  optional int64 last_entry = 8;
+  int32 award = 9;
+  int64 coins = 10;
+}

@@ -1,3 +1,4 @@
+using TGame.Business;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 using TGame.Server.Gate;
@@ -55,11 +56,29 @@ internal static class ServerServices
         if (node.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
         {
             services.GetRequiredService<BaseEntityService>().Bind(node);
+            if (configuration.Farm?.Fair != null)
+            {
+                var clock = services.GetRequiredService<TimeProvider>();
+                var storage = configuration.EntityStorage;
+                entityMethods.BindRequest<Player, PlayerFairCommand, FairResult>((player, request, stop) =>
+                    player.UseFairAsync(request, configuration, clock,
+                        cmd => node.CallPeerAsync<FairBoard>(storage.Select(player.Id), cmd, stop), stop));
+            }
         }
 
         if (node.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
         {
             services.GetRequiredService<EntityArchiveEndpoint>().Bind();
+            if (configuration.Farm?.Fair != null)
+            {
+                var store = services.GetRequiredService<MongoEntityArchiveStore>();
+                var clock = services.GetRequiredService<TimeProvider>();
+                node.Methods.Bind<FairBoardCommand, FairBoard>((peer, command, stop) =>
+                {
+                    LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                    return store.FairBoardAsync(command, configuration, clock, stop);
+                });
+            }
         }
 
         if (node.Type == ProcessType.RouterSvr)

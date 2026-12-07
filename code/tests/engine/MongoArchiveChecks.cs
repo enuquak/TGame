@@ -181,8 +181,9 @@ internal sealed class MemoryArchiveCommands
             {
                 var batch = new BsonArray();
                 var filter = command["filter"].AsBsonDocument;
-                var key = (command["find"].AsString, filter["_id"].AsString);
-                if (records.TryGetValue(key, out var record) && Matches(record, filter))
+                var candidates = records.Where(r => r.Key.Collection == command["find"].AsString)
+                    .Select(r => r.Value).Where(row => Matches(row, filter)).Take(command.GetValue("limit", int.MaxValue).ToInt32());
+                foreach (var record in candidates)
                 {
                     batch.Add(record.DeepClone());
                 }
@@ -213,6 +214,11 @@ internal sealed class MemoryArchiveCommands
             }
 
             bool exists = record.TryGetValue(field.Name, out var value);
+            if (field.Value is BsonRegularExpression regex && exists && value.IsString &&
+                System.Text.RegularExpressions.Regex.IsMatch(value.AsString, regex.Pattern))
+            {
+                continue;
+            }
             if (field.Value is BsonDocument condition)
             {
                 if (condition.TryGetValue("$exists", out var expected) && exists == expected.AsBoolean)

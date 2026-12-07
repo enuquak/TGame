@@ -11,6 +11,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         BindFarm(methods);
         BindDock(methods);
         BindGuide(methods);
+        BindHarvestFair(methods);
         methods.Bind<InteractWithTarget, InteractionResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);

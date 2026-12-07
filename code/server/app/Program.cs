@@ -157,6 +157,9 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
             if (configuration.Mongo is not null)
             {
                 var store = app.Services.GetRequiredService<MongoAccountStore>();
+                // 即使本轮配置关闭新集市，已有展台仍按保存的截止时间和奖额结清。
+                var ledger = app.Services.GetRequiredService<MongoEntityArchiveStore>();
+                workers.Add(SuperviseAsync(ledger.RunFairMaintenanceAsync(store, log, process.Role, clock, stop), lifetime));
                 workers.Add(SuperviseAsync(ActivityMaintenance.RunAsync(store, log, process.Role, clock, stop), lifetime));
             }
         }

@@ -155,6 +155,11 @@
     }
     @if (InWorld && activeEntry.FarmPoint is not null)
     {
+        @if (farmOpen && NearFarm && CanUseNearby)
+        {
+            <HarvestFair @key="renderedEntry.Version" Entry="renderedEntry" Channel="scene"
+                         Stop="lifetime.Token" InventoryChanged="RefreshFarmInventoryAsync" />
+        }
         <FarmPanel @key="renderedEntry" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
                    Open="@(farmOpen && NearFarm && CanUseNearby)" Close="() => farmOpen = false"
                    InventoryChanged="RefreshFarmInventoryAsync" />

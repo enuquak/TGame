@@ -13,6 +13,8 @@ public abstract class RiverVisitPanel : ComponentBase
     [Parameter] public CancellationToken Stop { get; set; }
     [Parameter] public EventCallback InventoryChanged { get; set; }
 
+    protected virtual bool InventoryChangedOnRead(JsonObject reply) => false;
+    protected virtual long? History => null;
     protected abstract string Operation { get; }
     protected JsonObject? View { get; private set; }
     protected bool Busy { get; private set; }
@@ -54,14 +56,19 @@ public abstract class RiverVisitPanel : ComponentBase
         try
         {
             var body = pending ?? new JsonObject { ["action"] = "read", ["target"] = Target, ["version"] = Entry.Version };
+            if (pending == null && History is { } period)
+            {
+                body["history"] = period;
+            }
             var reply = await Channel.CallAsync(Operation, (JsonObject)body.DeepClone(), Stop);
             if (Wire.Text(reply, "owner") != Entry.BaseId || Wire.Text(reply, "version") != Entry.Version)
             {
                 throw new InvalidDataException("回执与当前入场不符。");
             }
+            bool refreshBag = InventoryChangedOnRead(reply);
             View = reply;
             Message = null;
-            if (pending != null)
+            if (pending != null || refreshBag)
             {
                 pending = null;
                 await InventoryChanged.InvokeAsync();

@@ -109,6 +109,10 @@ internal sealed partial class MongoAccountStore
         !string.IsNullOrWhiteSpace(value) && value.Length <= maximum &&
         value.All(c => !char.IsControl(c) || c is '\n' or '\r' or '\t');
 
+    internal Task DeliverFairPrizeAsync(string owner, GameLetter prize, CancellationToken stop) =>
+        ConfirmAsync(storage => DeliverAsync(storage.Mail, prize.Id, owner, "", prize.Subject, prize.Body,
+            prize.ItemId, prize.Quantity, true, stop));
+
     private static async Task<BsonDocument> DeliverAsync(IMongoCollection<BsonDocument> box, string id,
         string recipient, string sender, string subject, string body, string itemId, int quantity,
         bool verifyPayload, CancellationToken stop)

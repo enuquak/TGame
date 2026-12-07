@@ -1,0 +1,84 @@
+@inherits RiverVisitPanel
+@using System.Text.Json.Nodes
+
+@if (View is { } fair && fair["board"] is JsonObject board)
+{
+    <fieldset data-harvest-fair>
+        <legend>丰收集市 · @(board["frozen"]!.GetValue<bool>() ? "公示" : "开市")</legend>
+        <p>每人展出一件，按展品分数从高到低评选。同分时角色编号较小者居前。</p>
+        @if (board["closeAt"]!.GetValue<long>() > 0)
+        {
+            <p>收展时间 @DateTimeOffset.FromUnixTimeMilliseconds(board["closeAt"]!.GetValue<long>()).ToLocalTime().ToString("MM-dd HH:mm:ss")（游戏时间）。
+               第一名 @(board["firstPrize"]) 币，其余参展者 @(board["entryPrize"]) 币，截止后通过系统邮件发放。</p>
+        }
+        @if (lastSeen is { } remembered && remembered != board["startAt"]!.GetValue<long>())
+        {
+            <button data-fair-last-seen disabled="@Locked" @onclick="() => ReadPeriod(remembered)">刚才看过的展台</button>
+        }
+        <ol data-fair-entries>
+            @foreach (var row in board["entries"]!.AsArray().OfType<JsonObject>())
+            {
+                <li data-fair-owner='@row["owner"]'>角色 @(row["owner"]) · @(row["name"]) · @(row["points"]) 分</li>
+            }
+        </ol>
+        @foreach (var item in fair["items"]!.AsArray().OfType<JsonObject>())
+        {
+            var id = Wire.Text(item, "id");
+            <button data-fair-show="@id" disabled='@(Locked || !fair["canShow"]!.GetValue<bool>() || item["stock"]!.GetValue<long>() < 1)'
+                    @onclick='() => ActAsync("show", id)'>展出@(item["name"]) · @(item["points"]) 分（有 @(item["stock"])）</button>
+        }
+        @if (fair["award"]!.GetValue<int>() > 0)
+        {
+            <p data-fair-award>本届奖额 @(fair["award"]) 币。新发奖励可在邮箱领取。</p>
+        }
+        <button data-fair-current disabled="@Locked" @onclick="() => ReadPeriod(null)">本届</button>
+        <button data-fair-previous disabled="@Locked" @onclick='() => ReadPeriod(fair["previous"]!.GetValue<long>())'>上届</button>
+        @if (fair["hasLastEntry"]?.GetValue<bool>() == true)
+        {
+            <button data-fair-last disabled="@Locked" @onclick='() => ReadPeriod(fair["lastEntry"]!.GetValue<long>())'>我的最近一届</button>
+        }
+    </fieldset>
+}
+@if (View != null || Message != null)
+{
+    <button data-fair-refresh disabled="@Busy" @onclick="SubmitAsync">刷新展台 / 确认结果</button>
+    <span role="status">@Message</span>
+}
+
+@code {
+    private long? period;
+    private long? lastSeen;
+    private long refreshAt;
+    protected override bool InventoryChangedOnRead(JsonObject reply)
+    {
+        if (View?["board"] is JsonObject previous && previous["entries"]!.AsArray().Count > 0)
+        {
+            lastSeen = previous["startAt"]!.GetValue<long>();
+        }
+        return reply["award"]!.GetValue<int>() > 0 &&
+            (View == null || View["coins"]!.GetValue<long>() != reply["coins"]!.GetValue<long>());
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+        if (View != null && !Locked && Environment.TickCount64 >= refreshAt)
+        {
+            bool refresh = refreshAt != 0;
+            refreshAt = Environment.TickCount64 + 5000;
+            if (refresh)
+            {
+                await SubmitAsync();
+            }
+        }
+    }
+
+    protected override string Operation => "harvestFair";
+    protected override long? History => period;
+
+    private async Task ReadPeriod(long? value)
+    {
+        period = value;
+        await SubmitAsync();
+    }
+}

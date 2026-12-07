@@ -8,8 +8,11 @@ internal static class ActivityMaintenance
     private const string RetryEvent = "ACTIVITY_STORAGE_RETRY";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(3);
 
-    internal static async Task RunAsync(MongoAccountStore store, GameLog log, string role, ServerClock clock,
-        CancellationToken stop)
+    internal static Task RunAsync(MongoAccountStore store, GameLog log, string role, ServerClock clock,
+        CancellationToken stop) => RunAsync(store.MaintainPeriodsAsync, log, role, clock, stop);
+
+    internal static async Task RunAsync(Func<CancellationToken, Task> maintain, GameLog log, string role,
+        ServerClock clock, CancellationToken stop)
     {
         using var timer = new PeriodicTimer(Interval, clock);
         do
@@ -17,7 +20,7 @@ internal static class ActivityMaintenance
             stop.ThrowIfCancellationRequested();
             try
             {
-                await store.MaintainPeriodsAsync(stop);
+                await maintain(stop);
             }
             catch (RpcException error) when (error.StatusCode is StatusCode.Unavailable or StatusCode.FailedPrecondition)
             {
