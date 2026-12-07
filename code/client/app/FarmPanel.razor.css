@@ -24,3 +24,5 @@
 .beds button[data-variety="1"] .sprout { transform: skew(-12deg); background: #9fd08b; }
 .beds button[data-ready="true"] .sprout { width: .85rem; height: .65rem; background: #ffd56f;
     border-bottom: 2px solid #d49a46; box-shadow: 0 -.22rem #a2cb74; }
+.spray-tag { color: #b9edec; font-weight: 650; }
+[data-sprinkled="true"] .sprout::after { content: "✧"; position: absolute; color: #bceff3; top: -.35em; right: -.5em; }

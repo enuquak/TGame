@@ -27,9 +27,10 @@ public sealed partial class Player
         long nextDay = (day + 1) * farm.DayMilliseconds;
         var fingerprint = FarmMutation(cmd);
         var raining = farm.RainsOn(day);
-        foreach (var plot in properties.FarmPlots.Values)
+        foreach (var (key, plot) in properties.FarmPlots)
         {
-            SettleFarmRain(plot, farm, day);
+            var number = int.Parse(key, CultureInfo.InvariantCulture);
+            SettleFarmWater(plot, farm, day, SprinklerStart(number));
         }
 
         if (fingerprint == null || cmd.Operation != FarmOperation.Buy)
@@ -42,6 +43,10 @@ public sealed partial class Player
             {
                 TradeFarm(cmd, farm.Crops[cmd.Crop], config.MarketCurrency!, now, nextDay);
             }
+            else if (cmd.Operation == FarmOperation.InstallSprinkler)
+            {
+                InstallSprinkler(farm, nextDay);
+            }
             else if (cmd.Operation is FarmOperation.LightFurnace or FarmOperation.CollectBar)
             {
                 ChangeFurnace(cmd.Operation, farm, now, nextDay);
@@ -52,7 +57,7 @@ public sealed partial class Player
             }
             else
             {
-                ChangeFarm(cmd, farm, now, nextDay, raining);
+                ChangeFarm(cmd, farm, now, nextDay, raining || SprinklerStart(cmd.Plot) <= day * farm.DayMilliseconds);
             }
             properties.FarmRevision = FarmRevision + 1;
             properties.FarmRequestId = cmd.RequestId;
@@ -103,7 +108,8 @@ public sealed partial class Player
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
             FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
             FarmOperation.JarCollect => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
-            FarmOperation.LightFurnace or FarmOperation.CollectBar => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.LightFurnace or FarmOperation.CollectBar or FarmOperation.InstallSprinkler =>
+                cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.JarShip => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity > 0,
             FarmOperation.Water or FarmOperation.Harvest => validPlot && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             _ => false
@@ -119,7 +125,7 @@ public sealed partial class Player
         }
     }
 
-    private void ChangeFarm(FarmCommand cmd, FarmOptions farm, long now, long nextDay, bool raining)
+    private void ChangeFarm(FarmCommand cmd, FarmOptions farm, long now, long nextDay, bool irrigated)
     {
         if (cmd.Operation == FarmOperation.Claim)
         {
@@ -152,7 +158,7 @@ public sealed partial class Player
         var ready = Growth(plot, now) >= crop.GrowthDays;
         if (cmd.Operation == FarmOperation.Water)
         {
-            if (ready || raining || (plot.HasGrowthDueAt && now < plot.GrowthDueAt))
+            if (ready || irrigated || (plot.HasGrowthDueAt && now < plot.GrowthDueAt))
             {
                 throw FarmError(StatusCode.FailedPrecondition, "作物已成熟或今天已浇水。");
             }
@@ -212,13 +218,14 @@ public sealed partial class Player
         };
         for (int i = 1; i <= farm.PlotCount; i++)
         {
-            var view = new FarmPlotView { Number = i, Watered = raining };
+            bool sprinkled = SprinklerStart(i) <= day * farm.DayMilliseconds;
+            var view = new FarmPlotView { Number = i, Sprinkled = sprinkled, Watered = raining || sprinkled };
             if (properties.FarmPlots.TryGetValue(i.ToString(CultureInfo.InvariantCulture), out var plot))
             {
                 int growthDays = farm.Crops[plot.Crop].GrowthDays;
                 view.Crop = plot.Crop;
                 view.Growth = Math.Min(growthDays, Growth(plot, now));
-                view.Watered = raining || (plot.HasGrowthDueAt && now < plot.GrowthDueAt);
+                view.Watered |= plot.HasGrowthDueAt && now < plot.GrowthDueAt;
                 view.Ready = view.Growth == growthDays;
             }
             result.Plots.Add(view);
@@ -234,6 +241,7 @@ public sealed partial class Player
         }
         AddFarmJarView(result, config, farm, now);
         AddFurnaceView(result, config, farm, now);
+        AddSprinklerView(result, config, farm, day);
         return result;
     }
 }

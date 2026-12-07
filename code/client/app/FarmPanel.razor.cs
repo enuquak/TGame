@@ -201,6 +201,7 @@ public partial class FarmPanel : IDisposable
         "collect-jar" => view?.Jar is { Ready: true },
         "light-furnace" => view?.Furnace is { ReadyAt: 0, OreCost: > 0 } furnace && furnace.Ore >= furnace.OreCost,
         "collect-bar" => view?.Furnace is { Ready: true },
+        "install-sprinkler" => view?.Sprinkler is { Installed: false, Cost: > 0 } kit && kit.Bars >= kit.Cost,
         "ship-jar" => JarRecipe is { } recipe && jarQuantity > 0 && jarQuantity <= recipe.Stock,
         _ => false
     };

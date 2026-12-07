@@ -4,12 +4,17 @@ using TGame.Business;
 using TGame.Server.Engine;
 using TGame.Server.Logic;
 using TGame.Server.Logic.Properties;
+using YamlDotNet.RepresentationModel;
 
 internal static partial class FarmChecks
 {
-    internal static async Task ForgeAsync(TestServices services, CancellationToken stop)
+    internal static async Task ForgeAsync(TestServices services, CancellationToken stop, bool sprinkler = false)
     {
         var config = TestNodes.LoadConfiguration();
+        if (sprinkler)
+        {
+            config = ConfigureFarm(node => ((YamlMappingNode)node["crops"]["green_bean"]).Children["growthDays"] = "6");
+        }
         var mine = config.DefaultDungeon ?? throw new Exception("缺少暗泉副本。");
         if (!mine.Spawns.Any(s => s.ItemId == "copper_ore" && s.IsResource && s.Kind == SpawnKind.Ore))
         {
@@ -65,6 +70,54 @@ internal static partial class FarmChecks
         if (state.Furnace.HasReadyAt || state.Furnace.Bars != 1 || !state.Equals(await Send(collect)))
         {
             throw new Exception("收锭重投改变了库存。");
+        }
+        if (!sprinkler)
+        {
+            return;
+        }
+
+        long dayMs = config.Farm.DayMilliseconds;
+        long day = (clock.Now.ToUnixTimeMilliseconds() / dayMs / 3 + 1) * 3;
+        clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(day * dayMs);
+        state = await Send(Make(FarmOperation.Claim));
+        var plant = Make(FarmOperation.Plant);
+        plant.Crop = "green_bean";
+        plant.Plot = 1;
+        state = await Send(plant);
+        var install = Make(FarmOperation.InstallSprinkler);
+        writes.Reject = true;
+        await Refused(() => Send(install), StatusCode.Unavailable);
+        state = await Send(install);
+        if (!state.Sprinkler.Installed || state.Sprinkler.Active || state.Furnace.Bars != 0 || !state.Equals(await Send(install)))
+        {
+            throw new Exception("设备应在扣一锭后安装，明晨启用。");
+        }
+        await Refused(() => Send(Make(FarmOperation.InstallSprinkler)), StatusCode.FailedPrecondition);
+        await entities.DestroyAsync(id, stop);
+        player = await players.LoadAsync(id, stop);
+        clock.Now = clock.Now.AddMilliseconds(dayMs);
+        state = await Send(read);
+        if (state.RainingToday ||
+            !state.Sprinkler.Active ||
+            !state.Plots.Select(p => p.Watered).SequenceEqual([true, true, false, false]) ||
+            state.Plots[0].Growth != 0)
+        {
+            throw new Exception("晴晨只应洒湿装置覆盖的地块，安装前的日子不能补浇。");
+        }
+        var water = Make(FarmOperation.Water);
+        water.Plot = 1;
+        await Refused(() => Send(water), StatusCode.FailedPrecondition);
+        clock.Now = clock.Now.AddMilliseconds(2 * dayMs);
+        state = await Send(read);
+        if (state.Plots[0].Growth != 2 || !state.Equals(await Send(read)))
+        {
+            throw new Exception("离线跨过一晴一雨只能增加两次生长。");
+        }
+        clock.Now = clock.Now.AddMilliseconds(90000 * dayMs);
+        state = await Send(read);
+        if (!state.Plots[0].Ready || state.Plots[0].Growth != 6)
+        {
+            throw new Exception("快进后需在成熟档封顶。");
         }
     }
 }

@@ -4,9 +4,9 @@ namespace TGame.Server.Logic;
 
 public sealed partial class Player
 {
-    private static void SettleFarmRain(SavedFarmPlotState plot, FarmOptions farm, long day)
+    private static void SettleFarmWater(SavedFarmPlotState plot, FarmOptions farm, long day, long? sprinklerAt)
     {
-        if (farm.Weather is not { } weather)
+        if (farm.Weather is null && sprinklerAt is null)
         {
             return;
         }
@@ -38,10 +38,21 @@ public sealed partial class Player
         {
             firstDay++;
         }
-        long rain = weather.CountRain(firstDay, day);
-        if (rain > 0)
+        // 没有设备的日期按雨日累计，启用后的每个完整游戏日都浇一次。
+        long sprinklerDay = day;
+        if (sprinklerAt is { } starts)
         {
-            plot.WaterCount += (int)Math.Min(rain, remaining);
+            long firstActiveDay = farm.GameDayAt(starts);
+            if (firstActiveDay * farm.DayMilliseconds < starts)
+            {
+                firstActiveDay++;
+            }
+            sprinklerDay = Math.Clamp(firstActiveDay, firstDay, day);
+        }
+        long wetDays = day - sprinklerDay + (farm.Weather?.CountRain(firstDay, sprinklerDay) ?? 0);
+        if (wetDays > 0)
+        {
+            plot.WaterCount += (int)Math.Min(wetDays, remaining);
         }
         plot.RainFromAt = todayAt;
     }

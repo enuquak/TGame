@@ -254,6 +254,15 @@ try
         return 0;
     }
 
+    if (args is ["--sprinkler"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await FarmChecks.ForgeAsync(services, timeout.Token, sprinkler: true);
+        Console.WriteLine("PASS --sprinkler");
+        return 0;
+    }
+
     if (args is ["--farm-weather"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

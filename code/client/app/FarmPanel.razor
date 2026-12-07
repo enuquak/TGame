@@ -49,8 +49,13 @@
                         var title = plant?.ProduceName ?? plot.Crop;
                         <button @key="plot.Number" data-plot="@plot.Number" data-crop="@plot.Crop" data-variety="@(variety % 2)"
                                 data-watered="@plot.Watered.ToString().ToLowerInvariant()" data-ready="@plot.Ready.ToString().ToLowerInvariant()"
+                                data-sprinkled="@plot.Sprinkled.ToString().ToLowerInvariant()"
                                 aria-pressed="@(plot.Number == plotNumber ? "true" : "false")" @onclick="() => plotNumber = plot.Number">
                             <i class="sprout" aria-hidden="true"></i>
+                            @if (plot.Sprinkled)
+                            {
+                                <small class="spray-tag">洒水器已浇灌</small>
+                            }
                             <b>@plot.Number 号 · @(plot.Crop.Length == 0 ? "空地" : title)</b>
                             @if (plot.Crop.Length > 0)
                             {
@@ -88,6 +93,23 @@
                     </div>
                 }
             </fieldset>
+            @if (farm.Sprinkler is { } kit)
+            {
+                <fieldset data-sprinkler data-installed="@kit.Installed.ToString().ToLowerInvariant()"
+                          data-active="@kit.Active.ToString().ToLowerInvariant()" disabled="@(busy || pending is not null)">
+                    <legend>铜制洒水器</legend>
+                    <p>覆盖 @string.Join("、", kit.Plots) 号地</p>
+                    @if (kit.Installed)
+                    {
+                        <p role="status">@(kit.Active ? "正在每天清晨浇灌" : "已安装，明早开始浇灌")</p>
+                    }
+                    else
+                    {
+                        <button data-farm-action="install-sprinkler" disabled='@(!CanSubmit("install-sprinkler"))'
+                                @onclick='() => SendAsync("install-sprinkler")'>制作并安装 · @kit.BarName × @kit.Cost</button>
+                    }
+                </fieldset>
+            }
             @if (farm.Furnace is { } furnace)
             {
                 <fieldset data-furnace data-state="@furnace.State"

@@ -51,6 +51,7 @@ internal sealed partial class GateMainSession
             "ship-jar" => FarmOperation.JarShip,
             "light-furnace" => FarmOperation.LightFurnace,
             "collect-bar" => FarmOperation.CollectBar,
+            "install-sprinkler" => FarmOperation.InstallSprinkler,
             _ => throw GateWire.Invalid()
         };
         if (operation != FarmOperation.Read)

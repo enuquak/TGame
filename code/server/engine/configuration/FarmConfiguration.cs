@@ -98,6 +98,7 @@ public sealed partial class ServerConfiguration
         {
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
             Furnace = ParseFurnace(document.Furnace),
+            Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),
             Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };
     }
