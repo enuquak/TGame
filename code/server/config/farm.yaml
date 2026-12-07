@@ -15,11 +15,20 @@ farm:
     exhibits: { radish: 2, bean: 3, river_perch: 4, bean_omelet: 5, bridgekeeper_fish_soup: 6 }
   guide:
     npc: guide
+    orders:
+      periodDays: 1
+      afterRain: { title: 雨后收鳗, item: cloud_eel, quantity: 1, coins: 6, recipe: smoked_eel }
+      regular: { title: 桥头备菜, item: radish, quantity: 2, coins: 4 }
     threshold: 4
     gifts: { river_perch: 3, radish: 1 }
     recipe: bridgekeeper_fish_soup
     story: 那年河水漫过桥面，我和摆渡人守了一夜。天亮时他递来一碗鱼汤，萝卜还带着甜味。今天换我教你。
   meals:
+    smoked_eel:
+      productItem: smoked_eel
+      ingredients: { cloud_eel: 1, wood: 1 }
+      healing: 40
+      unlockKey: smoked_eel
     bridgekeeper_fish_soup:
       productItem: bridgekeeper_fish_soup
       ingredients: { river_perch: 1, radish: 1 }

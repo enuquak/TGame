@@ -7,6 +7,7 @@ namespace TGame;
 public sealed record GuideGiftOptions
 {
     public string Npc { get; init; } = "";
+    public VillageOrderOptions? Orders { get; init; }
     public int Threshold { get; init; }
     public Dictionary<string, int> Gifts { get; init; } = new();
     public string Recipe { get; init; } = "";
@@ -42,6 +43,7 @@ public sealed partial class ServerConfiguration
         {
             throw new InvalidDataException("farm.guide requires a local NPC, gift preferences and a locked recipe.");
         }
+        ValidateVillageOrders(guide.Orders, meals);
         return guide;
     }
 }

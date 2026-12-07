@@ -7,6 +7,8 @@ enum GuideAction {
   GUIDE_ACTION_READ = 0;
   GUIDE_ACTION_GIVE = 1;
   GUIDE_ACTION_CLAIM = 2;
+  GUIDE_ACTION_ACCEPT_ORDER = 3;
+  GUIDE_ACTION_DELIVER_ORDER = 4;
 }
 message GuideCommand {
   GuideAction action = 1;
@@ -33,4 +35,23 @@ message GuideGiftResult {
   bool claimed = 7;
   string story = 8;
   repeated GuideGiftItem gifts = 9;
+  VillageOrderView order = 10;
+}
+
+message VillageOrderView {
+  string title = 1;
+  string item = 2;
+  string item_name = 3;
+  int32 quantity = 4;
+  int64 stock = 5;
+  int32 coins = 6;
+  string recipe_name = 7;
+  bool recipe_known = 8;
+  int64 start_day = 9;
+  int64 deadline_day = 10;
+  optional int64 next_rain_day = 11;
+  bool accepted = 12;
+  bool delivered = 13;
+  int32 x = 14;
+  int32 y = 15;
 }

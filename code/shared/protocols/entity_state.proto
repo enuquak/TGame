@@ -31,6 +31,7 @@ message PlayerAttributes {
   optional int64 coop_ready_at = 90 [(persistent) = true];
   // 首次用新规则摆展时锁定旧版已直接入账的最后展期，供历史公示榜迁移。
   optional int64 fair_legacy_paid_through = 105 [(persistent) = true];
+  SavedVillageOrder village_order = 150 [(persistent) = true];
   SavedFairEntry fair_entry = 104 [(persistent) = true];
   optional int32 guide_affection = 100 [(persistent) = true];
   optional int64 guide_gift_day = 101 [(persistent) = true];
@@ -59,6 +60,12 @@ message SavedFurnaceBatch {
 message SavedSprinkler {
   optional int64 starts_at = 1;
   repeated int32 plots = 2;
+}
+
+message SavedVillageOrder {
+  optional int64 start_day = 1;
+  optional string item = 2;
+  optional bool delivered = 3;
 }
 
 message SavedFairEntry {

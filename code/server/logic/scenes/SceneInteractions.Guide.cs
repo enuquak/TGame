@@ -31,6 +31,11 @@ public sealed partial class SceneInteractions
                 {
                     throw new RpcException(new Status(StatusCode.DataLoss, "赠礼回执角色不符。"));
                 }
+                if (reply.Order is { } order)
+                {
+                    order.X = npc.X;
+                    order.Y = npc.Y;
+                }
                 reply.Version = request.Version;
                 return reply;
             }, stop);

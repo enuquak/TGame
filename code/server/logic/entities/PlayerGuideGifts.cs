@@ -32,6 +32,10 @@ public sealed partial class Player
         {
             case GuideAction.Read:
                 break;
+            case GuideAction.AcceptOrder:
+            case GuideAction.DeliverOrder:
+                ChangeVillageOrder(cmd, config, farm, day);
+                break;
             case GuideAction.Claim:
                 if (properties.GuideAffection < guide.Threshold)
                 {
@@ -77,6 +81,7 @@ public sealed partial class Player
         {
             result.Gifts.Add(new GuideGiftItem { Id = item, Name = config.Items[item], Points = points, Stock = Balance(item) });
         }
+        result.Order = ReadVillageOrder(config, farm, day);
         return result;
     }
 }

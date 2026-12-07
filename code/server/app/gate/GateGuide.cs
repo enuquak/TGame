@@ -31,6 +31,8 @@ internal sealed partial class GateMainSession
         var action = input.Action switch
         {
             "read" => GuideAction.Read, "give" => GuideAction.Give, "claim" => GuideAction.Claim,
+            "accept-order" => GuideAction.AcceptOrder,
+            "deliver-order" => GuideAction.DeliverOrder,
             _ => throw GateWire.Invalid()
         };
         return await guide.GuideAsync(scene, GateWire.Required(input.Target), new GuideCommand

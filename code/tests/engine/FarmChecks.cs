@@ -23,6 +23,7 @@ internal static partial class FarmChecks
         public Task<ArchiveAck> WriteAsync(ArchiveWrite request, CancellationToken stop)
         {
             if (Reject && (request.Fields.ContainsKey(PlayerAttributes.FarmFingerprintFieldNumber) ||
+                request.Fields.ContainsKey(PlayerAttributes.VillageOrderFieldNumber) ||
                 request.Fields.ContainsKey(PlayerAttributes.GuideGiftRequestFieldNumber) ||
                 request.Fields.ContainsKey(PlayerAttributes.FairEntryFieldNumber)) &&
                 request.Fields.ContainsKey(PlayerAttributes.InventoryFieldNumber))
@@ -99,7 +100,8 @@ internal static partial class FarmChecks
         Func<MongoDB.Bson.BsonDocument, CancellationToken, Task<MongoDB.Bson.BsonDocument>>? execute = null,
         MongoAccountStore? mailbox = null)
     {
-        var config = ConfigureFarm(node => node.Children.Remove("weatherCycle"));
+        var config = mode == "--village-orders" ? TestNodes.LoadConfiguration() :
+            ConfigureFarm(node => node.Children.Remove("weatherCycle"));
         var farm = config.Farm!;
         var clock = new Clock();
         await using var logic = new LogicThread(config);
@@ -116,6 +118,12 @@ internal static partial class FarmChecks
         FarmProtocol.Bind(methods, config, clock);
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
         var initialPlayer = await players.CreateAsync(stop);
+        if (mode == "--village-orders")
+        {
+            GuideGiftProtocol.Bind(methods, config, clock);
+            await CheckVillageOrdersAsync(config, clock, writes, logic, players, entities, calls, initialPlayer, stop);
+            return;
+        }
         var id = initialPlayer.Id;
         Task<FarmResult> Send(FarmCommand cmd) => calls.CallAsync<FarmResult>(id,
             new ApplyFarmCommand { BaseId = id, Command = cmd }, stop);

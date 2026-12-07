@@ -28,6 +28,18 @@ public sealed class FarmWeatherCycle
         }
     }
 
+    public long? NextRainAfter(long day)
+    {
+        for (int offset = 1; offset <= Period; offset++)
+        {
+            if (RainsOn(day + offset))
+            {
+                return day + offset;
+            }
+        }
+        return null;
+    }
+
     public bool RainsOn(long day) => CountRain(day, day + 1) != 0;
 
     // 两端累计值相减得到 [firstDay, endDay) 的雨日数，快进只需两次周期换算。

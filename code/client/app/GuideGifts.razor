@@ -3,6 +3,40 @@
 
 @if (View is { } guide)
 {
+    @if (guide["order"] is JsonObject order)
+    {
+        var item = Wire.Text(order, "item");
+        bool accepted = order["accepted"]!.GetValue<bool>();
+        bool delivered = order["delivered"]!.GetValue<bool>();
+        var status = "可接单";
+        if (accepted)
+        {
+            status = delivered ? "本期已交付" : "已接单，待交付";
+        }
+        <fieldset data-village-orders data-order-item="@item" data-order-start='@order["startDay"]'
+                  data-order-deadline='@order["deadlineDay"]'>
+            <legend>村民委托板 · 守桥人（@(order["x"])，@(order["y"])）</legend>
+            <strong>@order["title"]</strong> · <span data-order-status>@status</span>
+            <p>今日为第 @(guide["day"]) 日，第 @(order["deadlineDay"]) 日开始时截止。
+                @if (order["hasNextRainDay"]?.GetValue<bool>() == true)
+                {
+                    <span data-order-next-rain>下次雨天：第 @(order["nextRainDay"]) 日</span>
+                }
+                else
+                {
+                    <span data-order-next-rain>预报周期内无雨</span>
+                }
+            </p>
+            <p>需 @(order["itemName"]) × @(order["quantity"])（背包 @(order["stock"])），报酬 @(order["coins"]) 游戏币。</p>
+            @if (order["recipeName"]?.GetValue<string>() is { Length: > 0 } recipe)
+            {
+                <p data-order-recipe>@(order["recipeKnown"]!.GetValue<bool>() ? "已学会" : "首次交付学会")：@recipe</p>
+            }
+            <button data-order-accept disabled="@(Locked || accepted)" @onclick='() => ActAsync("accept-order", item)'>接下委托</button>
+            <button data-order-deliver disabled='@(Locked || !accepted || delivered || order["stock"]!.GetValue<long>() < order["quantity"]!.GetValue<int>())'
+                    @onclick='() => ActAsync("deliver-order", item)'>交付物品</button>
+        </fieldset>
+    }
     <fieldset data-guide-gifts>
         <legend>守桥人 · 河湾往事</legend>
         <p>好感 @(guide["affection"]) / @(guide["threshold"]) · 每游戏日可送一件</p>
@@ -27,5 +61,21 @@
 }
 
 @code {
+    private long refreshAt;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await base.OnParametersSetAsync();
+        if (View?["order"] != null && !Locked && Environment.TickCount64 >= refreshAt)
+        {
+            bool refresh = refreshAt != 0;
+            refreshAt = Environment.TickCount64 + 3000;
+            if (refresh)
+            {
+                await SubmitAsync();
+            }
+        }
+    }
+
     protected override string Operation => "guide";
 }
