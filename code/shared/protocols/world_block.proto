@@ -52,6 +52,8 @@ message WorldMove {
   sint32 dx = 6;
   sint32 dy = 7;
   bool cooling = 8;
+  // 世界入口按本次输入采样开放状态。重投沿用原样本。
+  bool dock_open = 9;
 }
 
 message WorldMoved {

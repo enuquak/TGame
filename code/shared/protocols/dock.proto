@@ -45,6 +45,13 @@ message DockBoardMarker {
   int32 y = 2;
   DockStage stage = 3;
   int64 revision = 4;
+  // 从岸边到桥端的绝对格坐标，旧配置可为空。
+  repeated DockDeckCell deck = 5;
+}
+
+message DockDeckCell {
+  sint32 x = 1;
+  sint32 y = 2;
 }
 
 // 内部结算走 Scene → Router → 指定 Base；角色离线后同一笔仍可取回回执。

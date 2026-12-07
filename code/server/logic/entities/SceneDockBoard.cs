@@ -34,9 +34,19 @@ public sealed partial class SceneSinglePoint
         }
     }
 
-    internal DockBoardMarker? ReadDockMarker() => DockOptions is { } options
-        ? new DockBoardMarker { X = options.Board.X, Y = options.Board.Y, Stage = DockStage, Revision = DockRevision }
-        : null;
+    internal DockBoardMarker? ReadDockMarker()
+    {
+        if (DockOptions is not { } options)
+        {
+            return null;
+        }
+        var marker = new DockBoardMarker { X = options.Board.X, Y = options.Board.Y, Stage = DockStage, Revision = DockRevision };
+        foreach (var cell in options.Deck)
+        {
+            marker.Deck.Add(new DockDeckCell { X = cell.X, Y = cell.Y });
+        }
+        return marker;
+    }
 
     internal async Task ContributeDockAsync(PlayerSoul actor, DockCommand cmd, CancellationToken stop)
     {

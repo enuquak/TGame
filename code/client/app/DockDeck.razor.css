@@ -1,0 +1,20 @@
+.deck { position: absolute; inset: 0; pointer-events: none; }
+.deck-cell {
+    position: absolute;
+    left: calc(50% + var(--unit) * (var(--deck-x) + var(--camera-x)));
+    top: calc(50% + var(--unit) * (var(--camera-y) - var(--deck-y)));
+    width: var(--unit); height: var(--unit); transform: translate(-50%, -50%);
+    background: repeating-linear-gradient(-8deg, #386673 0 7px, #497984 8px 9px, #386673 10px 16px);
+}
+/* 废墟只露出断桩，骨架留有水隙，通行时铺满木板。 */
+.deck-cell::after { content: ""; position: absolute; inset: 16% 0; }
+.deck[data-stage="ruined"] .deck-cell::after {
+    inset: 52% 23% 29% 48%; transform: rotate(-19deg);
+    background: #917354; border-bottom: 3px solid #544936;
+}
+.deck[data-stage="ruined"] .deck-cell:nth-child(even)::after { inset: 25% 51% 54% 22%; transform: rotate(27deg); }
+.deck[data-stage="frame"] .deck-cell::after { border-block: 4px solid #97724b; box-shadow: inset 0 2px #564331; }
+.deck[data-stage="open"] .deck-cell::after {
+    border-block: 3px solid #624934;
+    background: repeating-linear-gradient(90deg, #b18b5b 0 3px, #cba574 4px 8px, #7f5f42 9px 10px);
+}

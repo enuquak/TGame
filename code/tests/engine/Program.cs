@@ -153,6 +153,14 @@ try
             coordinator: args[0] == "--world-coordinator", restart: args[0] == "--world-worker-restart");
         return 0;
     }
+    if (args is ["--dock-walk"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await DockWalkChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS --dock-walk");
+        return 0;
+    }
     if (args is ["--world-partitions"])
     {
         await WorldPartitionChecks.RunAsync(services);

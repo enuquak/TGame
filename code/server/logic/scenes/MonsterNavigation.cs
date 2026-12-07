@@ -22,9 +22,14 @@ public sealed partial class SceneSinglePoint
     }
 
     internal bool CanWalkStraight(GridCell from, GridCell to)
-        => CanWalkStraight(BlockedCells, from, to);
+        => CanWalkStraight(BlockedCells, from, to, DockOpen ? null : DockOptions);
 
-    internal static bool CanWalkStraight(IReadOnlySet<GridCell> blocked, GridCell from, GridCell to)
+    internal bool DockOpen => DockOptions != null && DockStage == TGame.Business.DockStage.Open;
+
+    internal static bool CanWalkStraight(IReadOnlySet<GridCell> blocked, GridCell from, GridCell to, DockOptions? closedDock)
+        => ClearPath(blocked, from, to) && (closedDock == null || ClearPath(closedDock.Deck, from, to));
+
+    private static bool ClearPath(IEnumerable<GridCell> blocked, GridCell from, GridCell to)
     {
         foreach (var cell in blocked)
         {

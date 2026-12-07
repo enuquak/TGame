@@ -12,7 +12,10 @@ public sealed partial record DockMarkerView(int X, int Y, string Stage, long Rev
             return null;
         }
         return new DockMarkerView(value["x"]!.GetValue<int>(), value["y"]!.GetValue<int>(),
-            Wire.Text(value, "stage").ToLowerInvariant(), value["revision"]!.GetValue<long>());
+            Wire.Text(value, "stage").ToLowerInvariant(), value["revision"]!.GetValue<long>())
+        {
+            Deck = ReadDeck(value["deck"])
+        };
     }
 }
 

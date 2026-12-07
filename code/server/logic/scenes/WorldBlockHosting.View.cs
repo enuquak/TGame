@@ -64,7 +64,7 @@ public sealed partial class WorldBlockHosting
             queue.Pending = new WorldMove
             {
                 Soul = soul.Id, Visit = request.Version, Sequence = request.Sequence, Dx = request.Dx, Dy = request.Dy,
-                X = soul.X, Y = soul.Y, Cooling = soul.Visit.Cooling(clock, space)
+                X = soul.X, Y = soul.Y, Cooling = soul.Visit.Cooling(clock, space), DockOpen = point.DockOpen
             };
             await CompleteMoveAsync(soul, queue, clock, stop);
         }

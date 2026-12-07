@@ -43,6 +43,10 @@
             {
                 <div class="rain-layer" aria-hidden="true"></div>
             }
+            @if (InWorld && snapshot.DockBoard is { } dockMarker)
+            {
+                <DockDeck Marker="dockMarker" />
+            }
             @if (showWorldBlocks && InWorld)
             {
                 <WorldOverlay Outline="worldOutline" CameraX="CameraX" CameraY="CameraY" Error="@worldReadError" />

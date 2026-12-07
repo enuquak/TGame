@@ -9,6 +9,7 @@ namespace TGame.Client;
 
 public partial class SceneView
 {
+    private const int MaxTransientPollFailures = 20;
     private const string ScenePath = "/play/scene";
     private static readonly TimeSpan InputInterval = TimeSpan.FromMilliseconds(100);
     private readonly CancellationTokenSource lifetime = new();
@@ -182,6 +183,7 @@ public partial class SceneView
 
     private async Task PollAsync(Admission source)
     {
+        int transientFailures = 0;
         try
         {
             while (!lifetime.IsCancellationRequested)
@@ -198,7 +200,21 @@ public partial class SceneView
                 }
 
                 var direction = Down ? 0 : keyboard.Invoke<int>("read");
-                var data = await ReadFrameAsync(direction);
+                JsonObject data;
+                try
+                {
+                    data = await ReadFrameAsync(direction);
+                }
+                catch (GateRejectedException ex) when (
+                    ex.Message is ("Unavailable" or "Aborted") &&
+                    transientFailures < MaxTransientPollFailures &&
+                    source == activeEntry && keyboard is not null && !transferring && pendingTravelId is null &&
+                    Main.Connected && scene?.Connected == true && !lifetime.IsCancellationRequested)
+                {
+                    // 切块时本帧可能被拒，下一拍重新读取按键，移动使用新序号。
+                    transientFailures++;
+                    continue;
+                }
                 if (keyboard is null || source != activeEntry)
                 {
                     return;
@@ -207,6 +223,7 @@ public partial class SceneView
                 var next = SceneSnapshot.Read(data, source);
                 if (next is not null)
                 {
+                    transientFailures = 0;
                     var cleared = !snapshot!.EncounterCompleted && next.EncounterCompleted;
                     ObserveFrame(snapshot, next);
 

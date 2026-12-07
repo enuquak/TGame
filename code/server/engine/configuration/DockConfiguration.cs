@@ -46,6 +46,11 @@ public sealed partial class ServerConfiguration
             }
         }
 
-        return new DockOptions(scene.Name, board, document.FrameItem, new ReadOnlyDictionary<string, int>(materials));
+        var options = new DockOptions(scene.Name, board, document.FrameItem, new ReadOnlyDictionary<string, int>(materials))
+        {
+            Deck = Array.AsReadOnly(document.Deck ?? Array.Empty<GridCell>())
+        };
+        options.ValidateDeck(scene, SceneSpace.HalfExtent);
+        return options;
     }
 }

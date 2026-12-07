@@ -1,0 +1,21 @@
+@if (Marker.Deck.Count > 0)
+{
+    <div class="deck" data-dock-deck data-stage="@Marker.Stage" role="img" aria-label="@Description">
+        @foreach (var cell in Marker.Deck)
+        {
+            <span @key="cell" class="deck-cell" data-deck-x="@cell.X" data-deck-y="@cell.Y"
+                  style="@FormattableString.Invariant($"--deck-x:{cell.X};--deck-y:{cell.Y}")"></span>
+        }
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public DockMarkerView Marker { get; set; } = default!;
+
+    private string Description => Marker.Stage switch
+    {
+        "open" => "栈桥已修好，可以通行",
+        "frame" => "栈桥已架起横梁，桥面尚未铺好",
+        _ => "栈桥废墟，暂不可通行"
+    };
+}

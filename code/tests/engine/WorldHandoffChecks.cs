@@ -11,7 +11,8 @@ using TGame.Server.Logic;
 internal static class WorldHandoffChecks
 {
     internal static async Task RunAsync(TestServices test, CancellationToken stop, bool coordinator, bool restart,
-        bool fishing = false, bool dockBoard = false, Func<CancellationToken, Task<IWorldCheckpointStore>>? openDockStore = null)
+        bool fishing = false, bool dockBoard = false, bool dockWalk = false,
+        Func<CancellationToken, Task<IWorldCheckpointStore>>? openDockStore = null)
     {
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
         IWorldCheckpointStore checkpoints = openDockStore == null ? directory.Checkpoints : await openDockStore(stop);
@@ -161,6 +162,20 @@ internal static class WorldHandoffChecks
             }
             var key = new WorldBlockKey { World = definition.Name, SceneId = scene.Id,
                 EntryId = location.EntryId, Block = remote.BlockId, Epoch = remote.BlockEpoch };
+            if (dockWalk)
+            {
+                await logic.InvokeAsync(() => DockWalkChecks.WalkStagesAsync(point,
+                    (PlayerSoul)scene.FindMember(right.Control.SoulId)!, (PlayerSoul)scene.FindMember(left.Control.SoulId)!,
+                    request => Node(gate).CallPeerAsync<SceneView>(anchor.Name, request, stop), () => View(left), stop), stop);
+                var block = await Transport(anchor).SendAsync(worker.Name, generations[worker.Name],
+                    new WorldBlockCall { Key = key, Read = true }, stop);
+                var last = block.Image.Movements[$"{right.Control.SoulId}/{right.Version}"];
+                if (!last.Request.DockOpen || last.X != config.Dock!.Deck[^1].X || last.Y != config.Dock.Deck[^1].Y)
+                {
+                    throw new Exception("工作块未确认开放后走到栈桥末格的移动。");
+                }
+                return;
+            }
             if (fishing)
             {
                 var spot = remote.Entities.Single(actor => actor.Kind == "fishing");

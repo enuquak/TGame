@@ -228,7 +228,8 @@ public sealed class WorldBlockWorkers(ServerConfiguration config, TimeProvider c
         {
             var from = new GridCell(request.X, request.Y);
             var next = SceneVisit.NextCell(from, request.Dx, request.Dy, space);
-            if (SceneSinglePoint.CanWalkStraight(definition.BlockedCells, from, next))
+            var closedDock = !request.DockOpen && config.Dock?.Scene == definition.Name ? config.Dock : null;
+            if (SceneSinglePoint.CanWalkStraight(definition.BlockedCells, from, next, closedDock))
             {
                 result.X = next.X;
                 result.Y = next.Y;

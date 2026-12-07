@@ -12,10 +12,17 @@ async function run() {
         const entry = { baseId: '1', soulId: '2', sceneId: '3', version: '4', kind: 'World',
             name: 'MainWorld', interactionRadius: 2, ticket: 'fixture' };
         const self = { id: '2', kind: 'player', name: '旅人', x: 4, y: 6 };
-        const board = { x: 4, y: 6, stage: 'Ruined', revision: 0 };
+        const board = { x: 4, y: 6, stage: 'Ruined', revision: 0,
+            deck: [5, 6, 7, 8].map(x => ({ x, y: 6 })) };
         const wood = { itemId: 'wood', name: '原木', required: 2, delivered: 0 };
         const fish = { itemId: 'river_perch', name: '河鲈', required: 1, delivered: 0 };
         const commands = [];
+        const moves = [];
+        let failMoveOnce = false;
+        let snapshotFailures = 0;
+        let rejectSnapshots = false;
+        let failSnapshotOnce = false;
+        let attaches = 0;
         await page.routeWebSocket(/\/play\/(main|scene)/, socket => {
             socket.onMessage(raw => {
                 const { id, op, data } = JSON.parse(raw.toString());
@@ -25,6 +32,29 @@ async function run() {
                 if (op === 'inventory') result = { inventory:{baseId:'1',items:[]}, catalog:{names:{}} };
                 if (op === 'quests') result = {baseId:'1', quests:[]};
                 if (op === 'story') result = {storyId:''};
+                if (op === 'attach') {
+                    attaches++;
+                }
+                if (op === 'move') {
+                    assert.equal(data.version, entry.version);
+                    moves.push(data.sequence);
+                    if (failMoveOnce) {
+                        failMoveOnce = false;
+                        socket.send(JSON.stringify({id, ok:false, error:'Unavailable'}));
+                        return;
+                    }
+                    self.x += data.dx;
+                    self.y += data.dy;
+                }
+                if (op === 'snapshot' && (failSnapshotOnce || rejectSnapshots)) {
+                    if (failSnapshotOnce) {
+                        self.y = 12;
+                        failSnapshotOnce = false;
+                    }
+                    snapshotFailures++;
+                    socket.send(JSON.stringify({id, ok:false, error:'Aborted'}));
+                    return;
+                }
                 if (['attach','snapshot','move'].includes(op)) {
                     result = {...entry, selfId:self.id, entities:[self], deaths:[], dockBoard:board};
                 }
@@ -69,7 +99,29 @@ async function run() {
         assert.ok(commands[0].requestId);
         self.x = -5;
         await panel.waitFor({state:'detached'});
-        console.log('PASS 码头进度同步、原号确认与距离保护');
+        assert.equal(await page.locator('[data-dock-deck] [data-deck-y="6"]').count(), 4);
+
+        // 一直按住 A。首个 move 被拒绝，下一次采样必须使用新的序号并更新 HUD。
+        failMoveOnce = true;
+        await page.keyboard.down('KeyA');
+        try {
+            await page.locator('.position').filter({hasText:/X -(?:[6-9]|\d{2,})\s/}).waitFor();
+        } finally {
+            await page.keyboard.up('KeyA');
+        }
+        assert.ok(moves.length >= 2 && moves[1] > moves[0]);
+
+        // 用新坐标辨别键松开后的成功快照。
+        failSnapshotOnce = true;
+        await page.locator('.position').filter({hasText:/Y 12$/}).waitFor();
+        assert.equal(snapshotFailures, 1);
+        assert.equal(attaches, 1);
+
+        rejectSnapshots = true;
+        await page.getByRole('button', {name:'重新连接', exact:true}).waitFor();
+        assert.equal(snapshotFailures - 1, 21);
+        assert.equal(attaches, 1);
+        console.log('PASS 码头交物、按键移动与快照瞬时恢复、持续拒绝后重新连接提示');
     } finally {
         await browser.close();
     }
