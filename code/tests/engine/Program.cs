@@ -272,7 +272,7 @@ try
         return 0;
     }
 
-    if (args is ["--farm-growing" or "--farm-shipping" or "--farm-jar" or "--chicken-coop"])
+    if (args is ["--farm-growing" or "--farm-shipping" or "--farm-jar" or "--chicken-coop" or "--cooking-meal"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await services.Ids.InitializeAsync(timeout.Token);

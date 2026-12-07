@@ -100,6 +100,7 @@ public sealed partial class ServerConfiguration
             Furnace = ParseFurnace(document.Furnace),
             Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),
             Coop = ParseCoop(document.Coop, itemIds),
+            Meals = ParseMeals(document.Meals, itemIds),
             Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };
     }

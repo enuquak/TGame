@@ -24,6 +24,8 @@
                 <label>角色生命 <strong>@combat.Hp / @combat.MaxHp</strong>
                     <progress value="@combat.Hp" max="@combat.MaxHp"></progress>
                 </label>
+                <CombatMeals @key="renderedEntry.Version" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
+                             Injured="@(combat.Hp > 0 && combat.Hp < combat.MaxHp)" InventoryChanged="RefreshFarmInventoryAsync" />
             </div>
         }
         @if (snapshot?.Encounter is { } progress)

@@ -8,6 +8,9 @@ enum FarmOperation {
   FARM_OPERATION_BUILD_COOP = 40;
   FARM_OPERATION_FEED_CHICKEN = 41;
   FARM_OPERATION_COLLECT_EGG = 42;
+  FARM_OPERATION_COOK = 43;
+  FARM_OPERATION_EAT = 44;
+  FARM_OPERATION_READ_MEALS = 45;
   FARM_OPERATION_READ = 1;
   FARM_OPERATION_CLAIM = 2;
   FARM_OPERATION_PLANT = 3;
@@ -79,6 +82,7 @@ message FarmResult {
   string version = 13;
   repeated FarmJarRecipeView jar_recipes = 14;
   FarmJarBatchView jar = 15;
+  repeated MealView meals = 41;
   ChickenCoopView coop = 40;
   bool raining_today = 20;
   bool raining_tomorrow = 21;
@@ -131,4 +135,19 @@ message ChickenCoopView {
   int64 wood = 6;
   int64 feed = 7;
   int64 eggs = 8;
+}
+
+message MealView {
+  string recipe = 1;
+  string name = 2;
+  int32 healing = 3;
+  int64 stock = 4;
+  bool unlocked = 5;
+  bool can_cook = 6;
+  repeated MealIngredient ingredients = 7;
+}
+message MealIngredient {
+  string name = 1;
+  int32 quantity = 2;
+  int64 stock = 3;
 }

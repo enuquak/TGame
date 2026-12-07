@@ -103,6 +103,9 @@ internal static class GateWebSocketChecks
         await Ok(scene, GateOperation.Farm, new { action = "collect-jar", version = WorldVersion, requestId = "jar-2", expectedRevision = 8 });
         await Ok(scene, GateOperation.Farm, new { action = "ship-jar", version = WorldVersion, requestId = "jar-3",
             crop = "river_radish", quantity = 2, expectedRevision = 9 });
+        await Ok(scene, GateOperation.Farm, new { action = "cook", version = WorldVersion, requestId = "cook-1",
+            crop = "bean_omelet", expectedRevision = 10 });
+        await Reject(scene, GateOperation.Farm, new { action = "eat", version = WorldVersion }, StatusCode.FailedPrecondition);
         Check(snapshot.GetProperty("selfId").GetString() == "soul", "attached soul");
         await Reject(scene, "snapshot", new { entityId = "other" }, StatusCode.InvalidArgument);
         await Reject(scene, "callPeer", new { }, StatusCode.FailedPrecondition);
@@ -144,6 +147,10 @@ internal static class GateWebSocketChecks
         using var current = await Connect("scene");
         await Reject(current, "attach", new { ticket = refreshedTicket }, StatusCode.Unauthenticated);
         await Ok(current, "attach", new { ticket = dungeon.GetProperty("ticket").GetString() });
+        await Ok(current, GateOperation.Farm, new { action = "read-meals", version = DungeonVersion });
+        await Ok(current, GateOperation.Farm, new { action = "eat", version = DungeonVersion, requestId = "eat-1",
+            crop = "bean_omelet", expectedRevision = 11 });
+        await Reject(current, GateOperation.Farm, new { action = "cook", version = DungeonVersion }, StatusCode.FailedPrecondition);
         await Reject(current, "move", movement, StatusCode.FailedPrecondition);
         var returned = await Ok(main, "exitDungeon", new { version = DungeonVersion, requestId = "exit-1" });
         Check(returned.GetProperty("version").GetString() == ReturnVersion, "return to world");
@@ -230,6 +237,9 @@ internal static class GateWebSocketChecks
             Check(scene.SessionId == session && scene.Player == player, "farm session");
             var expected = command.RequestId switch
             {
+                "" when scene.Destination.Kind == SceneKind.Dungeon => new FarmCommand { Operation = FarmOperation.ReadMeals },
+                "cook-1" => new FarmCommand { Operation = FarmOperation.Cook, Crop = "bean_omelet", ExpectedRevision = 10 },
+                "eat-1" => new FarmCommand { Operation = FarmOperation.Eat, Crop = "bean_omelet", ExpectedRevision = 11 },
                 "" => new FarmCommand { Operation = FarmOperation.Read },
                 "plant-1" => new FarmCommand { Operation = FarmOperation.Plant, Plot = 2, Crop = "river_radish", ExpectedRevision = 7 },
                 "jar-1" => new FarmCommand { Operation = FarmOperation.JarStart, Crop = "river_radish", ExpectedRevision = 7 },

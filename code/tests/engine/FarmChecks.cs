@@ -122,6 +122,12 @@ internal static partial class FarmChecks
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
         };
 
+        if (mode == "--cooking-meal")
+        {
+            await CheckCookingAsync(services, config, clock, writes, logic, entities, calls, players, initialPlayer, Send, stop);
+            return;
+        }
+
         if (mode == "--chicken-coop")
         {
             await CheckCoopAsync();

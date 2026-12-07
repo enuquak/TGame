@@ -22,6 +22,10 @@ public sealed partial class SceneInteractions
     private async Task<FarmResult> UseFarmAsync(PeerIdentity peer, UseSceneFarm request, CancellationToken stop)
     {
         var (actor, point) = RequireVisit(peer, request.Control, request.SceneId, request.Version);
+        if (request.Command.Operation is FarmOperation.ReadMeals or FarmOperation.Eat)
+        {
+            return await UseCombatMealAsync(peer, request, actor, point, stop);
+        }
         if (configuration.Farm is not { } farm || point.Scene.Kind != SceneKind.World || point.Properties.DefinitionName != farm.Scene)
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "No farm in this scene."));

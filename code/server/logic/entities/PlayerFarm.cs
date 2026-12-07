@@ -51,6 +51,10 @@ public sealed partial class Player
             {
                 ChangeFurnace(cmd.Operation, farm, now, nextDay);
             }
+            else if (cmd.Operation is FarmOperation.Cook or FarmOperation.Eat)
+            {
+                ChangeMeal(cmd, farm);
+            }
             else if (cmd.Operation is FarmOperation.BuildCoop or FarmOperation.FeedChicken or FarmOperation.CollectEgg)
             {
                 ChangeCoop(cmd.Operation, farm, config.MarketCurrency!, now, nextDay);
@@ -75,7 +79,7 @@ public sealed partial class Player
 
     private ByteString? FarmMutation(FarmCommand cmd)
     {
-        if (cmd.Operation == FarmOperation.Read)
+        if (cmd.Operation is FarmOperation.Read or FarmOperation.ReadMeals)
         {
             return null;
         }
@@ -105,12 +109,12 @@ public sealed partial class Player
         var validCrop = farm.Crops.ContainsKey(cmd.Crop);
         var valid = cmd.Operation switch
         {
-            FarmOperation.Read => cmd.RequestId.Length == 0 && cmd.ExpectedRevision == 0 &&
+            FarmOperation.Read or FarmOperation.ReadMeals => cmd.RequestId.Length == 0 && cmd.ExpectedRevision == 0 &&
                 cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.Claim or FarmOperation.BuildCoop or FarmOperation.FeedChicken or FarmOperation.CollectEgg => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.Buy or FarmOperation.Ship => cmd.Plot == 0 && validCrop && cmd.Quantity > 0,
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
-            FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
+            FarmOperation.Cook or FarmOperation.Eat or FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
             FarmOperation.JarCollect => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.LightFurnace or FarmOperation.CollectBar or FarmOperation.InstallSprinkler =>
                 cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
@@ -122,7 +126,7 @@ public sealed partial class Player
         {
             throw FarmError(StatusCode.InvalidArgument, "菜圃操作或参数无效。");
         }
-        if (cmd.Operation != FarmOperation.Read &&
+        if (cmd.Operation is not (FarmOperation.Read or FarmOperation.ReadMeals) &&
             (string.IsNullOrWhiteSpace(cmd.RequestId) || cmd.RequestId.Length > MaxFarmRequestId || cmd.ExpectedRevision < 1))
         {
             throw FarmError(StatusCode.InvalidArgument, "变更需要请求号和有效的菜圃版本。");
@@ -243,6 +247,7 @@ public sealed partial class Player
                 StarterSeeds = crop.StarterSeeds, Seeds = Balance(crop.SeedItem), Produce = Balance(crop.ProduceItem)
             });
         }
+        AddMeals(result, config, farm);
         result.Coop = CoopView(farm, now);
         AddFarmJarView(result, config, farm, now);
         AddFurnaceView(result, config, farm, now);

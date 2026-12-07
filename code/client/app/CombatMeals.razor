@@ -1,0 +1,103 @@
+@using System.Text.Json
+@using System.Text.Json.Nodes
+@using System.Net.WebSockets
+
+@if (view?.Meals is { Length: > 0 } meals)
+{
+    <div data-combat-meals>
+        @foreach (var meal in meals)
+        {
+            <button data-eat-meal="@meal.Recipe" disabled="@(busy || pending != null || !Injured || meal.Stock < 1)"
+                    @onclick="() => EatAsync(meal)">吃@(meal.Name)（@meal.Stock）</button>
+        }
+    </div>
+}
+@if (message is not null)
+{
+    <span role="status">@message</span>
+    <button data-meal-retry disabled="@busy" @onclick="SubmitAsync">@(pending is null ? "刷新口粮" : "确认食用结果")</button>
+}
+
+@code {
+    [Parameter, EditorRequired] public Admission Entry { get; set; } = default!;
+    [Parameter] public GateChannel? Channel { get; set; }
+    [Parameter] public CancellationToken Stop { get; set; }
+    [Parameter] public bool Injured { get; set; }
+    [Parameter] public EventCallback InventoryChanged { get; set; }
+
+    private FarmView? view;
+    private JsonObject? pending;
+    private string? message;
+    private bool busy;
+    private GateChannel? loaded;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!busy && Channel?.Connected == true && loaded != Channel)
+        {
+            loaded = Channel;
+            await SubmitAsync();
+        }
+    }
+
+    private async Task EatAsync(MealView meal)
+    {
+        if (busy || pending != null || !Injured || meal.Stock < 1 || view is null)
+        {
+            return;
+        }
+        pending = new JsonObject
+        {
+            ["version"] = Entry.Version, ["action"] = "eat", ["crop"] = meal.Recipe,
+            ["requestId"] = Guid.NewGuid().ToString("N"), ["expectedRevision"] = view.Revision
+        };
+        await SubmitAsync();
+    }
+
+    private async Task SubmitAsync()
+    {
+        if (busy || Channel?.Connected != true)
+        {
+            return;
+        }
+        busy = true;
+        try
+        {
+            var body = pending ?? new JsonObject { ["version"] = Entry.Version, ["action"] = "read-meals" };
+            var reply = await Channel.CallAsync("farm", (JsonObject)body.DeepClone(), Stop);
+            var next = reply.Deserialize(FarmJson.Default.FarmView);
+            if (next is null || next.SceneId != Entry.SceneId || next.Version != Entry.Version || next.BaseId != Entry.BaseId)
+            {
+                throw new InvalidDataException("口粮回执与当前入场不符。");
+            }
+            view = next;
+            message = null;
+            if (pending != null)
+            {
+                pending = null;
+                await InventoryChanged.InvokeAsync();
+            }
+        }
+        catch (OperationCanceledException) when (Stop.IsCancellationRequested)
+        {
+        }
+        catch (GateRejectedException ex) when (ex.Message is "FailedPrecondition" or "Aborted" or "AlreadyExists" or "InvalidArgument")
+        {
+            // 旧服没有口粮读取操作。初次查询被拒时保持原有战斗界面。
+            if (pending != null)
+            {
+                pending = null;
+                view = null;
+                message = "食用条件已变化，请刷新口粮。";
+            }
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or GateRejectedException or WebSocketException or JsonException or InvalidOperationException)
+        {
+            message = pending is null ? "未能读取口粮。" : "食用结果待确认。";
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+}

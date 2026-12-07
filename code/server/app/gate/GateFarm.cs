@@ -33,7 +33,9 @@ internal sealed partial class GateMainSession
     private async Task<FarmResult> FarmAsync(GateWire.Request request, GateSceneCall scene, CancellationToken stop)
     {
         var input = request.Read<FarmInput>();
-        if (backend is not IGateFarm farm || scene.Destination.FarmPoint == null || input.Version != scene.Destination.Version)
+        var combatAction = input.Action is "read-meals" or "eat";
+        var validPlace = combatAction ? scene.Destination.Kind == SceneKind.Dungeon : scene.Destination.FarmPoint != null;
+        if (backend is not IGateFarm farm || !validPlace || input.Version != scene.Destination.Version)
         {
             throw GateWire.WrongState();
         }
@@ -42,6 +44,9 @@ internal sealed partial class GateMainSession
             "build-coop" => FarmOperation.BuildCoop,
             "feed-chicken" => FarmOperation.FeedChicken,
             "collect-egg" => FarmOperation.CollectEgg,
+            "cook" => FarmOperation.Cook,
+            "eat" => FarmOperation.Eat,
+            "read-meals" => FarmOperation.ReadMeals,
             "read" => FarmOperation.Read,
             "claim" => FarmOperation.Claim,
             "plant" => FarmOperation.Plant,
@@ -57,7 +62,7 @@ internal sealed partial class GateMainSession
             "install-sprinkler" => FarmOperation.InstallSprinkler,
             _ => throw GateWire.Invalid()
         };
-        if (operation != FarmOperation.Read)
+        if (operation is not (FarmOperation.Read or FarmOperation.ReadMeals))
         {
             GateWire.Required(input.RequestId);
         }

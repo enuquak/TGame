@@ -29,6 +29,7 @@ message PlayerAttributes {
   map<string, int64> farm_shipments = 65 [(persistent) = true];
   // 缺席为未建，0 为尚未喂养，正数为这次喂养的产蛋日界。
   optional int64 coop_ready_at = 90 [(persistent) = true];
+  map<string, bool> recipe_unlocks = 92 [(persistent) = true];
   SavedFarmJar farm_jar = 66 [(persistent) = true];
   // 请求号在同一角色内永久绑定原收集板，世界入口重建也不能重复扣包。
   map<string, SavedDockDebit> dock_debits = 70 [(persistent) = true];

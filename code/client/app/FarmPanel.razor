@@ -128,6 +128,24 @@
                     <button data-farm-action="collect-bar" disabled='@(!CanSubmit("collect-bar"))' @onclick='() => SendAsync("collect-bar")'>收取金属锭</button>
                 </fieldset>
             }
+            @if (farm.Meals is { Length: > 0 } meals)
+            {
+                <fieldset data-cooking-stove disabled="@(busy || pending is not null)">
+                    <legend>河湾炉灶</legend>
+                    @foreach (var meal in meals)
+                    {
+                        <div data-recipe="@meal.Recipe">
+                            <strong>@meal.Name</strong> · 回复 @meal.Healing 生命 · 背包 @meal.Stock 份
+                            @foreach (var ingredient in meal.Ingredients)
+                            {
+                                <span>@ingredient.Name × @ingredient.Quantity（有 @ingredient.Stock）</span>
+                            }
+                            <button data-farm-action="cook" disabled='@(!CanSubmit("cook", meal.Recipe))'
+                                    @onclick='() => SendAsync("cook", meal.Recipe)'>@(meal.Unlocked ? "做一份" : "食谱未解锁")</button>
+                        </div>
+                    }
+                </fieldset>
+            }
             @if (farm.Coop is { } coop)
             {
                 <fieldset data-chicken-coop disabled="@(busy || pending is not null)">

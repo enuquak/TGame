@@ -52,7 +52,7 @@ public partial class FarmPanel : IDisposable
         }
     }
 
-    private async Task SendAsync(string action)
+    private async Task SendAsync(string action, string? recipe = null)
     {
         var channel = Channel;
         if (!Open || busy || disposed || channel?.Connected != true || Stop.IsCancellationRequested)
@@ -71,7 +71,7 @@ public partial class FarmPanel : IDisposable
         }
         else
         {
-            if (pending is not null || view is null || !CanSubmit(action))
+            if (pending is not null || view is null || !CanSubmit(action, recipe))
             {
                 return;
             }
@@ -92,6 +92,10 @@ public partial class FarmPanel : IDisposable
             if (action is "buy" or "ship")
             {
                 body["quantity"] = quantity;
+            }
+            if (action == "cook")
+            {
+                body["crop"] = recipe;
             }
             if (action == "ship-jar")
             {
@@ -189,8 +193,9 @@ public partial class FarmPanel : IDisposable
         }
     }
 
-    private bool CanSubmit(string action) => action switch
+    private bool CanSubmit(string action, string? recipeId = null) => action switch
     {
+        "cook" => view?.Meals?.Any(m => m.Recipe == recipeId && m.CanCook) == true,
         "build-coop" => view?.Coop is { Built: false } coop && coop.Wood >= coop.WoodCost && view.Coins >= coop.CoinCost,
         "feed-chicken" => view?.Coop is { Built: true, ReadyAt: 0, Feed: > 0 },
         "collect-egg" => view?.Coop is { Ready: true },

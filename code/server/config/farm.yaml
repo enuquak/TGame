@@ -6,6 +6,11 @@ farm:
   sprinkler: { barItem: copper_bar, cost: 1, plots: [1, 2] }
   daySeconds: 45
   weatherCycle: [晴, 晴, 雨]
+  meals:
+    bean_omelet:
+      productItem: bean_omelet
+      ingredients: { egg: 1, bean: 1 }
+      healing: 30
   coop: { woodItem: wood, feedItem: grass, eggItem: egg, woodCost: 3, coinCost: 5 }
   crops:
     river_radish: { seedItem: radish_seed, produceItem: radish, growthDays: 1, yield: 1, buyPrice: 3, shipPrice: 7, starterSeeds: 2 }
