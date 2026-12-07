@@ -93,6 +93,7 @@ public sealed partial class ServerConfiguration
             throw new InvalidDataException("At least one crop must supply starter seeds.");
         }
 
+        var meals = ParseMeals(document.Meals, itemIds);
         return new FarmOptions(document.Scene, point, document.PlotCount, document.DaySeconds,
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
@@ -100,7 +101,8 @@ public sealed partial class ServerConfiguration
             Furnace = ParseFurnace(document.Furnace),
             Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),
             Coop = ParseCoop(document.Coop, itemIds),
-            Meals = ParseMeals(document.Meals, itemIds),
+            Meals = meals,
+            Guide = ParseGuide(document.Guide, scene, meals),
             Weather = document.WeatherCycle is { } cycle ? new FarmWeatherCycle(cycle) : null
         };
     }

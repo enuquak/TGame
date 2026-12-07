@@ -6,7 +6,18 @@ farm:
   sprinkler: { barItem: copper_bar, cost: 1, plots: [1, 2] }
   daySeconds: 45
   weatherCycle: [晴, 晴, 雨]
+  guide:
+    npc: guide
+    threshold: 4
+    gifts: { river_perch: 3, radish: 1 }
+    recipe: bridgekeeper_fish_soup
+    story: 那年河水漫过桥面，我和摆渡人守了一夜。天亮时他递来一碗鱼汤，萝卜还带着甜味。今天换我教你。
   meals:
+    bridgekeeper_fish_soup:
+      productItem: bridgekeeper_fish_soup
+      ingredients: { river_perch: 1, radish: 1 }
+      healing: 45
+      unlockKey: bridgekeeper_fish_soup
     bean_omelet:
       productItem: bean_omelet
       ingredients: { egg: 1, bean: 1 }

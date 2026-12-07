@@ -22,7 +22,8 @@ internal static partial class FarmChecks
         public Task<ArchiveRecord> ReadAsync(ArchiveRead request, CancellationToken stop) => store.ReadAsync(request, stop);
         public Task<ArchiveAck> WriteAsync(ArchiveWrite request, CancellationToken stop)
         {
-            if (Reject && request.Fields.ContainsKey(PlayerAttributes.FarmFingerprintFieldNumber) &&
+            if (Reject && (request.Fields.ContainsKey(PlayerAttributes.FarmFingerprintFieldNumber) ||
+                request.Fields.ContainsKey(PlayerAttributes.GuideGiftRequestFieldNumber)) &&
                 request.Fields.ContainsKey(PlayerAttributes.InventoryFieldNumber))
             {
                 Reject = false;
@@ -42,18 +43,7 @@ internal static partial class FarmChecks
             {
                 File.Copy(file, Path.Combine(temp.FullName, Path.GetFileName(file)));
             }
-            var path = Path.Combine(temp.FullName, "farm.yaml");
-            var yaml = new YamlStream();
-            using (var reader = File.OpenText(path))
-            {
-                yaml.Load(reader);
-            }
-            var root = (YamlMappingNode)yaml.Documents[0].RootNode;
-            configure((YamlMappingNode)root["farm"]);
-            using (var writer = File.CreateText(path))
-            {
-                yaml.Save(writer, assignAnchors: false);
-            }
+            EditFarmYaml(temp.FullName, configure);
             if (removeJarFrom != null)
             {
                 RemoveJarConfiguration(temp.FullName, removeJarFrom);
@@ -64,6 +54,20 @@ internal static partial class FarmChecks
         {
             temp.Delete(true);
         }
+    }
+
+    internal static void EditFarmYaml(string directory, Action<YamlMappingNode> configure)
+    {
+        var yaml = new YamlStream();
+        var path = Path.Combine(directory, "farm.yaml");
+        using (var reader = File.OpenText(path))
+        {
+            yaml.Load(reader);
+        }
+        var root = (YamlMappingNode)yaml.Documents[0].RootNode;
+        configure((YamlMappingNode)root["farm"]);
+        using var writer = File.CreateText(path);
+        yaml.Save(writer, assignAnchors: false);
     }
 
     private static ServerConfiguration LongerDays(FarmOptions farm, bool omitJar = false) => ConfigureFarm(node =>
@@ -122,6 +126,15 @@ internal static partial class FarmChecks
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
         };
 
+        if (mode == "--guide-gifts")
+        {
+            if (!state.Meals.Any(m => m.Recipe == "bridgekeeper_fish_soup" && !m.Unlocked))
+            {
+                throw new Exception("守桥人鱼汤应作为带钥匙的食谱出现。");
+            }
+            await CheckGuideAsync(config, clock, writes, logic, players, entities, initialPlayer, stop);
+            return;
+        }
         if (mode == "--cooking-meal")
         {
             await CheckCookingAsync(services, config, clock, writes, logic, entities, calls, players, initialPlayer, Send, stop);

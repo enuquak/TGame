@@ -40,13 +40,14 @@ internal static partial class FarmChecks
         {
             node.Children.Remove("coop");
             node.Children.Remove("meals");
+            node.Children.Remove("guide");
         });
         Task<FarmResult> ReadWith(Player owner, ServerConfiguration options) => logic.InvokeAsync(() =>
             owner.ApplyFarmAsync(new ApplyFarmCommand
             {
                 BaseId = owner.Id, Command = new FarmCommand { Operation = FarmOperation.Read }
             }, options, clock, stop), stop);
-        if ((await ReadWith(player, legacy)).Meals.Count != 0 || (await ReadWith(player, locked)).Meals.Single().Unlocked)
+        if ((await ReadWith(player, legacy)).Meals.Count != 0 || (await ReadWith(player, locked)).Meals.Single(m => m.Recipe == cook.Crop).Unlocked)
         {
             throw new Exception("旧配置或带钥匙食谱的初始状态错误。");
         }
@@ -59,7 +60,7 @@ internal static partial class FarmChecks
         await entities.DestroyAsync(id, stop);
         player = await players.LoadAsync(id, stop);
         var other = await players.CreateAsync(stop);
-        if (!(await ReadWith(player, locked)).Meals.Single().Unlocked || (await ReadWith(other, locked)).Meals.Single().Unlocked)
+        if (!(await ReadWith(player, locked)).Meals.Single(m => m.Recipe == cook.Crop).Unlocked || (await ReadWith(other, locked)).Meals.Single(m => m.Recipe == cook.Crop).Unlocked)
         {
             throw new Exception("食谱解锁未持久化或串入其他角色。");
         }

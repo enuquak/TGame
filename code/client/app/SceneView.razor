@@ -147,6 +147,12 @@
             }
         </div>
     }
+    @if (InWorld && snapshot is { } nearby && Selected is { Kind: "npc" } npc &&
+        DistanceSquared(nearby.Self, npc.X, npc.Y) <= (double)activeEntry.InteractionRadius * activeEntry.InteractionRadius)
+    {
+        <GuideGifts @key="(renderedEntry.Version, npc.Id)" Entry="renderedEntry" Target="@npc.Id" Channel="scene"
+                   Stop="lifetime.Token" InventoryChanged="RefreshFarmInventoryAsync" />
+    }
     @if (InWorld && activeEntry.FarmPoint is not null)
     {
         <FarmPanel @key="renderedEntry" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"

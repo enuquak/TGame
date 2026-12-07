@@ -117,6 +117,7 @@ internal static class ServerServices
             var clock = provider.GetRequiredService<TimeProvider>();
             InventoryProtocol.Bind(methods, configuration, clock);
             QuestProtocol.Bind(methods, configuration);
+            GuideGiftProtocol.Bind(methods, configuration, clock);
             FarmProtocol.Bind(methods, configuration, clock);
             return methods;
         });

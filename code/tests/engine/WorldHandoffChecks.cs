@@ -432,6 +432,7 @@ internal static class WorldHandoffChecks
                   worldPartitions: {cellSize: 1, sampleMilliseconds: 60, splitResidents: 3, mergeResidents: 2, hotSamples: 1, coldSamples: 2, cooldownSamples: 1, maxBlocks: 2}
                 """);
             // 这张联调地图只保留一个资源点，使用与该场景相配套的内容目录。
+            FarmChecks.EditFarmYaml(temp.FullName, farm => farm.Children.Remove("guide"));
             File.WriteAllText(Path.Combine(temp.FullName, "stories.yaml"), "stories: {}\n");
             File.WriteAllText(Path.Combine(temp.FullName, "encounters.yaml"), "encounters: {}\n");
             File.WriteAllText(Path.Combine(temp.FullName, "quests.yaml"), "quests: {}\n");

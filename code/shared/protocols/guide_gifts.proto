@@ -1,0 +1,36 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum GuideAction {
+  GUIDE_ACTION_READ = 0;
+  GUIDE_ACTION_GIVE = 1;
+  GUIDE_ACTION_CLAIM = 2;
+}
+message GuideCommand {
+  GuideAction action = 1;
+  string item = 2;
+  string request_id = 3;
+  int64 day = 4;
+}
+message VisitGuide {
+  PlayerControl control = 1;
+  string scene_id = 2;
+  string version = 3;
+  string target = 4;
+  GuideCommand command = 5;
+}
+message ApplyGuideGift { string owner = 1; GuideCommand command = 2; }
+message GuideGiftItem { string id = 1; string name = 2; int32 points = 3; int64 stock = 4; }
+message GuideGiftResult {
+  string owner = 1;
+  string version = 2;
+  int64 day = 3;
+  int32 affection = 4;
+  int32 threshold = 5;
+  bool given = 6;
+  bool claimed = 7;
+  string story = 8;
+  repeated GuideGiftItem gifts = 9;
+}

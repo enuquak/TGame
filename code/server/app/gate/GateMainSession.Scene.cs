@@ -156,6 +156,8 @@ internal sealed partial class GateMainSession
                     request.Read<Snapshot>();
                     snapshot = await backend.SnapshotAsync(scene, stop.Token);
                     break;
+                case GateOperation.Guide:
+                    return await GuideAsync(request, scene, stop.Token);
                 case GateOperation.Farm:
                     return await FarmAsync(request, scene, stop.Token);
                 case GateOperation.Dock:

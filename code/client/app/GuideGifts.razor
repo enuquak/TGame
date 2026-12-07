@@ -1,0 +1,31 @@
+@inherits RiverVisitPanel
+@using System.Text.Json.Nodes
+
+@if (View is { } guide)
+{
+    <fieldset data-guide-gifts>
+        <legend>守桥人 · 河湾往事</legend>
+        <p>好感 @(guide["affection"]) / @(guide["threshold"]) · 每游戏日可送一件</p>
+        @foreach (var gift in guide["gifts"]!.AsArray().OfType<JsonObject>())
+        {
+            var item = Wire.Text(gift, "id");
+            <button data-guide-gift="@item" disabled='@(Locked || guide["given"]!.GetValue<bool>() || gift["stock"]!.GetValue<long>() < 1)'
+                    @onclick='() => ActAsync("give", item)'>送@(gift["name"]) · 好感 +@(gift["points"])（有 @(gift["stock"])）</button>
+        }
+        @if (guide["story"]?.GetValue<string>() is { Length: > 0 })
+        {
+            <details data-guide-story><summary>听河湾往事</summary><p>@guide["story"]</p></details>
+            <button data-guide-claim disabled='@(Locked || guide["claimed"]!.GetValue<bool>())'
+                    @onclick='() => ActAsync("claim")'>@(guide["claimed"]!.GetValue<bool>() ? "已学会守桥人鱼汤" : "领取鱼汤食谱")</button>
+        }
+    </fieldset>
+}
+@if (View != null || Message != null)
+{
+    <button data-guide-refresh disabled="@Busy" @onclick="SubmitAsync">刷新 / 确认赠礼</button>
+    <span role="status">@Message</span>
+}
+
+@code {
+    protected override string Operation => "guide";
+}
