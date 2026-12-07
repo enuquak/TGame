@@ -51,6 +51,10 @@ public sealed partial class Player
             {
                 ChangeFurnace(cmd.Operation, farm, now, nextDay);
             }
+            else if (cmd.Operation is FarmOperation.BuildCoop or FarmOperation.FeedChicken or FarmOperation.CollectEgg)
+            {
+                ChangeCoop(cmd.Operation, farm, config.MarketCurrency!, now, nextDay);
+            }
             else if (cmd.Operation is FarmOperation.JarStart or FarmOperation.JarCollect or FarmOperation.JarShip)
             {
                 ChangeFarmJar(cmd, farm, now, nextDay);
@@ -103,7 +107,7 @@ public sealed partial class Player
         {
             FarmOperation.Read => cmd.RequestId.Length == 0 && cmd.ExpectedRevision == 0 &&
                 cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
-            FarmOperation.Claim => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
+            FarmOperation.Claim or FarmOperation.BuildCoop or FarmOperation.FeedChicken or FarmOperation.CollectEgg => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.Buy or FarmOperation.Ship => cmd.Plot == 0 && validCrop && cmd.Quantity > 0,
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
             FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
@@ -239,6 +243,7 @@ public sealed partial class Player
                 StarterSeeds = crop.StarterSeeds, Seeds = Balance(crop.SeedItem), Produce = Balance(crop.ProduceItem)
             });
         }
+        result.Coop = CoopView(farm, now);
         AddFarmJarView(result, config, farm, now);
         AddFurnaceView(result, config, farm, now);
         AddSprinklerView(result, config, farm, day);

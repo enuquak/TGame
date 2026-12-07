@@ -107,7 +107,8 @@ internal static partial class FarmChecks
         var methods = new EntityMethods();
         FarmProtocol.Bind(methods, config, clock);
         var calls = new EntityDispatcher(logic, entities, methods, services.Log);
-        var id = (await players.CreateAsync(stop)).Id;
+        var initialPlayer = await players.CreateAsync(stop);
+        var id = initialPlayer.Id;
         Task<FarmResult> Send(FarmCommand cmd) => calls.CallAsync<FarmResult>(id,
             new ApplyFarmCommand { BaseId = id, Command = cmd }, stop);
         var read = new FarmCommand { Operation = FarmOperation.Read };
@@ -120,6 +121,58 @@ internal static partial class FarmChecks
         {
             RequestId = services.Ids.GenId(), ExpectedRevision = state.Revision, Operation = op, Plot = plot, Crop = crop
         };
+
+        if (mode == "--chicken-coop")
+        {
+            await CheckCoopAsync();
+            return;
+        }
+
+        async Task CheckCoopAsync()
+        {
+            var build = Change(FarmOperation.BuildCoop);
+            await Refused(() => Send(build), StatusCode.FailedPrecondition);
+            var player = initialPlayer;
+            async Task Supply(string item, int quantity)
+            {
+                await logic.InvokeAsync(() => player.ApplyMarketAsync(new MarketAsset
+                {
+                    Owner = id, Item = item, Delta = quantity, Receipt = services.Ids.GenId()
+                }, stop), stop);
+            }
+            await Supply("wood", 3);
+            await Supply("coin", 5);
+            await Supply("grass", 1);
+            writes.Reject = true;
+            await Refused(() => Send(build), StatusCode.Unavailable);
+            state = await Send(build);
+            await Refused(() => Send(Change(FarmOperation.BuildCoop)), StatusCode.FailedPrecondition);
+            state = await Send(Change(FarmOperation.FeedChicken));
+            await Refused(() => Send(Change(FarmOperation.CollectEgg)), StatusCode.FailedPrecondition);
+            await entities.DestroyAsync(id, stop);
+            clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(state.NextDayAt + farm.DayMilliseconds * 4);
+            player = await players.LoadAsync(id, stop);
+            var collect = Change(FarmOperation.CollectEgg);
+            writes.Reject = true;
+            await Refused(() => Send(collect), StatusCode.Unavailable);
+            state = await Send(collect);
+            await Send(collect);
+            await Refused(() => Send(Change(FarmOperation.CollectEgg)), StatusCode.FailedPrecondition);
+            var bag = await logic.InvokeAsync(() => player.ReadInventoryAsync(id, config, stop, clock), stop);
+            if (bag.Items.Single(i => i.ItemId == "egg").Quantity != 1 ||
+                bag.Items.Any(i => i.ItemId is "wood" or "coin" or "grass" && i.Quantity != 0))
+            {
+                throw new Exception("建舍、喂养、归档重试后的背包数量错误。");
+            }
+            var otherPlayer = await players.CreateAsync(stop);
+            await Refused(() => calls.CallAsync<FarmResult>(otherPlayer.Id, new ApplyFarmCommand
+            {
+                BaseId = otherPlayer.Id, Command = new FarmCommand
+                {
+                    Operation = FarmOperation.FeedChicken, ExpectedRevision = 1, RequestId = "isolated"
+                }
+            }, stop), StatusCode.FailedPrecondition);
+        }
 
         var starter = state.Crops.First(c => c.StarterSeeds > 0 && c.GrowthDays == 1);
         var claim = Change(FarmOperation.Claim);

@@ -128,6 +128,23 @@
                     <button data-farm-action="collect-bar" disabled='@(!CanSubmit("collect-bar"))' @onclick='() => SendAsync("collect-bar")'>收取金属锭</button>
                 </fieldset>
             }
+            @if (farm.Coop is { } coop)
+            {
+                <fieldset data-chicken-coop disabled="@(busy || pending is not null)">
+                    <legend>我的鸡舍</legend>
+                    <p>@(coop.Built ? "母鸡 1 只" : "尚未建造") · 草料 @coop.Feed · 背包鸡蛋 @coop.Eggs</p>
+                    @if (!coop.Built)
+                    {
+                        <button data-farm-action="build-coop" disabled='@(!CanSubmit("build-coop"))' @onclick='() => SendAsync("build-coop")'>建造 · 原木 @coop.WoodCost + 游戏币 @coop.CoinCost</button>
+                    }
+                    else
+                    {
+                        <p>@coop.Status</p>
+                        <button data-farm-action="feed-chicken" disabled='@(!CanSubmit("feed-chicken"))' @onclick='() => SendAsync("feed-chicken")'>喂一份草料</button>
+                        <button data-farm-action="collect-egg" disabled='@(!CanSubmit("collect-egg"))' @onclick='() => SendAsync("collect-egg")'>收鸡蛋</button>
+                    }
+                </fieldset>
+            }
             @if (farm.JarRecipes is { Length: > 0 } || farm.Jar is not null)
             {
                 <fieldset data-preserves-jar data-state="@(farm.Jar switch { null => "empty", { Ready: true } => "ready", _ => "processing" })"

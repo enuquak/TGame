@@ -39,6 +39,9 @@ internal sealed partial class GateMainSession
         }
         var operation = input.Action switch
         {
+            "build-coop" => FarmOperation.BuildCoop,
+            "feed-chicken" => FarmOperation.FeedChicken,
+            "collect-egg" => FarmOperation.CollectEgg,
             "read" => FarmOperation.Read,
             "claim" => FarmOperation.Claim,
             "plant" => FarmOperation.Plant,

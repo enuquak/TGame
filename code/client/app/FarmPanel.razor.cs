@@ -191,6 +191,9 @@ public partial class FarmPanel : IDisposable
 
     private bool CanSubmit(string action) => action switch
     {
+        "build-coop" => view?.Coop is { Built: false } coop && coop.Wood >= coop.WoodCost && view.Coins >= coop.CoinCost,
+        "feed-chicken" => view?.Coop is { Built: true, ReadyAt: 0, Feed: > 0 },
+        "collect-egg" => view?.Coop is { Ready: true },
         "claim" => view is { StarterClaimed: false },
         "plant" => Plot is { Crop: "" } && Crop is { Seeds: > 0 },
         "water" => Plot is { Crop.Length: > 0, Watered: false, Ready: false },

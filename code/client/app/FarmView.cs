@@ -12,10 +12,15 @@ internal sealed record FarmFurnace(string OreName, string BarName, int OreCost, 
 {
     public string State => this switch { { Ready: true } => "ready", { ReadyAt: > 0 } => "burning", _ => "empty" };
 }
+internal sealed record ChickenCoop(bool Built, long ReadyAt, bool Ready, int WoodCost, int CoinCost, long Wood, long Feed, long Eggs)
+{
+    public string Status => this switch { { Ready: true } => "鸡蛋可收取", { ReadyAt: > 0 } => "已喂养，换日后产蛋", _ => "母鸡等待喂养" };
+}
 internal sealed record FarmView(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
     long ServerNow, long Revision, bool StarterClaimed, string CurrencyName, long Coins, long PendingCoins,
     FarmPlot[] Plots, FarmCrop[] Crops, FarmJarRecipe[]? JarRecipes = null, FarmJarBatch? Jar = null,
-    bool RainingToday = false, bool RainingTomorrow = false, FarmFurnace? Furnace = null, FarmSprinkler? Sprinkler = null)
+    bool RainingToday = false, bool RainingTomorrow = false, FarmFurnace? Furnace = null, FarmSprinkler? Sprinkler = null,
+    ChickenCoop? Coop = null)
 {
     public bool HasNextDay => NextDayAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
 }
