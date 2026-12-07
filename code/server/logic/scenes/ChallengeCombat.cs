@@ -21,7 +21,8 @@ public sealed partial class SceneSinglePoint
         var result = new ChallengeCombat
         {
             Hp = PlayerHp, MaxHp = PlayerMaxHp, Down = PlayerHp == 0,
-            Warning = waveMonsters.Select(monster => monster.Warning).FirstOrDefault(warning => warning != null)
+            Warning = waveMonsters.Where(monster => monster.Floor == player.Floor)
+                .Select(monster => monster.Warning).FirstOrDefault(warning => warning != null)
         };
         if (result.Down)
         {
@@ -68,7 +69,7 @@ public sealed partial class SceneMonster
         }
 
         long now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        var owner = point.Scene.SnapshotMembers().OfType<PlayerSoul>().FirstOrDefault(point.IsCombatOwner);
+        var owner = point.Scene.SnapshotMembers().OfType<PlayerSoul>().FirstOrDefault(player => player.Floor == Floor && point.IsCombatOwner(player));
         if (State.WarningEnd > 0)
         {
             if (now >= State.WarningEnd)

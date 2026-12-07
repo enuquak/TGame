@@ -30,6 +30,22 @@
                     <strong>雨天免浇水</strong>
                 }
             </p>
+            @if (farm.Pickaxe is { } pick)
+            {
+                <fieldset disabled="@(busy || pending is not null)" data-pickaxe-owned="@(pick.Owned ? "true" : "false")">
+                    <legend>锻造铜镐</legend>
+                    @if (pick.Owned)
+                    {
+                        <p>铜镐已随身携带，可敲开暗泉一层的岩障。</p>
+                    }
+                    else
+                    {
+                        <span>@pick.BarName · 已有 @pick.Bars / 需要 @pick.Cost</span>
+                        <button data-farm-action="forge-pickaxe" disabled='@(!CanSubmit("forge-pickaxe"))'
+                                @onclick='() => SendAsync("forge-pickaxe")'>打造铜镐</button>
+                    }
+                </fieldset>
+            }
             @if (farm.HasNextDay)
             {
                 <p>下次换日 @DateTimeOffset.FromUnixTimeMilliseconds(farm.NextDayAt).ToLocalTime().ToString("HH:mm:ss")（剩 @SecondsUntil(farm.NextDayAt) 秒）</p>

@@ -42,7 +42,7 @@ public sealed partial class SceneVisit
         {
             result.Reason = "down";
         }
-        else if (scene.FindMember(request.TargetId) is not SceneMonster monster || monster.Scene != scene)
+        else if (scene.FindMember(request.TargetId) is not SceneMonster monster || monster.Scene != scene || monster.Floor != player.Floor)
         {
             result.Reason = "target_unavailable";
         }

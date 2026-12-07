@@ -36,6 +36,8 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
     public RodFloat? Fishing { get; init; }
     public bool? Raining { get; init; }
     public DockMarkerView? DockBoard { get; init; }
+    public int? MineFloor { get; init; }
+    internal bool InLowerMine => MineFloor == 2;
 
     internal static SceneSnapshot? Read(JsonObject data, Admission expected)
     {
@@ -75,6 +77,7 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
             ChallengeId = expected.IsYard ? null : data["encounter"]?["challengeId"]?.GetValue<string>(),
             EncounterCompleted = !expected.IsYard && data["encounter"]?["completed"]?.GetValue<bool>() == true,
             Encounter = expected.IsYard ? null : ReadEncounter(data),
+            MineFloor = kind == Dungeon && !expected.IsYard ? data["mineFloor"]?.GetValue<int>() : null,
             Raining = kind == World ? data["raining"]?.GetValue<bool>() : null,
             DockBoard = kind == World ? DockMarkerView.Read(data["dockBoard"]) : null,
             Combat = expected.IsYard ? null : ReadCombat(data["combat"]),

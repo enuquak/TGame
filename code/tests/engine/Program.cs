@@ -264,6 +264,15 @@ try
         return 0;
     }
 
+    if (args is ["--mine-depths"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await MineDepthChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS --mine-depths");
+        return 0;
+    }
+
     if (args is ["--mine-forge"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

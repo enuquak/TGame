@@ -52,7 +52,7 @@ internal static class PrivateChallengeChecks
                 b.EnterScene(world);
                 if (yard)
                 {
-                    lobby.Yard = definition.Yard;
+                    lobby.Layout = definition;
                     var street = (SceneSinglePoint)world.Entry!;
                     street.Properties.DefinitionName = config.MainScene!.Name;
                     await CheckYardGuestsAsync(a, b, lobby, street, clock, stop);

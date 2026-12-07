@@ -25,13 +25,15 @@ internal static partial class FarmChecks
         var visible = await Guest(read);
         if (!visible.Plots.SequenceEqual(state.Plots) || visible.BaseId != owner.Id || visible.Revision != state.Revision ||
             visible.StarterClaimed || visible.Coins != 0 || visible.PendingCoins != 0 || visible.Meals.Count != 0 ||
-            visible.JarRecipes.Count != 0 || visible.Furnace != null || visible.Crops.Any(c => c.Seeds != 0 || c.Produce != 0))
+            visible.JarRecipes.Count != 0 || visible.Furnace != null || visible.Pickaxe != null ||
+            visible.Crops.Any(c => c.Seeds != 0 || c.Produce != 0))
         {
             throw new Exception("客人的农田画面泄漏了库存或与主人的田地不符。");
         }
 
         await Refused(() => Guest(Write(FarmOperation.Harvest, 1)), StatusCode.PermissionDenied);
         await Refused(() => Guest(Write(FarmOperation.Plant, 2, crop.Id)), StatusCode.PermissionDenied);
+        await Refused(() => Guest(Write(FarmOperation.ForgePickaxe)), StatusCode.PermissionDenied);
         var water = Write(FarmOperation.Water, 1);
         var watered = await Guest(water);
         if (!watered.Plots[0].Watered || watered.Revision != state.Revision + 1)

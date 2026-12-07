@@ -39,6 +39,8 @@ public sealed partial record GateSnapshot(string SceneId, string Version, SceneK
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public bool? Raining { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MineFloor { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Business.DockBoardMarker? DockBoard { get; init; }
     public IReadOnlyList<string> Deaths { get; init; } = [];
 }

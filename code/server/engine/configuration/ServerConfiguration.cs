@@ -248,8 +248,13 @@ public sealed partial class ServerConfiguration
             var definition = new SceneDefinition(name, kind, scene.Host)
             {
                 BlockedCells = blocked, Access = scene.Access, TravelPoint = scene.TravelPoint,
-                Yard = ParseYard(name, kind, scene, blocked)
+                Yard = ParseYard(name, kind, scene, blocked),
+                Mine = MinePassages.Parse(kind, scene.Access, spawns, blocked)
             };
+            if (definition is { Yard: not null, Mine: not null })
+            {
+                throw new InvalidDataException($"小院 {name} 不能配置分层矿道。");
+            }
             if (spawns.Length > 0)
             {
                 definition = definition with { Spawns = Array.AsReadOnly(spawns) };

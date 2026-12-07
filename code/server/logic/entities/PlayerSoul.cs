@@ -50,6 +50,7 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     protected override bool IsVisibleInScene => Scene is { } scene && scene.Id == Visit.SceneId;
     public int X => Visit.X;
     public int Y => Visit.Y;
+    public override SceneFloor Floor => Visit.Floor;
 
     public string BaseId { get; }
     internal string BaseHost { get; set; } = "";
@@ -122,6 +123,11 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
             if (target.Kind == SceneKind.World && target.Id != returnWorldId)
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "The original World instance is required."));
+            }
+
+            if (Floor == SceneFloor.Lower)
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "请从木梯回一层后再离开暗泉。"));
             }
 
             if (target.Entry != admitted || destination.Scene.Entry != destination)

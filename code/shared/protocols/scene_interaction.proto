@@ -31,4 +31,5 @@ message InteractionResult {
   SettlementReceipt harvest = 5;
   NpcDialogue dialogue = 6;
   FishingPhase fishing_phase = 22;
+  optional int32 mine_floor = 160;
 }

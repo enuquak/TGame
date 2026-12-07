@@ -7,12 +7,14 @@ internal static class SceneConfigurationChecks
     {
         var defaults = new ServerConfiguration(Path.Combine(AppContext.BaseDirectory, "config", ServerConfiguration.FileName));
         var firstHost = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
-        if (defaults.MainScene?.Kind != SceneKind.World ||
-            defaults.Scenes.Count != 2 ||
-            defaults.Scenes.Values.Count(scene => scene.Kind == SceneKind.Dungeon) != 1 ||
+        if (defaults.Scenes.Count != 3 ||
+            defaults.MainScene is not { Name: "MainWorld", Kind: SceneKind.World, Mine: null } ||
+            defaults.DefaultDungeon is not { Name: "FirstDungeon", Access: DungeonAccess.Private, Mine: not null, Yard: null } ||
+            defaults.FarmYard is not { Name: "RiverYard", Access: DungeonAccess.Private, Yard: not null, Mine: null } ||
+            defaults.Farm?.Scene != defaults.MainScene.Name ||
             defaults.Scenes.Values.Any(scene => scene.Host != firstHost))
         {
-            throw new Exception("Default scene configuration must place the main world and one dungeon on the first host.");
+            throw new Exception("正式配置应在首个场景服分别开放河湾主世界、默认暗泉副本和个人小院。");
         }
         int residents = defaults.MainScene.Spawns.Count;
         if (defaults.SceneSpace.WorldPartitions is not { } partitions ||

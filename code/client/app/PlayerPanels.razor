@@ -7,6 +7,10 @@
         }
         @if (stock is not null)
         {
+            @if (copperPickaxe)
+            {
+                <p data-tool="copper-pickaxe">随身工具 · 铜镐</p>
+            }
             <dl class="stock">
                 @foreach (var item in stock)
                 {

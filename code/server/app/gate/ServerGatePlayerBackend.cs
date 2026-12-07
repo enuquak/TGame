@@ -249,6 +249,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             BlockId = view.BlockId, BlockEpoch = view.BlockEpoch, BlockHost = view.BlockHost,
             LastSequence = view.LastSequence,
             Fishing = view.Fishing,
+            MineFloor = view.HasMineFloor ? view.MineFloor : null,
             Raining = view.HasRaining ? view.Raining : null,
             DockBoard = view.DockBoard,
             Combat = GateCombat.From(view.Combat),

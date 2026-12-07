@@ -49,6 +49,19 @@
 .actor[data-deep-fishing] .nameplate { background: #123c54; border-color: #a2e1e8; }
 .actor[data-deep-fishing] .actor-target { border-bottom: 3px double #b2f5fa; border-radius: 50%; background: #154962bb; }
 .actor[data-kind="ore"] .actor-target { width: var(--unit); height: var(--unit); }
+.mine-passage { display: block; width: var(--unit); height: var(--unit); }
+.actor[data-kind="rockfall"] .mine-passage {
+    background: linear-gradient(125deg, #ada08c 0 30%, #716756 31% 52%, #544c47 53% 78%, #3e3936 79%);
+    clip-path: polygon(2% 93%, 7% 51%, 30% 43%, 40% 16%, 65% 9%, 81% 36%, 96% 58%, 100% 96%);
+}
+.actor[data-kind="mine-ladder"] .mine-passage, .actor[data-kind="mine-descent"] .mine-passage {
+    width: calc(var(--unit) * .6); border-inline: 4px solid #ab7444;
+    background: repeating-linear-gradient(to bottom, transparent 0 18%, #e4bb80 18% 25%); transform: skew(-10deg);
+}
+.scene-card[data-mine-floor="2"] .field { background-color: #24414a; background-blend-mode: luminosity; }
+.scene-card[data-mine-floor="2"] .ore-vein {
+    background: linear-gradient(117deg, #31546b 0 22%, #aae9e0 23% 38%, #36788c 39% 55%, #9ae3ed 56% 67%, #315469 68%);
+}
 .ore-vein { display: block; width: 100%; height: 85%; clip-path: polygon(0 75%, 12% 37%, 37% 20%, 56% 30%, 71% 5%, 93% 38%, 100% 83%, 74% 95%, 26% 100%);
     background: radial-gradient(ellipse at 64% 43%, #ffd5a3 0 5%, #b5643a 6% 13%, transparent 14%),
         radial-gradient(ellipse at 35% 65%, #ffc48f 0 6%, #aa5935 7% 15%, transparent 16%),

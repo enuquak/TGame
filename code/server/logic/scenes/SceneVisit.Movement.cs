@@ -14,12 +14,15 @@ public sealed partial class SceneVisit
         lastAttack = null;
         attackSequence = 0;
         receipts.Clear();
+        minePassages.Clear();
+        Floor = SceneFloor.Upper;
     }
 
     internal void ResetWavePosition()
     {
         // 保留入场版本、输入序号和攻击回执，防止重试前的旧包重新生效。
         position = default;
+        Floor = SceneFloor.Upper;
         lastStep = null;
         lastAttack = null;
         Changed?.Invoke();

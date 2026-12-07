@@ -58,6 +58,10 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
     private async Task<InteractionResult> InteractAsync(PeerIdentity peer, InteractWithTarget request, CancellationToken stop)
     {
         var (actor, point) = RequireVisit(peer, request.Control, request.SceneId, request.Version);
+        if (point.Mine != null && actor.Visit.ReplayPassage(request) is { } replay)
+        {
+            return replay;
+        }
         var scene = point.Scene;
         if (scene.FindMember(request.TargetId) is not SpawnedResident target || !scene.VisibleTo(actor.Id).Contains(target))
         {
@@ -86,6 +90,10 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
         if (request.Fishing != FishingAction.None)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Target is not a rod fishing spot."));
+        }
+        if (target is MinePassage door)
+        {
+            return await UseMinePassageAsync(peer, request, actor, point, door, result, stop);
         }
         if (target is SceneNpc npc)
         {

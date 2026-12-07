@@ -12,13 +12,16 @@ public sealed record SceneDefinition(string Name, SceneKind Kind, string Host)
     public FarmYardLayout? Yard { get; init; }
     public GridCell? TravelPoint { get; init; }
     public DungeonAccess Access { get; init; }
+    public MinePassages? Mine { get; init; }
     public IReadOnlySet<GridCell> BlockedCells { get; init; } = FrozenSet<GridCell>.Empty;
     public IReadOnlyList<SceneSpawn> Spawns { get; init; } = Array.Empty<SceneSpawn>();
 }
 
 public readonly record struct GridCell(int X, int Y);
 
-public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish, Ore }
+public enum SpawnKind { Unspecified, Npc, Monster, Tree, Grass, Fish, Ore, Rockfall, MineLadder }
+
+public enum SceneFloor { Upper = 1, Lower = 2 }
 
 public sealed record FishingOptions
 {
@@ -32,6 +35,7 @@ public sealed record SceneSpawn
     public string Key { get; init; } = "";
     public string Name { get; init; } = "";
     public SpawnKind Kind { get; init; }
+    public SceneFloor Floor { get; init; } = SceneFloor.Upper;
     public int X { get; init; }
     public int Y { get; init; }
 

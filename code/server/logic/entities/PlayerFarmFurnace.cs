@@ -6,6 +6,17 @@ namespace TGame.Server.Logic;
 
 public sealed partial class Player
 {
+    private void ForgePickaxe(FarmOptions farm)
+    {
+        var recipe = farm.Pickaxe ?? throw FarmError(StatusCode.FailedPrecondition, "未配置铜镐配方。");
+        if (properties.CopperPickaxe || Balance(recipe.BarItem) < recipe.Cost)
+        {
+            throw FarmError(StatusCode.FailedPrecondition, "已有铜镐或锻造所需铜锭不足。");
+        }
+        properties.Inventory[recipe.BarItem] = Balance(recipe.BarItem) - recipe.Cost;
+        properties.CopperPickaxe = true;
+    }
+
     private void ChangeFurnace(FarmOperation operation, FarmOptions farm, long now, long nextDay)
     {
         if (operation == FarmOperation.CollectBar)

@@ -36,9 +36,12 @@ public sealed partial class ServerConfiguration
         var result = new Dictionary<string, IReadOnlyList<EncounterWave>>(StringComparer.Ordinal);
         foreach (var (name, encounter) in entries ?? throw new InvalidDataException("encounters must be a mapping."))
         {
-            if (!Scenes.TryGetValue(name, out var scene) || scene.Kind != SceneKind.Dungeon || encounter?.Waves is not { Length: > 0 })
+            if (!Scenes.TryGetValue(name, out var scene) ||
+                scene.Kind != SceneKind.Dungeon ||
+                scene.Yard != null ||
+                encounter?.Waves is not { Length: > 0 })
             {
-                throw new InvalidDataException($"Encounter '{name}' requires a configured Dungeon and waves.");
+                throw new InvalidDataException($"战斗波次 {name} 需要已配置的战斗副本与至少一波怪物，小院不能开战。");
             }
 
             var waves = new List<EncounterWave>();

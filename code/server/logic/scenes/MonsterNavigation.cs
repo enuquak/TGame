@@ -5,7 +5,8 @@ namespace TGame.Server.Logic;
 
 public sealed partial class SceneSinglePoint
 {
-    internal IReadOnlySet<GridCell> BlockedCells { get; private set; } = FrozenSet<GridCell>.Empty;
+    internal IReadOnlySet<GridCell> BlockedCells => Mine is { } mine && !Properties.MineOpen
+        ? mine.ClosedCells : Layout?.BlockedCells ?? FrozenSet<GridCell>.Empty;
 
     private SceneMonster CreateMonster(string id, SceneSpawn spawn)
     {

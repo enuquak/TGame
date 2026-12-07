@@ -14,6 +14,19 @@ public partial class SceneView
 
     private void ObserveFrame(SceneSnapshot previous, SceneSnapshot next)
     {
+        if (previous.MineFloor != next.MineFloor)
+        {
+            // 楼层有各自的坐标和成员，上一层的倒地动画也到此结束。
+            poses.Clear();
+            foreach (var passage in previous.Entities.Where(IsPassage))
+            {
+                pendingActions.Remove(passage.Id);
+            }
+            selectedId = null;
+            pendingAttack = null;
+            deathMessage = null;
+            return;
+        }
         long now = Environment.TickCount64;
         foreach (var (id, pose) in poses)
         {

@@ -5,12 +5,16 @@
 @{
     var renderedEntry = activeEntry;
 }
-<section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version">
+<section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version" data-mine-floor="@snapshot?.MineFloor">
     <header class="hud">
         <div><span class="overline">@SceneLabel</span><h1>@SceneTitle</h1></div>
         @if (snapshot is not null)
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
+        }
+        @if (snapshot?.MineFloor is { } floor)
+        {
+            <strong>@(floor == 2 ? "暗泉二层 · 泉晶洞" : "暗泉一层")</strong>
         }
         @if (snapshot?.Raining is { } rain)
         {
@@ -83,7 +87,7 @@
                             @onclick="() => OpenDock(renderedEntry)"></button>
                 </div>
             }
-            @if (activeEntry.GatePoint is { } point)
+            @if (snapshot?.InLowerMine != true && activeEntry.GatePoint is { } point)
             {
                 <div class="actor travel-point" style="@MapStyle(point.X, point.Y)" data-x="@point.X" data-y="@point.Y">
                     <span class="nameplate">@(TravelObjective ? "◆ " : "")@PortalLabel</span>
@@ -137,6 +141,10 @@
                             @if (entity.Kind == "ore")
                             {
                                 <span class="ore-vein" aria-hidden="true"></span>
+                            }
+                            else if (IsPassage(entity))
+                            {
+                                <span class="mine-passage" aria-hidden="true"></span>
                             }
                             else
                             {
@@ -274,7 +282,8 @@
             }
             else
             {
-                <button disabled="@(!CanTravel || acting || choosing || Down)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
+                <button data-mine-action="@(IsPassage(selected) || selected.Kind == "ore" ? selected.Kind : null)"
+                        disabled="@(!CanTravel || acting || choosing || Down)" @onclick="() => ActAsync(renderedEntry, selected)">@ActionLabel(selected)</button>
             }
         </div>
     }
@@ -296,11 +305,14 @@
                            @onchange="e => SetWorldOverlay(e.Value is true)" /> 显示分块
                 </label>
             }
-            @if (!Down && !string.IsNullOrEmpty(snapshot?.ChallengeId))
+            @if (!Down && snapshot?.InLowerMine != true && !string.IsNullOrEmpty(snapshot?.ChallengeId))
             {
                 <button disabled="@(!CanTravel)" @onclick="() => RestartChallengeAsync(renderedEntry)">重新挑战</button>
             }
-            <button @key="renderedEntry" class="travel" disabled="@(!CanTravel && !CanLeaveGuestYard)" @onclick="() => TravelAsync(renderedEntry)">@TravelLabel</button>
+            @if (snapshot?.InLowerMine != true)
+            {
+                <button @key="renderedEntry" class="travel" disabled="@(!CanTravel && !CanLeaveGuestYard)" @onclick="() => TravelAsync(renderedEntry)">@TravelLabel</button>
+            }
             <button @onclick="OnLeave">返回登录</button>
         </div>
     </footer>

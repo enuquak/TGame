@@ -3,6 +3,7 @@ farm:
   point: { x: -5, y: -2 }
   plotCount: 4
   furnace: { oreItem: copper_ore, barItem: copper_bar, oreCost: 2, days: 1 }
+  pickaxe: { barItem: copper_bar, cost: 2 }
   sprinkler: { barItem: copper_bar, cost: 1, plots: [1, 2] }
   daySeconds: 45
   weatherCycle: [晴, 晴, 雨]

@@ -1,4 +1,5 @@
 mainScene: MainWorld
+defaultDungeon: FirstDungeon
 scenes:
   MainWorld:
     travelPoint: { x: 0, y: 2 }
@@ -41,6 +42,9 @@ scenes:
       - { key: reed, itemId: grass, capacity: 2, refillSeconds: 15, kind: Grass, name: 洞蕨, x: 1, y: -3 }
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
       - { key: copper-vein, itemId: copper_ore, capacity: 4, refillSeconds: 12, kind: Ore, name: 铜矿脉, x: -2, y: 1 }
+      - { key: mine-rockfall, kind: Rockfall, name: 塌方岩障, x: -5, y: 1 }
+      - { key: mine-ladder, kind: MineLadder, floor: Lower, name: 回程木梯, x: 0, y: 0 }
+      - { key: spring-crystal, kind: Ore, floor: Lower, name: 泉晶矿脉, itemId: spring_crystal, capacity: 3, refillSeconds: 15, x: 4, y: -1 }
 
   RiverYard:
     kind: Dungeon

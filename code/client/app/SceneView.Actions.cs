@@ -12,7 +12,8 @@ public partial class SceneView
     private readonly Dictionary<string, string> pendingActions = new(StringComparer.Ordinal);
     private SceneEntity? Selected => snapshot?.Entities.FirstOrDefault(actor => actor.Id == selectedId)
         ?? (pendingAttack?.Id == selectedId ? pendingAttack : null);
-    private static bool CanSelect(SceneEntity entity) => entity.Kind is "tree" or "grass" or "fish" or "ore" or FishingKind or "npc" or "monster";
+    private static bool CanSelect(SceneEntity entity) => IsPassage(entity) || entity.Kind is "tree" or "grass" or "fish" or "ore" or FishingKind or "npc" or "monster";
+    private static bool IsPassage(SceneEntity actor) => actor.Kind is "rockfall" or "mine-descent" or "mine-ladder";
     private string ActionLabel(SceneEntity target)
     {
         if (target.Kind == FishingKind)
@@ -34,6 +35,9 @@ public partial class SceneView
             "npc" => "交谈",
             "monster" => "攻击",
             "ore" => "采矿",
+            "rockfall" => "用铜镐敲开并下井",
+            "mine-descent" => "下到第二层",
+            "mine-ladder" => "沿木梯回一层",
             _ => "采集"
         };
     }
@@ -169,6 +173,13 @@ public partial class SceneView
                     return;
                 }
             }
+            if (IsPassage(target))
+            {
+                var floor = reply["mineFloor"]?.GetValue<int>() ?? throw Wire.Missing("mineFloor");
+                pendingActions.Remove(target.Id);
+                actionMessage = floor == 2 ? "已下到暗泉二层。" : "已回到暗泉一层。";
+                return;
+            }
             if (reply["pending"]!.GetValue<bool>())
             {
                 actionMessage = target.Kind == "npc" ? "交谈已受理，等待任务确认。" : "已受理，等待入包确认。可按原请求重试。";
@@ -214,6 +225,7 @@ public partial class SceneView
                 "NotFound" => "目标已离开视野。",
                 "ResourceExhausted" => "本轮资源已耗尽。",
                 "FailedPrecondition" when target.Kind == FishingKind => "本次鱼线已失效，请走近钓点重新抛竿。",
+                "FailedPrecondition" when target.Kind == "rockfall" => "岩障需要铜镐。在河湾菜圃用铜锭打造一把再来。",
                 "FailedPrecondition" => "场景版本已更新。",
                 _ => $"操作被拒绝（{ex.Message}）。"
             };

@@ -54,6 +54,10 @@ internal static class YardChecks
             await Step(street, 0, -1);
         }
         var old = await Call(street, "farm", new { version, action = "read" });
+        if (old.GetProperty("pickaxe").GetProperty("cost").GetInt32() != farm.Pickaxe!.Cost)
+        {
+            throw new Exception("主世界菜圃工坊应提供正式铜镐配方。");
+        }
         var seed = await Call(street, "farm", new { version, action = "claim", expectedRevision = old.GetProperty("revision").GetInt64(), requestId = "claim" });
         await Call(street, "farm", new { version, action = "plant", crop = "river_radish", plot = 1,
             expectedRevision = seed.GetProperty("revision").GetInt64(), requestId = "plant-before-entry" });
@@ -74,9 +78,11 @@ internal static class YardChecks
         version = yard.GetProperty("version").GetString();
         var state = await Call(garden, "farm", new { version, action = "read" });
         if (state.GetProperty("plots")[0].GetProperty("crop").GetString() != "river_radish" ||
-            frame.TryGetProperty("combat", out var combat) && combat.ValueKind != JsonValueKind.Null)
+            frame.TryGetProperty("combat", out var combat) && combat.ValueKind != JsonValueKind.Null ||
+            frame.TryGetProperty("encounter", out var encounter) && encounter.ValueKind != JsonValueKind.Null ||
+            frame.TryGetProperty("mineFloor", out var floor) && floor.ValueKind != JsonValueKind.Null)
         {
-            throw new Exception("原存档的萝卜应出现在小院里，小院不进入战斗。");
+            throw new Exception("原存档的萝卜应出现在小院里，小院不能带战斗状态或暗泉楼层。");
         }
 
         var tooFar = await GateWebSocketChecks.CallAsync(garden, "farm", new { version, action = "water", plot = 1,
@@ -89,6 +95,16 @@ internal static class YardChecks
         if (back.GetProperty("sceneId").GetString() != world.GetProperty("sceneId").GetString())
         {
             throw new Exception("离开小院应回到原来的河湾。");
+        }
+
+        var dungeon = await Call(main, "enterDungeon", new { version = back.GetProperty("version").GetString(), requestId = "default-dungeon" });
+        using var cave = await Open("/play/scene");
+        var upper = await Call(cave, "attach", new { ticket = dungeon.GetProperty("ticket").GetString() });
+        if (dungeon.GetProperty("name").GetString() != config.DefaultDungeon!.Name ||
+            upper.GetProperty("mineFloor").GetInt32() != 1 ||
+            upper.GetProperty("combat").ValueKind != JsonValueKind.Object)
+        {
+            throw new Exception("离院后从河湾进入默认副本，应看到暗泉一层及自己的战斗状态。");
         }
         await main.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
     }

@@ -6,6 +6,7 @@ namespace TGame.Server.Logic;
 public abstract class SpawnedResident(string id, SceneSpawn spawn) : SceneMember(id)
 {
     public SceneSpawn Spawn { get; } = spawn;
+    public override SceneFloor Floor => Spawn.Floor;
     public virtual string Name => Spawn.Name;
     public virtual int X => Spawn.X;
     public virtual int Y => Spawn.Y;
@@ -49,8 +50,7 @@ public sealed partial class SceneSinglePoint
         {
             Properties.DefinitionName = definition.Name;
         }
-        BlockedCells = definition.BlockedCells;
-        Yard = definition.Yard;
+        Layout = definition;
         var existing = Scene.SnapshotMembers().OfType<SpawnedResident>().ToDictionary(member => member.Spawn.Key);
         foreach (var spawn in definition.Spawns)
         {
@@ -73,6 +73,7 @@ public sealed partial class SceneSinglePoint
         {
             SpawnKind.Npc => new SceneNpc(id, spawn),
             SpawnKind.Monster => CreateMonster(id, spawn),
+            SpawnKind.Rockfall or SpawnKind.MineLadder => new MinePassage(id, spawn),
             _ when spawn.IsResource => CreateResource(id, spawn),
             _ => throw new ArgumentOutOfRangeException(nameof(spawn))
         }, stop);

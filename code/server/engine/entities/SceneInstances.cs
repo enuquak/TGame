@@ -102,6 +102,7 @@ public abstract class SceneMember(string id) : EntityBase(id)
     }
 
     protected internal virtual bool IsVisibleInScene => true;
+    public virtual SceneFloor Floor => SceneFloor.Upper;
 
     protected void RefreshVisibility() => RefreshVisibility(false);
 

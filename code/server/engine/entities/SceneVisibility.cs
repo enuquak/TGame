@@ -94,7 +94,8 @@ public sealed partial class SceneInstance
             var dx = (long)actor.X - other.X;
             var dy = (long)actor.Y - other.Y;
             var radius = (long)Space.VisibleRadius;
-            bool visible = Math.Abs(dx) <= radius && Math.Abs(dy) <= radius && dx * dx + dy * dy <= radius * radius;
+            bool visible = member.Floor == resident.Floor && Math.Abs(dx) <= radius && Math.Abs(dy) <= radius &&
+                dx * dx + dy * dy <= radius * radius;
             view.Set(resident, visible);
             otherView.Set(member, visible);
         }

@@ -39,6 +39,21 @@ public sealed partial class SceneSinglePoint
         {
             throw new RpcException(new Status(StatusCode.FailedPrecondition, "Role and resource must be in this scene."));
         }
+        if (actor.Floor != target.Floor)
+        {
+            throw AccountDirectory.Error(StatusCode.FailedPrecondition, "角色与资源位于不同楼层。");
+        }
+        if (target.Floor == SceneFloor.Lower)
+        {
+            if (!Properties.MineOpen || !IsCombatOwner(actor) || IsDown(actor))
+            {
+                throw AccountDirectory.Error(StatusCode.FailedPrecondition, "当前无法采掘下层矿脉。");
+            }
+            if (!actor.InReach(new GridCell(target.X, target.Y), Scene.Space.InteractionRadius))
+            {
+                throw AccountDirectory.Error(StatusCode.OutOfRange, "请走近下层矿脉。");
+            }
+        }
 
         if (Hosting?.Routed(target.X, target.Y) == true)
         {

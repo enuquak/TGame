@@ -10,6 +10,7 @@ internal sealed record FarmJarBatch(string InputName, string ProductName, long R
 internal sealed record MealIngredient(string Name, int Quantity, long Stock);
 internal sealed record MealView(string Recipe, string Name, int Healing, long Stock, bool Unlocked, bool CanCook, MealIngredient[] Ingredients);
 internal sealed record FarmSprinkler(string BarName, int Cost, long Bars, int[] Plots, bool Installed, bool Active, long StartsAt);
+internal sealed record FarmPickaxe(string BarName, int Cost, long Bars, bool Owned);
 internal sealed record FarmFurnace(string OreName, string BarName, int OreCost, int Days, long Ore, long Bars, long ReadyAt, bool Ready)
 {
     public string State => this switch { { Ready: true } => "ready", { ReadyAt: > 0 } => "burning", _ => "empty" };
@@ -38,7 +39,7 @@ internal sealed record FarmView(string BaseId, string SceneId, string Version, l
     long ServerNow, long Revision, bool StarterClaimed, string CurrencyName, long Coins, long PendingCoins,
     FarmPlot[] Plots, FarmCrop[] Crops, FarmJarRecipe[]? JarRecipes = null, FarmJarBatch? Jar = null,
     bool RainingToday = false, bool RainingTomorrow = false, FarmFurnace? Furnace = null, FarmSprinkler? Sprinkler = null,
-    ChickenCoop? Coop = null, MealView[]? Meals = null)
+    ChickenCoop? Coop = null, MealView[]? Meals = null, FarmPickaxe? Pickaxe = null)
     : FarmLand(BaseId, SceneId, Version, Day, NextDayAt, ServerNow, Revision, Plots, RainingToday, RainingTomorrow)
 {
     public override string? ProduceName(string id) => Crops.FirstOrDefault(c => c.Id == id)?.ProduceName;

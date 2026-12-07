@@ -13,6 +13,7 @@ public partial class PlayerPanels
     [Parameter] public bool CanVisitYard { get; set; }
     [Parameter] public EventCallback<string> VisitYard { get; set; }
     private List<Stock>? stock;
+    private bool copperPickaxe;
     private ActivityPanel? activity;
     private bool loading;
     private string? error;
@@ -41,6 +42,7 @@ public partial class PlayerPanels
             }
 
             var items = inventory!["items"]?.AsArray() ?? throw Wire.Missing("items");
+            copperPickaxe = inventory["copperPickaxe"]?.GetValue<bool>() == true;
             var quantities = items.ToDictionary(item => Wire.Text(item, "itemId"), item => item!["quantity"]!.GetValue<long>());
             var catalog = reply["catalog"]?["names"]?.AsObject() ?? throw Wire.Missing("names");
             stock = catalog.Select(item => new Stock(item.Key, item.Value!.GetValue<string>(),

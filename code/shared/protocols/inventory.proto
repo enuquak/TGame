@@ -33,6 +33,7 @@ message InventorySnapshot {
   string base_id = 1;
   repeated InventoryStack items = 2;
   int64 archive_version = 3;
+  bool copper_pickaxe = 160;
 }
 
 message GetItemCatalog {}

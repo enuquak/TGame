@@ -43,6 +43,10 @@ public sealed partial class Player
             {
                 TradeFarm(cmd, farm.Crops[cmd.Crop], config.MarketCurrency!, now, nextDay);
             }
+            else if (cmd.Operation == FarmOperation.ForgePickaxe)
+            {
+                ForgePickaxe(farm);
+            }
             else if (cmd.Operation == FarmOperation.InstallSprinkler)
             {
                 InstallSprinkler(farm, nextDay);
@@ -116,7 +120,7 @@ public sealed partial class Player
             FarmOperation.Plant => validPlot && validCrop && cmd.Quantity == 0,
             FarmOperation.Cook or FarmOperation.Eat or FarmOperation.JarStart => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity == 0,
             FarmOperation.JarCollect => cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
-            FarmOperation.LightFurnace or FarmOperation.CollectBar or FarmOperation.InstallSprinkler =>
+            FarmOperation.LightFurnace or FarmOperation.CollectBar or FarmOperation.InstallSprinkler or FarmOperation.ForgePickaxe =>
                 cmd.Plot == 0 && cmd.Crop.Length == 0 && cmd.Quantity == 0,
             FarmOperation.JarShip => cmd.Plot == 0 && !string.IsNullOrWhiteSpace(cmd.Crop) && cmd.Quantity > 0,
             FarmOperation.Water or FarmOperation.Harvest => validPlot && cmd.Crop.Length == 0 && cmd.Quantity == 0,
@@ -251,6 +255,14 @@ public sealed partial class Player
         result.Coop = CoopView(farm, now);
         AddFarmJarView(result, config, farm, now);
         AddFurnaceView(result, config, farm, now);
+        if (farm.Pickaxe is { } pickaxe)
+        {
+            result.Pickaxe = new PickaxeView
+            {
+                BarName = config.Items[pickaxe.BarItem], Cost = pickaxe.Cost, Bars = Balance(pickaxe.BarItem),
+                Owned = properties.CopperPickaxe
+            };
+        }
         AddSprinklerView(result, config, farm, day);
         return result;
     }

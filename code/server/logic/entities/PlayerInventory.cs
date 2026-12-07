@@ -82,7 +82,7 @@ public sealed partial class Player
             await Archive.SaveAsync(stop);
         }
 
-        var snapshot = new InventorySnapshot { BaseId = Id, ArchiveVersion = Archive.DatabaseVersion };
+        var snapshot = new InventorySnapshot { BaseId = Id, ArchiveVersion = Archive.DatabaseVersion, CopperPickaxe = properties.CopperPickaxe };
         foreach (var (itemId, quantity) in properties.Inventory)
         {
             snapshot.Items.Add(new InventoryStack

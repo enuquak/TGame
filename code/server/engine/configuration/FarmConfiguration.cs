@@ -99,6 +99,7 @@ public sealed partial class ServerConfiguration
         {
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
             Furnace = ParseFurnace(document.Furnace),
+            Pickaxe = ParsePickaxe(document.Pickaxe),
             Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),
             Coop = ParseCoop(document.Coop, itemIds),
             Meals = meals,

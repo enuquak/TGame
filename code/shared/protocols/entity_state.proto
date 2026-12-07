@@ -43,6 +43,7 @@ message PlayerAttributes {
   map<string, SavedDockDebit> dock_debits = 70 [(persistent) = true];
   SavedFurnaceBatch furnace = 80 [(persistent) = true];
   SavedSprinkler sprinkler = 81 [(persistent) = true];
+  optional bool copper_pickaxe = 160 [(persistent) = true];
 }
 
 message SavedDockDebit {
@@ -124,6 +125,7 @@ message SceneAttributes {
   map<string, MonsterState> monsters = 5 [(persistent) = true];
   map<string, HarvestRecord> harvest_records = 3 [(persistent) = true];
   map<string, string> talk_targets = 4 [(persistent) = true];
+  optional bool mine_open = 160 [(persistent) = true];
 }
 
 message SavedDockBoard {
