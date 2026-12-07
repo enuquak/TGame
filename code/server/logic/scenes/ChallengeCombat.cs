@@ -6,7 +6,7 @@ public sealed partial class SceneSinglePoint
 {
     private int PlayerMaxHp => Scene.Space.ChallengePlayerMaxHp;
 
-    internal bool IsCombatOwner(PlayerSoul player) => Properties.HasChallengeId &&
+    internal bool IsCombatOwner(PlayerSoul player) => Yard == null && Properties.HasChallengeId &&
         Properties.ChallengeOwner == player.BaseId && player.Scene == Scene && player.Visit.SceneId == Scene.Id;
 
     private int PlayerHp => Properties.HasChallengeHp ? Math.Min(Properties.ChallengeHp, PlayerMaxHp) : PlayerMaxHp;

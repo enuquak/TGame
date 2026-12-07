@@ -7,7 +7,7 @@ public partial class SceneView
 
     private void SetChapter(Admission source, ChapterProgress? value)
     {
-        if (source == activeEntry && !lifetime.IsCancellationRequested)
+        if (source == activeEntry && !source.IsYard && !lifetime.IsCancellationRequested)
         {
             chapter = value;
         }

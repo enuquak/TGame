@@ -10,14 +10,16 @@ internal sealed partial class GateMainSession
     private sealed record AdmissionReceipt(string Ticket, string BaseId, string SoulId, string SceneId, string Version,
         SceneKind Kind, string Name, GridCell? TravelPoint, int InteractionRadius,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        GridCell? FarmPoint);
+        GridCell? FarmPoint,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? YardOwner,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GridCell>? YardPlots);
 
     private sealed record Snapshot;
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
     private sealed record RetryWave(string Version, string RequestId, string RetryToken);
     private sealed record Move(double Dx, double Dy, long Sequence, string Version);
     private sealed record Change(string Version, string RequestId);
-    private sealed record Transition(Change Request, SceneKind Target);
+    private sealed record Transition(Change Request, SceneKind Target, bool Yard);
 
     private static readonly TimeSpan TicketLifetime = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan MaxMoveInterval = TimeSpan.FromMilliseconds(250);
@@ -32,11 +34,11 @@ internal sealed partial class GateMainSession
     private long lastSequence;
     private long lastMoveAt;
 
-    private async Task<object> ChangeAsync(GateWire.Request request, SceneKind target, CancellationToken stop)
+    private async Task<object> ChangeAsync(GateWire.Request request, SceneKind target, CancellationToken stop, bool yard = false)
     {
         var change = request.Read<Change>();
         GateWire.Required(change.RequestId);
-        var transition = new Transition(change, target);
+        var transition = new Transition(change, target, yard);
         if (pendingChange == null && transition == lastChange)
         {
             return Receipt();
@@ -55,7 +57,15 @@ internal sealed partial class GateMainSession
         GateDestination next;
         try
         {
-            next = await backend.ChangeSceneAsync(scene, target, change.RequestId, stop);
+            if (yard)
+            {
+                var yards = backend as IGateFarmYard ?? throw GateWire.WrongState();
+                next = await yards.EnterYardAsync(scene, change.RequestId, stop);
+            }
+            else
+            {
+                next = await backend.ChangeSceneAsync(scene, target, change.RequestId, stop);
+            }
         }
         catch (RpcException error) when (error.StatusCode is StatusCode.InvalidArgument or StatusCode.PermissionDenied or StatusCode.FailedPrecondition)
         {
@@ -105,7 +115,8 @@ internal sealed partial class GateMainSession
 
         var destination = scene!.Destination;
         return new AdmissionReceipt(ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version,
-            destination.Kind, destination.Name, destination.TravelPoint, destination.InteractionRadius, destination.FarmPoint);
+            destination.Kind, destination.Name, destination.TravelPoint, destination.InteractionRadius, destination.FarmPoint,
+            destination.YardOwner, destination.YardPlots);
     }
 
     internal async Task<GateSnapshot> AttachAsync(string presented, CancellationTokenSource connection)

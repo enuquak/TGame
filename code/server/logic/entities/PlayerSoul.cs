@@ -82,6 +82,8 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         CancellationToken stop)
     {
         SceneSinglePoint? admitted = null;
+        var leavingYard = Scene?.Entry is SceneSinglePoint { Yard: not null };
+        var arrival = leavingYard ? destination.FarmDoor.GetValueOrDefault() : default;
         return Visit.TransitionAsync(version, requestId, destination.Id, async token =>
         {
             var source = Scene;
@@ -93,6 +95,11 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
             if (destination.Properties.HasChallengeId)
             {
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "Private challenges require directory admission."));
+            }
+            if (destination.Yard != null &&
+                (source.Entry is not SceneSinglePoint { FarmDoor: { } door } || !this.InReach(door, source.Space.InteractionRadius)))
+            {
+                throw new RpcException(new Status(StatusCode.FailedPrecondition, "请走近河湾菜圃再进院。"));
             }
             admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(BaseId, token) : destination;
             var target = admitted.Scene;
@@ -132,7 +139,7 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
                 prior.Properties.ChallengeOwner = string.Empty;
             }
             returnWorldId = target.Kind == SceneKind.Dungeon ? previous.Id : null;
-        }, stop);
+        }, stop, arrival);
     }
 
     public bool TryLeaveScene(string sceneId, string version)

@@ -1,0 +1,95 @@
+.yard-path {
+    position:absolute; pointer-events:none; bottom:0; width:calc(var(--unit) * 1.8);
+    left:calc(50% + var(--unit) * (var(--x) + var(--camera-x) - .9));
+    top:calc(50% + var(--unit) * (var(--camera-y) - var(--y)));
+    background:repeating-linear-gradient(0deg,#b79e6d 0 4px,transparent 4px 28px),repeating-linear-gradient(93deg,#c2ab79 0 15px,#cbb782 15px 40px);
+    clip-path:polygon(12% 0,88% 0,88% 17%,94% 17%,94% 48%,87% 48%,87% 76%,97% 76%,97% 100%,0 100%,0 73%,7% 73%,7% 41%,14% 41%);
+}
+.farmstead {
+    position: absolute; pointer-events: none;
+    left: calc(50% + var(--unit) * (var(--west) + var(--camera-x)));
+    top: calc(50% + var(--unit) * (var(--camera-y) - var(--north)));
+    width: calc(var(--unit) * (var(--east) - var(--west)));
+    height: var(--unit);
+}
+.hedge {
+    position: absolute; inset: 8% 0 20%;
+    border-block: 4px solid #4f704a;
+    background: repeating-linear-gradient(105deg, #527b46 0 12px, #729049 12px 21px, #607f45 21px 34px);
+    box-shadow: 0 5px #76583b, 0 9px #c09760, 0 12px #705638;
+}
+.hedge::after {
+    content: ""; position: absolute; inset: 70% 0 -52%;
+    background: repeating-linear-gradient(90deg, #785d40 0 4px, #bc9363 4px 9px, transparent 9px var(--unit));
+}
+.shed {
+    position: absolute; left: -12%; bottom: 0; width: calc(var(--unit) * 2.1); height: calc(var(--unit) * 1.4);
+    border: 4px solid #694d37;
+    background: repeating-linear-gradient(0deg, #c99c66 0 6px, #b08355 6px 8px);
+    box-shadow: 5px 5px #3c523948;
+}
+.shed::before {
+    content: ""; position: absolute; left: -11%; right: -11%; top: -47%; height: 62%;
+    background: repeating-linear-gradient(0deg, #93523d 0 5px, #b56846 5px 10px, #804834 10px 12px);
+    clip-path: polygon(0 87%, 10% 87%, 10% 65%, 21% 65%, 21% 42%, 33% 42%, 33% 18%, 44% 18%, 44% 0, 56% 0, 56% 18%, 67% 18%, 67% 42%, 79% 42%, 79% 65%, 90% 65%, 90% 87%, 100% 87%, 100% 100%, 0 100%);
+}
+.shed::after {
+    content: ""; position: absolute; left: 16%; bottom: 0; width: 28%; height: 65%;
+    border: 3px solid #72513a; border-bottom: 0;
+    background: linear-gradient(135deg, transparent 47%, #c39a66 48% 53%, transparent 54%), #775e46;
+}
+.shed i { position:absolute; right: 13%; top: 26%; width: 25%; height: 27%; border: 3px solid #6e523a; background: linear-gradient(90deg,#9fc4b4 43%,#836345 43% 57%,#c6dbb4 57%); }
+.barrel { position: absolute; left: 13%; bottom: -24%; width: calc(var(--unit) * .48); height: 50%; border: 3px solid #66513f; background: linear-gradient(#9bc4c1 0 20%,#755b45 20% 28%,#a17c50 28% 56%,#675b4d 56% 69%,#bd9769 69%); }
+.orchard { position:absolute; right:100%; top:50%; width:calc(var(--unit) * 2); height:calc(var(--unit) * 2.4); background:url('pine.png') center bottom / contain no-repeat; }
+.orchard.east { left:100%; top:135%; transform:scale(.8); }
+.soil {
+    position: absolute; z-index: 0; cursor: pointer; padding: 0; border: 0; border-radius: 0;
+    left: calc(50% + var(--unit) * (var(--camera-x) + var(--x)));
+    top: calc(50% + var(--unit) * (var(--camera-y) - var(--y)));
+    width: calc(var(--unit) * .98); height: calc(var(--unit) * .82); transform: translate(-50%,-50%);
+    --furrow: #825334; --ridge: #ad7949; --light: #c4965f;
+    background: repeating-linear-gradient(0deg, var(--furrow) 0 4px, var(--ridge) 4px 8px, var(--light) 8px 10px);
+    box-shadow: -2px 2px #715638, 0 4px #715638;
+}
+.soil[data-wet="true"] { --furrow:#4f4438; --ridge:#725440; --light:#906d50; }
+.soil[data-wet="true"]::before { content:""; position:absolute; inset:65% 10% 23% 66%; background:#a0bfad; box-shadow:calc(var(--unit) * -.48) -7px #88a69b; }
+.soil[data-facing="true"], .soil:focus-visible { outline: 2px dashed #fff1a2; outline-offset: 2px; }
+.leaves, .produce { position:absolute; pointer-events:none; }
+.soil:is([data-state="growing"],[data-state="ready"]) .leaves {
+    left: 16%; top: -12%; width: 68%; height: 76%;
+    background: linear-gradient(108deg,#47844b 0 31%,#76ad59 31% 51%,#356648 51% 70%,#8eb961 70%);
+    clip-path: polygon(0 16%,26% 16%,26% 33%,42% 33%,42% 0,62% 0,62% 32%,75% 32%,75% 14%,100% 14%,100% 46%,80% 46%,80% 61%,61% 61%,61% 100%,45% 100%,45% 72%,25% 72%,25% 55%,9% 55%,9% 41%,0 41%);
+}
+.soil[data-state="growing"] .leaves { transform: scale(.65); transform-origin: bottom; }
+.soil[data-state="ready"] .produce {
+    left: 34%; top: 40%; width: 36%; height: 52%;
+    background: linear-gradient(90deg,#bf9678 0 16%,#f5e7c5 16% 52%,#e0cfab 52% 80%,#aa846b 80%);
+    clip-path: polygon(18% 0,82% 0,82% 12%,100% 12%,100% 58%,77% 58%,77% 76%,53% 76%,53% 100%,39% 100%,39% 82%,20% 82%,20% 64%,0 64%,0 18%,18% 18%);
+}
+.soil[data-crop="green_bean"][data-state="ready"] .leaves { top: -26%; }
+.soil[data-crop="green_bean"][data-state="ready"] .produce {
+    left: 18%; top: 15%; width: 68%; height: 65%;
+    background: repeating-linear-gradient(90deg,#527c3c 0 4px,#a4cf62 4px 8px,#6e9c45 8px 12px);
+    clip-path: polygon(8% 0,24% 0,24% 58%,15% 58%,15% 75%,0 75%,0 31%,8% 31%,8% 0,50% 0,65% 0,65% 68%,54% 68%,54% 94%,39% 94%,39% 40%,50% 40%,50% 0,80% 0,96% 0,96% 43%,86% 43%,86% 65%,72% 65%,72% 25%,80% 25%,80% 0);
+}
+.spray {
+    position:absolute; pointer-events:none; left:15%; top:16%; width:3px; height:4px; background:#def5e9;
+    box-shadow:4px -6px #9dd8da, 8px -9px #d5f5ee, 12px -8px #b4e5e2, 18px -3px #c6ede4, 22px 4px #a3d8d4;
+    animation: sprinkling .9s steps(3) infinite;
+}
+@keyframes sprinkling { 50% { transform: translateY(4px); opacity:.65; } }
+.yard-rain { position:absolute; inset:0; pointer-events:none; background:#415b6624; }
+.yard-rain::after { content:""; position:absolute; inset:0; background:repeating-linear-gradient(112deg,transparent 0 44px,#c5e2dc60 44px 46px,transparent 46px 71px); mask-image:repeating-linear-gradient(7deg,#000 0 9px,transparent 9px 39px); }
+.yard-tools {
+    position:absolute; z-index:3; bottom:8px; left:8px; max-width:calc(100% - 16px);
+    display:flex; flex-wrap:wrap; align-items:center; gap:5px 9px; padding:6px 9px;
+    background:#faf0d4f5; color:#334936; border:2px solid #736449; box-shadow:2px 3px #514f384d;
+    font-size:13px;
+}
+.yard-tools label { display:inline-flex; align-items:center; gap:4px; }
+.yard-tools button, .yard-tools select { font:inherit; color:inherit; background:#fff8e0; border:1px solid #8d876a; padding:3px 6px; }
+.yard-tools button:enabled { cursor:pointer; }
+.yard-tools button:disabled { opacity:.6; }
+.forecast { color:#345d4c; font-weight:700; }
+.yard-hint { flex-basis:100%; }
+@media (prefers-reduced-motion: reduce) { .spray { animation:none; } }

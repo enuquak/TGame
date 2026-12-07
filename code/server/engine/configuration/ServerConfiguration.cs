@@ -142,9 +142,10 @@ public sealed partial class ServerConfiguration
             MainScene = mainScene;
         }
 
+        FarmYard = FindFarmYard();
         if (document.DefaultDungeon is { } name)
         {
-            if (!Scenes.TryGetValue(name, out var dungeon) || dungeon.Kind != SceneKind.Dungeon)
+            if (!Scenes.TryGetValue(name, out var dungeon) || dungeon.Kind != SceneKind.Dungeon || dungeon.Yard != null)
             {
                 throw new InvalidDataException("defaultDungeon must name a configured Dungeon scene.");
             }
@@ -153,7 +154,7 @@ public sealed partial class ServerConfiguration
         }
         else
         {
-            var dungeons = Scenes.Values.Where(scene => scene.Kind == SceneKind.Dungeon).Take(2).ToArray();
+            var dungeons = Scenes.Values.Where(scene => scene.Kind == SceneKind.Dungeon && scene.Yard == null).Take(2).ToArray();
             if (dungeons.Length == 1)
             {
                 DefaultDungeon = dungeons[0];
@@ -246,7 +247,8 @@ public sealed partial class ServerConfiguration
             }
             var definition = new SceneDefinition(name, kind, scene.Host)
             {
-                BlockedCells = blocked, Access = scene.Access, TravelPoint = scene.TravelPoint
+                BlockedCells = blocked, Access = scene.Access, TravelPoint = scene.TravelPoint,
+                Yard = ParseYard(name, kind, scene, blocked)
             };
             if (spawns.Length > 0)
             {
@@ -550,6 +552,7 @@ public sealed partial class ServerConfiguration
     // 只用于一次性严格绑定 YAML，加载完成后仅保留经过校验的配置值与原始映射。
     private sealed class SceneDocument
     {
+        public YardDocument? Yard { get; init; }
         public DungeonAccess Access { get; init; }
         public string Kind { get; init; } = "";
         public string Host { get; init; } = "";

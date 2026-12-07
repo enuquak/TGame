@@ -72,12 +72,12 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
         var deaths = data["deaths"]?.AsArray().Select(id => id!.GetValue<string>()).ToArray() ?? [];
         return new(scene, version, kind, Wire.Text(data, "name"), self ?? throw Wire.Missing("selfId"), entities, deaths)
         {
-            ChallengeId = data["encounter"]?["challengeId"]?.GetValue<string>(),
-            EncounterCompleted = data["encounter"]?["completed"]?.GetValue<bool>() == true,
-            Encounter = ReadEncounter(data),
+            ChallengeId = expected.IsYard ? null : data["encounter"]?["challengeId"]?.GetValue<string>(),
+            EncounterCompleted = !expected.IsYard && data["encounter"]?["completed"]?.GetValue<bool>() == true,
+            Encounter = expected.IsYard ? null : ReadEncounter(data),
             Raining = kind == World ? data["raining"]?.GetValue<bool>() : null,
             DockBoard = kind == World ? DockMarkerView.Read(data["dockBoard"]) : null,
-            Combat = ReadCombat(data["combat"]),
+            Combat = expected.IsYard ? null : ReadCombat(data["combat"]),
             Fishing = RodFloat.Read(data["fishing"])
         };
     }

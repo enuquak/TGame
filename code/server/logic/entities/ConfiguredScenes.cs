@@ -53,6 +53,7 @@ public sealed class ConfiguredScenes(LogicThread logic, SceneSinglePoints points
                 var point = (SceneSinglePoint)scene.Entry!;
                 if (definition.Access == DungeonAccess.Private)
                 {
+                    point.Yard = definition.Yard;
                     var pool = new PrivateChallenges(definition, OpenAsync, points, InitializeAsync, entities, TimeProvider.System, log, stop);
                     point.Challenges = pool;
                     await using var listing = await directory.PublishAsync(definition, new SceneLocation(scene.Id, point.Id), stop);

@@ -9,6 +9,7 @@ public enum DungeonAccess { Shared, Private }
 
 public sealed record SceneDefinition(string Name, SceneKind Kind, string Host)
 {
+    public FarmYardLayout? Yard { get; init; }
     public GridCell? TravelPoint { get; init; }
     public DungeonAccess Access { get; init; }
     public IReadOnlySet<GridCell> BlockedCells { get; init; } = FrozenSet<GridCell>.Empty;

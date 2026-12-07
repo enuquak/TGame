@@ -1,0 +1,64 @@
+@inherits FarmPanel
+
+<div class="yard-path" style="@CellStyle(Entry.GatePoint!)" aria-hidden="true"></div>
+<div class="farmstead" data-yard-owner="@Entry.YardOwner" aria-hidden="true" style="@FenceStyle">
+    <div class="hedge"></div><div class="shed"><i></i></div><div class="barrel"></div>
+    <i class="orchard"></i><i class="orchard east"></i>
+</div>
+@if (Open)
+{
+    @if (view?.RainingToday == true)
+    {
+        <div class="yard-rain" aria-hidden="true"></div>
+    }
+    var facingPlot = FacingPlot;
+    @for (int i = 0; i < Entry.YardPlots.Count; i++)
+    {
+        var number = i + 1;
+        var cell = Entry.YardPlots[i];
+        var plot = view?.Plots.FirstOrDefault(p => p.Number == number);
+        var state = SoilState(plot);
+        var crop = view?.Crops.FirstOrDefault(c => c.Id == plot?.Crop);
+        <button type="button" @key="number" class="soil" data-yard-plot="@number" data-x="@cell.X" data-y="@cell.Y"
+                data-state="@state" data-crop="@plot?.Crop" data-wet="@Flag(plot?.Watered)" data-sprinkled="@Flag(plot?.Sprinkled)"
+                data-facing="@Flag(number == facingPlot)" style="@CellStyle(cell)" aria-label="@Describe(number, plot, crop)"
+                @onclick="() => TendAsync(number)">
+            <span class="leaves" aria-hidden="true"></span><span class="produce" aria-hidden="true"></span>
+            @if (plot?.Sprinkled == true)
+            {
+                <i class="spray" aria-hidden="true"></i>
+            }
+        </button>
+    }
+    <aside class="yard-tools" aria-label="农具">
+        @if (view is { } farm)
+        {
+            <span class="forecast" data-yard-weather="@(farm.RainingToday ? "rain" : "sun")">
+                @(farm.RainingToday ? "☂ 今日雨" : "☀ 今日晴") · 明日@(farm.RainingTomorrow ? "雨" : "晴")
+            </span>
+            <label>种袋 <select data-yard-seed @bind="cropId" disabled="@Locked">
+                @foreach (var crop in farm.Crops)
+                {
+                    <option value="@crop.Id">@crop.SeedName × @crop.Seeds</option>
+                }
+            </select></label>
+            @if (!farm.StarterClaimed)
+            {
+                <button data-yard-action="claim" disabled="@Locked" @onclick='() => SendAsync("claim")'>领入门种</button>
+            }
+            @if (facingPlot is { } target && ActionFor(target) is { } action)
+            {
+                <button data-yard-action="@action" disabled="@Locked" @onclick="() => TendAsync(target)">@Verb(action) @target 号田</button>
+            }
+        }
+        @if (pending is not null)
+        {
+            <button data-yard-action="retry" disabled="@busy" @onclick='() => SendAsync("retry")'>确认上次操作</button>
+        }
+        <button data-yard-action="read" disabled="@busy" @onclick='() => SendAsync("read")'>查看田况</button>
+        @if ((error ?? hint) is { } message)
+        {
+            <span class="yard-hint" role="status">@message</span>
+        }
+    </aside>
+}

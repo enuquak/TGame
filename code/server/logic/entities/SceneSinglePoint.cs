@@ -9,13 +9,16 @@ public sealed partial class SceneSinglePoint(string id, SceneInstance scene, Log
     : SinglePointBase(id)
 {
     public SceneInstance Scene { get; } = scene;
+    internal FarmYardLayout? Yard { get; set; }
+    internal GridCell? FarmDoor => farm != null && Scene.Kind == SceneKind.World && Properties.DefinitionName == farm.Scene
+        ? farm.Point : null;
     internal TimeProvider GameClock { get; } = clock ?? TimeProvider.System;
 
     internal bool? Raining => RainingAt(GameClock.GetUtcNow().ToUnixTimeMilliseconds());
 
     internal bool? RainingAt(long unixMs)
     {
-        if (farm?.Weather is null || Scene.Kind != SceneKind.World || Properties.DefinitionName != farm.Scene)
+        if (farm?.Weather is null || (FarmDoor == null && Yard == null))
         {
             return null;
         }

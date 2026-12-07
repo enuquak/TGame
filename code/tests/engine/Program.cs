@@ -254,6 +254,15 @@ try
         return 0;
     }
 
+    if (args is ["--farm-yard"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await YardChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS --farm-yard");
+        return 0;
+    }
+
     if (args is ["--mine-forge"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));

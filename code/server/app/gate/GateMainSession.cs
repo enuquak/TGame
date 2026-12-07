@@ -74,6 +74,8 @@ internal sealed partial class GateMainSession(IGatePlayerBackend backend, GateLo
                 return await Actions.ReadInventoryAsync(login.SessionId, player, stop);
             case GateOperation.EnterDungeon:
                 return await ChangeAsync(request, SceneKind.Dungeon, stop);
+            case GateOperation.EnterYard:
+                return await ChangeAsync(request, SceneKind.Dungeon, stop, yard: true);
             case GateOperation.ExitDungeon:
                 return await ChangeAsync(request, SceneKind.World, stop);
             default:

@@ -12,6 +12,7 @@ internal static class GateOperation
     internal const string CreateRole = "createRole";
     internal const string SelectRole = "selectRole";
     internal const string EnterDungeon = "enterDungeon";
+    internal const string EnterYard = "enterYard";
     internal const string ExitDungeon = "exitDungeon";
     internal const string Attach = "attach";
     internal const string Snapshot = "snapshot";

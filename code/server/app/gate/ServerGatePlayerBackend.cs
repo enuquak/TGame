@@ -182,6 +182,8 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
 
         return new GateDestination(admission.SceneId, admission.Version, definition.Kind, definition.Name, host)
         {
+            YardOwner = definition.Yard == null ? null : player.BaseId,
+            YardPlots = definition.Yard?.Plots,
             FarmPoint = definition.Kind == SceneKind.World && configuration.Farm?.Scene == definition.Name ? configuration.Farm.Point : null,
             TravelPoint = definition.TravelPoint,
             InteractionRadius = configuration.SceneSpace.InteractionRadius

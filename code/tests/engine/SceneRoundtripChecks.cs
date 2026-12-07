@@ -67,15 +67,15 @@ internal static class SceneRoundtripChecks
         var lifetime = scenes.RunAsync(running.Token);
         try
         {
-            var published = new Dictionary<SceneKind, SceneLocation>();
-            for (var i = 0; i < 2; i++)
+            var published = new Dictionary<string, SceneLocation>();
+            foreach (var expected in config.Scenes.Values.Where(definition => definition.Host == sceneProcess.Name))
             {
                 var (definition, location) = await directory.Published.Reader.ReadAsync(stop);
-                published.Add(definition.Kind, location);
+                published.Add(definition.Name, location);
             }
 
-            var world = published[SceneKind.World];
-            var dungeon = published[SceneKind.Dungeon];
+            var world = published[config.MainScene!.Name];
+            var dungeon = published[config.DefaultDungeon!.Name];
             var a1 = await MainAsync(first.Id);
             var otherA = await MainAsync(second.Id);
             var pair = await baseHost.Calls.CallAsync<PlayerPair>(a1.SoulId, new GetPlayerPair(), stop);

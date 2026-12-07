@@ -34,7 +34,10 @@ internal sealed partial class GateMainSession
     {
         var input = request.Read<FarmInput>();
         var combatAction = input.Action is "read-meals" or "eat";
-        var validPlace = combatAction ? scene.Destination.Kind == SceneKind.Dungeon : scene.Destination.FarmPoint != null;
+        var destination = scene.Destination;
+        var validPlace = combatAction
+            ? destination.Kind == SceneKind.Dungeon && destination.YardOwner == null
+            : destination.FarmPoint != null || destination.YardOwner != null;
         if (backend is not IGateFarm farm || !validPlace || input.Version != scene.Destination.Version)
         {
             throw GateWire.WrongState();

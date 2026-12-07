@@ -56,7 +56,7 @@ public partial class SceneView
         var targets = snapshot.Entities
             .Where(actor => actor.Kind is "npc" or "tree" or "grass" or "fish" or "ore" or FishingKind)
             .Select(actor => new Nearby(actor, DistanceSquared(self, actor.X, actor.Y)));
-        if (activeEntry.TravelPoint is { } point)
+        if (activeEntry.GatePoint is { } point)
         {
             targets = targets.Append(new Nearby(null, DistanceSquared(self, point.X, point.Y)));
         }
@@ -80,7 +80,7 @@ public partial class SceneView
             .FirstOrDefault();
     }
 
-    private string NearbyLabel => FindNearby() switch
+    private string NearbyLabel => activeEntry.IsYard ? yardGarden?.NearbyLabel ?? "靠近田地" : FindNearby() switch
     {
         { Actor: { } actor } => $"{ActionLabel(actor)} · {actor.Name}",
         { Farm: true } => "打开菜圃",
@@ -92,7 +92,18 @@ public partial class SceneView
     [JSInvokable]
     public async Task InteractNearbyAsync(string version)
     {
-        if (version != activeEntry.Version || FindNearby() is not { } target)
+        if (version != activeEntry.Version || !CanUseNearby)
+        {
+            return;
+        }
+        if (activeEntry.IsYard && yardGarden is not null)
+        {
+            if (await yardGarden.InteractAsync())
+            {
+                return;
+            }
+        }
+        if (FindNearby() is not { } target)
         {
             return;
         }

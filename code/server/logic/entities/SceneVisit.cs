@@ -73,7 +73,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
 
     public async Task<SceneVisitResult> TransitionAsync(string expectedVersion, string requestId, string targetKey,
         Func<CancellationToken, Task<(string SceneId, string EntryId)>> prepare, Action commit,
-        CancellationToken stop = default)
+        CancellationToken stop = default, GridCell arrival = default)
     {
         logic.VerifyAccess();
         stop.ThrowIfCancellationRequested();
@@ -130,7 +130,7 @@ public sealed partial class SceneVisit(LogicThread logic, IdGenerator ids)
 
                 current = result;
                 ResetInputs();
-                position = default;
+                position = (arrival.X, arrival.Y);
                 Changed?.Invoke();
                 request.Completion.SetResult(result);
             }

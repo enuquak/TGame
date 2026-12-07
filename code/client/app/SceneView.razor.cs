@@ -23,18 +23,23 @@ public partial class SceneView
     private Task polling = Task.CompletedTask;
     private string? sceneError;
     private string? travelError;
-    private string? pendingTravelId;
+    private (string Op, string Id)? pendingTravel;
+    private YardGarden? yardGarden;
+    private (int X, int Y) facing = (0, 1);
     private bool transferring;
 
     [Parameter, EditorRequired] public Admission Entry { get; set; } = default!;
     [Parameter, EditorRequired] public GateChannel Main { get; set; } = default!;
     [Parameter] public EventCallback OnLeave { get; set; }
 
-    private bool CanTravel => keyboard is not null && !transferring && !retryingWave && pendingTravelId is null;
+    private bool CanTravel => keyboard is not null && !transferring && !retryingWave && pendingTravel is null;
     private bool InWorld => activeEntry.Kind == SceneSnapshot.World;
+    private string SceneLabel => TerrainClass switch { "yard" => "河湾小院", "world" => "主场景", _ => "副本" };
+    private string TerrainClass => activeEntry.IsYard ? "yard" : activeEntry.Kind.ToLowerInvariant();
+    private string PortalLabel => TerrainClass switch { "yard" => "院门", "world" => "副本入口", _ => "返回出口" };
     private string TravelLabel => InWorld ? "入口 · 进入副本" : "出口 · 返回主场景";
-    private double CameraX => Math.Round(snapshot!.Self.X / 6) * 6;
-    private double CameraY => Math.Round(snapshot!.Self.Y / 4) * 4;
+    private double CameraX => Math.Round((snapshot?.Self.X ?? 0) / 6) * 6;
+    private double CameraY => Math.Round((snapshot?.Self.Y ?? 0) / 4) * 4;
     private string TerrainStyle => FormattableString.Invariant($"--camera-x:{-CameraX};--camera-y:{CameraY}");
     private static string Coord(double value) => value.ToString("R", CultureInfo.InvariantCulture);
 
@@ -85,28 +90,48 @@ public partial class SceneView
         await ConnectAsync();
     }
 
-    private async Task TravelAsync(Admission source)
+    private Task EnterYardAsync(Admission source)
+    {
+        if (!CanUseNearby || source != activeEntry)
+        {
+            return Task.CompletedTask;
+        }
+        if (!NearFarm)
+        {
+            actionMessage = "请走近菜圃再进小院。";
+            return Task.CompletedTask;
+        }
+        return TravelAsync(source, "enterYard");
+    }
+
+    private async Task TravelAsync(Admission source, string? operation = null)
     {
         if (transferring ||
             source != activeEntry ||
-            (!CanTravel && pendingTravelId is null) ||
+            (!CanTravel && pendingTravel is null) ||
             lifetime.IsCancellationRequested)
         {
             return;
         }
 
+        if (source.IsYard && pendingTravel is null && source.GatePoint is { } gate && snapshot is { } yard &&
+            DistanceSquared(yard.Self, gate.X, gate.Y) > (double)source.InteractionRadius * source.InteractionRadius)
+        {
+            actionMessage = "请走近院门再回主场景。";
+            return;
+        }
         transferring = true;
         travelError = null;
-        pendingTravelId ??= Guid.NewGuid().ToString("N");
+        pendingTravel ??= (operation ?? (InWorld ? "enterDungeon" : "exitDungeon"), Guid.NewGuid().ToString("N"));
+        var (op, id) = pendingTravel.Value;
         StopInput();
         await polling;
         try
         {
-            var op = InWorld ? "enterDungeon" : "exitDungeon";
-            var reply = await Main.CallAsync(op, new() { ["requestId"] = pendingTravelId, ["version"] = source.Version }, lifetime.Token);
+            var reply = await Main.CallAsync(op, new() { ["requestId"] = id, ["version"] = source.Version }, lifetime.Token);
             var next = Admission.Read(reply);
             var expectedKind = InWorld ? SceneSnapshot.Dungeon : SceneSnapshot.World;
-            if (next.Version == source.Version || next.Kind != expectedKind)
+            if (next.Version == source.Version || next.Kind != expectedKind || next.IsYard != (op == "enterYard"))
             {
                 throw new InvalidDataException("切场回执与目标不匹配。");
             }
@@ -114,14 +139,16 @@ public partial class SceneView
             chapter = null;
             activeEntry = next;
             ClearActions();
-            pendingTravelId = null;
+            facing = (0, 1);
+            pendingTravel = null;
             Console.WriteLine($"Gate 已确认切场 scene={next.SceneId} version={next.Version}");
         }
-        catch (GateRejectedException ex)
+        catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "OutOfRange" or "FailedPrecondition" or
+            "PermissionDenied" or "Unauthenticated" or "NotFound" or "AlreadyExists" or "ResourceExhausted" or "Unimplemented")
         {
             // 明确拒绝后先重新读取原场景快照，再恢复按键。
             travelError = ex.Message;
-            pendingTravelId = null;
+            pendingTravel = null;
             await ConnectAsync(refresh: true);
             return;
         }
@@ -165,7 +192,10 @@ public partial class SceneView
             lifetime.Token.ThrowIfCancellationRequested();
             snapshot = SceneSnapshot.Read(data, activeEntry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");
             Console.WriteLine($"Gate 场景已连接 scene={snapshot.SceneId} version={snapshot.Version} self={snapshot.Self.Id} x={Coord(snapshot.Self.X)} y={Coord(snapshot.Self.Y)}");
-            await ReadStoryAsync(activeEntry);
+            if (!activeEntry.IsYard)
+            {
+                await ReadStoryAsync(activeEntry);
+            }
             lifetime.Token.ThrowIfCancellationRequested();
             inputOwner ??= DotNetObjectReference.Create(this);
             keyboard = ((IJSInProcessRuntime)JS).Invoke<IJSInProcessObjectReference>(
@@ -208,7 +238,7 @@ public partial class SceneView
                 catch (GateRejectedException ex) when (
                     ex.Message is ("Unavailable" or "Aborted") &&
                     transientFailures < MaxTransientPollFailures &&
-                    source == activeEntry && keyboard is not null && !transferring && pendingTravelId is null &&
+                    source == activeEntry && keyboard is not null && !transferring && pendingTravel is null &&
                     Main.Connected && scene?.Connected == true && !lifetime.IsCancellationRequested)
                 {
                     // 切块时本帧可能被拒，下一拍重新读取按键，移动使用新序号。
@@ -281,6 +311,7 @@ public partial class SceneView
             4 => (1, 0),
             _ => throw new InvalidOperationException("未知的移动方向。")
         };
+        facing = (dx, dy);
         return scene!.CallAsync("move", new()
         {
             ["dx"] = dx,

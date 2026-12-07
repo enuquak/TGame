@@ -22,7 +22,7 @@ public sealed partial class SceneSinglePoint
     }
 
     internal bool CanWalkStraight(GridCell from, GridCell to)
-        => CanWalkStraight(BlockedCells, from, to, DockOpen ? null : DockOptions);
+        => (Yard == null || Yard.Contains(to)) && CanWalkStraight(BlockedCells, from, to, DockOpen ? null : DockOptions);
 
     internal bool DockOpen => DockOptions != null && DockStage == TGame.Business.DockStage.Open;
 

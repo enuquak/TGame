@@ -92,6 +92,9 @@
     background: repeating-linear-gradient(90deg, transparent 0 12%, #64864b 12% 22%, transparent 22% 33%),
         repeating-linear-gradient(0deg, #775234 0 5px, #b38a58 5px 10px); }
 .farm-marker button:focus-visible { outline: 3px solid #ffdc83; }
+.farm-marker .yard-entry { position:absolute; top:100%; width:max-content; height:auto; margin-top:3px; padding:3px 7px; background:#f6e4ad; color:#493e29; border:2px solid #725d3e; font:600 12px/1.2 sans-serif; }
+.field.yard { background-color:#94ad68; background-image:radial-gradient(ellipse at 23% 29%,#b3c67d 0 3%,transparent 4%),radial-gradient(ellipse at 72% 68%,#77975a 0 4%,transparent 5%),repeating-linear-gradient(115deg,transparent 0 12px,#a6bb7029 12px 19px,transparent 19px 43px); background-size:calc(var(--unit) * 1.8) calc(var(--unit) * 1.4),calc(var(--unit) * 2.3) calc(var(--unit) * 1.6),calc(var(--unit) * 4) calc(var(--unit) * 3); }
+.yard-gate { display:block; width:calc(var(--unit) * .85); height:calc(var(--unit) * .54); border-inline:4px solid #765739; border-bottom:3px solid #a47e51; background:linear-gradient(28deg,transparent 43%,#e2c08a 44% 52%,transparent 53%),repeating-linear-gradient(90deg,#b58a59 0 5px,#9b754c 5px 7px,transparent 7px 9px); }
 .dock-marker button { position: relative; width: calc(var(--unit) * .85); height: calc(var(--unit) * .8); pointer-events: auto;
     cursor: pointer; border: 3px solid #58371f; border-bottom: 6px solid #846039; border-radius: 2px;
     background: repeating-linear-gradient(0deg, #d3af74 0 5px, #bb935b 5px 7px); }

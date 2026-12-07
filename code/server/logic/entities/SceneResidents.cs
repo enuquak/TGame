@@ -50,6 +50,7 @@ public sealed partial class SceneSinglePoint
             Properties.DefinitionName = definition.Name;
         }
         BlockedCells = definition.BlockedCells;
+        Yard = definition.Yard;
         var existing = Scene.SnapshotMembers().OfType<SpawnedResident>().ToDictionary(member => member.Spawn.Key);
         foreach (var spawn in definition.Spawns)
         {

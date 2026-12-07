@@ -7,7 +7,7 @@
 }
 <section class="scene-card" data-kind="@snapshot?.Kind" data-scene-id="@snapshot?.SceneId" data-version="@snapshot?.Version">
     <header class="hud">
-        <div><span class="overline">@(activeEntry.Kind == SceneSnapshot.World ? "主场景" : "副本")</span><h1>@(snapshot?.Name ?? activeEntry.Name)</h1></div>
+        <div><span class="overline">@SceneLabel</span><h1>@(activeEntry.IsYard ? "农家小院" : snapshot?.Name ?? activeEntry.Name)</h1></div>
         @if (snapshot is not null)
         {
             <div class="position"><strong>@snapshot.Self.Name</strong><span>X @Coord(snapshot.Self.X)　 Y @Coord(snapshot.Self.Y)</span></div>
@@ -38,14 +38,21 @@
         <p class="chapter-hud" data-target="@chapter.Target" role="status"><strong>主线</strong> @chapter.Objective
         </p>
     }
-    @if (snapshot is not null)
+    @if (snapshot is not null || activeEntry.IsYard)
     {
-        <div class="field @(snapshot.Kind == SceneSnapshot.World ? "world" : "dungeon")" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@snapshot.Name">
-            @if (snapshot.Raining == true)
+        <div class="field @TerrainClass" data-stage="@story?.Kind" style="@TerrainStyle" aria-label="@activeEntry.Name"
+             tabindex="@(activeEntry.IsYard ? 0 : (int?)null)">
+            @if (activeEntry.IsYard)
+            {
+                <YardGarden @key="renderedEntry.Version" @ref="yardGarden" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
+                            Self="snapshot?.Self" Facing="facing" Open="@(CanTravel && snapshot is not null)"
+                            InventoryChanged="RefreshFarmInventoryAsync" />
+            }
+            @if (snapshot?.Raining == true)
             {
                 <div class="rain-layer" aria-hidden="true"></div>
             }
-            @if (InWorld && snapshot.DockBoard is { } dockMarker)
+            @if (InWorld && snapshot?.DockBoard is { } dockMarker)
             {
                 <DockDeck Marker="dockMarker" />
             }
@@ -53,7 +60,7 @@
             {
                 <WorldOverlay Outline="worldOutline" CameraX="CameraX" CameraY="CameraY" Error="@worldReadError" />
             }
-            @if (snapshot.Combat?.Warning is { } warning)
+            @if (snapshot?.Combat?.Warning is { } warning)
             {
                 <div class="strike-warning" style="@WarningStyle(warning)" aria-hidden="true"
                      data-x="@warning.X" data-y="@warning.Y" data-radius="@warning.Radius" data-ends-at="@warning.EndsAt"></div>
@@ -64,9 +71,11 @@
                     <span class="nameplate">菜圃</span>
                     <button type="button" data-farm-point aria-label="打开菜圃" disabled="@(!CanUseNearby)"
                             @onclick="() => OpenFarm(renderedEntry)"></button>
+                    <button type="button" class="yard-entry" data-enter-yard disabled="@(!CanUseNearby)"
+                            @onclick="() => EnterYardAsync(renderedEntry)">进小院</button>
                 </div>
             }
-            @if (snapshot.DockBoard is { } board)
+            @if (snapshot?.DockBoard is { } board)
             {
                 <div class="actor dock-marker" style="@MapStyle(board.X, board.Y)" data-x="@board.X" data-y="@board.Y">
                     <span class="nameplate">旧码头</span>
@@ -74,19 +83,27 @@
                             @onclick="() => OpenDock(renderedEntry)"></button>
                 </div>
             }
-            @if (activeEntry.TravelPoint is { } point)
+            @if (activeEntry.GatePoint is { } point)
             {
                 <div class="actor travel-point" style="@MapStyle(point.X, point.Y)" data-x="@point.X" data-y="@point.Y">
-                    <span class="nameplate">@(TravelObjective ? "◆ " : "")@(InWorld ? "副本入口" : "返回出口")</span>
-                    <button type="button" class="portal" disabled="@(!CanTravel)" aria-label="@(InWorld ? "地图上的副本入口" : "地图上的返回出口")"
+                    <span class="nameplate">@(TravelObjective ? "◆ " : "")@PortalLabel</span>
+                    <button type="button" class="portal" data-yard-exit="@(activeEntry.IsYard ? "true" : null)"
+                            disabled="@(!CanTravel)" aria-label="@(activeEntry.IsYard ? "小院院门" : "地图上的" + PortalLabel)"
                             @onclick="() => TravelAsync(renderedEntry)">
-                        <img src="arch.png" alt="" draggable="false" />
+                        @if (activeEntry.IsYard)
+                        {
+                            <span class="yard-gate" aria-hidden="true"></span>
+                        }
+                        else
+                        {
+                            <img src="arch.png" alt="" draggable="false" />
+                        }
                     </button>
                 </div>
             }
-            @foreach (var entity in snapshot.Entities)
+            @foreach (var entity in snapshot?.Entities ?? [])
             {
-                var self = entity.Id == snapshot.Self.Id;
+                var self = entity.Id == snapshot!.Self.Id;
                 poses.TryGetValue(entity.Id, out var actorPose);
                 var spriteKey = actorPose?.Motion is "hit" or "attack" ? actorPose : null;
                 <div data-motion="@actorPose?.Motion" @key="entity.Id" class="actor @(self ? "self" : "")" style="@ActorStyle(entity)"
@@ -201,7 +218,7 @@
     {
         <div class="scene-status" role="status">正在确认场景归属…</div>
     }
-    else if (pendingTravelId is not null)
+    else if (pendingTravel is not null)
     {
         <div class="scene-status" role="alert">@travelError
             @if (Main.Connected)
@@ -222,7 +239,7 @@
     {
         <div class="scene-status" role="status">正在连接场景，等待首帧…</div>
     }
-    @if (!transferring && pendingTravelId is null && travelError is not null)
+    @if (!transferring && pendingTravel is null && travelError is not null)
     {
         <div class="scene-status" role="alert">@travelError</div>
     }
@@ -285,6 +302,6 @@
         </div>
     </footer>
 </section>
-<ChatPanel @ref="chatPanel" Entry="@activeEntry" Main="Main" Paused="@(transferring || pendingTravelId is not null)" Stop="lifetime.Token" />
+<ChatPanel @ref="chatPanel" Entry="@activeEntry" Main="Main" Paused="@(transferring || pendingTravel is not null)" Stop="lifetime.Token" />
 <PlayerPanels VisitVersion="@renderedEntry.Version" ChapterChanged="(ChapterProgress? value) => SetChapter(renderedEntry, value)" @ref="panels" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />
 <GuildPanel @key="Entry.BaseId" Main="Main" Owner="@Entry.BaseId" Stop="lifetime.Token" />

@@ -42,6 +42,16 @@ scenes:
       - { key: shoal, itemId: fish, capacity: 1, refillSeconds: 20, kind: Fish, name: 暗泉鱼群, x: -4, y: -2 }
       - { key: copper-vein, itemId: copper_ore, capacity: 4, refillSeconds: 12, kind: Ore, name: 铜矿脉, x: -2, y: 1 }
 
+  RiverYard:
+    kind: Dungeon
+    access: Private
+    host: SceneSvr1
+    travelPoint: { x: 0, y: 0 }
+    yard:
+      halfWidth: 5
+      halfHeight: 3
+      plots: [{ x: -2, y: 1 }, { x: -1, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 1 }]
+
 sceneSpace:
   challengeRetentionSeconds: 120
   challengePlayerMaxHp: 100

@@ -14,14 +14,14 @@ public partial class FarmPanel : IDisposable
     [Parameter] public EventCallback Close { get; set; }
     [Parameter] public EventCallback InventoryChanged { get; set; }
 
-    private FarmView? view;
-    private JsonObject? pending;
-    private string? error;
-    private string cropId = "";
-    private int plotNumber = 1;
+    private protected FarmView? view;
+    private protected JsonObject? pending;
+    private protected string? error;
+    private protected string cropId = "";
+    private protected int plotNumber = 1;
     private int quantity = 1;
     private int jarQuantity = 1;
-    private bool busy;
+    private protected bool busy;
     private bool wasOpen;
     private bool needRead;
     private bool disposed;
@@ -52,7 +52,7 @@ public partial class FarmPanel : IDisposable
         }
     }
 
-    private async Task SendAsync(string action, string? recipe = null)
+    private protected async Task SendAsync(string action, string? recipe = null)
     {
         var channel = Channel;
         if (!Open || busy || disposed || channel?.Connected != true || Stop.IsCancellationRequested)
