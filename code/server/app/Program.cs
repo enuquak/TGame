@@ -69,10 +69,16 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
 
     var node = app.Services.GetRequiredService<ServerNode>();
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
+
+    var logicThread = app.Services.GetRequiredService<LogicThread>();
+    logicThread.Start();
+    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(LogicThread)} 已启动");
     await InitializeApplicationAsync(app, process, log);
 
     using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(app.Lifetime.ApplicationStopping);
     var stop = lifetime.Token;
+    // 收到停机信号就关闭投递；根容器异步释放时等待同一次排空。
+    using var closeLogicThread = stop.Register(() => { _ = logicThread.StopAsync(); });
     var workers = new List<Task>();
     try
     {
@@ -157,11 +163,11 @@ static async Task InitializeApplicationAsync(WebApplication app, ServerProcess p
     var serverOptions = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
     serverOptions.Listen(IPAddress.Loopback, 0, listen =>
     {
-        listen.Protocols = process.Type == ProcessType.Gate ? HttpProtocols.Http1 : HttpProtocols.Http2;
+        listen.Protocols = process.Type == ProcessType.GateSvr ? HttpProtocols.Http1 : HttpProtocols.Http2;
     });
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "app 监听配置完成");
-    if (process.Type != ProcessType.Gate)
+    if (process.Type != ProcessType.GateSvr)
     {
         app.MapGrpcService<LinkService>();
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "gRPC 服务映射完成");

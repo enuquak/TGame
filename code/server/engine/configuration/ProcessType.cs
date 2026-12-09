@@ -2,12 +2,12 @@ namespace TGame;
 
 public enum ProcessType
 {
-    Gate,
-    Login,
-    Base,
-    Scene,
-    Router,
-    DBMgr,
-    Profile,
-    GM
+    GateSvr,
+    LoginSvr,
+    BaseSvr,
+    SceneSvr,
+    RouterSvr,
+    DBMgrSvr,
+    ProfileSvr,
+    GMSvr
 }

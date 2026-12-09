@@ -53,7 +53,7 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
     }
 
     internal bool Alive => process is { HasExited: false };
-    internal string ExecutableName => SlotName + "Server.exe";
+    internal string ExecutableName => SlotName + ".exe";
     private string IdentityPath => Path.Combine(runDir, SlotName + ".json");
     private string LaunchMarker => Path.Combine(runDir, "starting-" + SlotName);
 

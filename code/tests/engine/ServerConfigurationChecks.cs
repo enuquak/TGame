@@ -26,45 +26,46 @@ internal static class ServerConfigurationChecks
             var configuration = ServerConfiguration.Load(path);
 
             File.WriteAllText(path, "{}");
-            Check(configuration.GetDialTargets(ProcessType.Base).SequenceEqual(new[] { ProcessType.Router, ProcessType.DBMgr }),
-                "Base must retain Router and DBMgr type dependencies after its file changes.");
-            Check(configuration.GetDialTargets(ProcessType.Router).Count == 0, "Router must not wait for incoming types.");
-            var node = services.CreateNode(new ServerProcess(ProcessType.Router, 999), configuration);
+            Check(configuration.GetDialTargets(ProcessType.BaseSvr).SequenceEqual(new[] { ProcessType.RouterSvr, ProcessType.DBMgrSvr }),
+                "BaseSvr must retain RouterSvr and DBMgrSvr type dependencies after its file changes.");
+            Check(configuration.GetDialTargets(ProcessType.RouterSvr).Count == 0, "RouterSvr must not wait for incoming types.");
+            var node = services.CreateNode(new ServerProcess(ProcessType.RouterSvr, 999), configuration);
             Check(node.FirstLinks.IsCompletedSuccessfully, "Valid identities must not be bounded by configured counts.");
             var independent = ServerConfiguration.Load(defaults);
             Check(!ReferenceEquals(configuration, independent), "Independent configurations share an instance.");
 
             var invalid = new Dictionary<string, string[]>(baselineTargets);
-            invalid[nameof(ProcessType.Router)] = [nameof(ProcessType.Base)];
+            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.BaseSvr)];
             WriteConnections(invalid);
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
-            invalid[nameof(ProcessType.Router)] = [nameof(ProcessType.Router)];
+            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.RouterSvr)];
             WriteConnections(invalid);
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
-            invalid[nameof(ProcessType.Router)] = [nameof(ProcessType.Gate)];
+            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.GateSvr)];
             WriteConnections(invalid);
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
 
             var cycle = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => Array.Empty<ProcessType>());
-            cycle[ProcessType.Login] = [ProcessType.Base];
-            cycle[ProcessType.Base] = [ProcessType.Scene];
-            cycle[ProcessType.Scene] = [ProcessType.Login];
+            cycle[ProcessType.LoginSvr] = [ProcessType.BaseSvr];
+            cycle[ProcessType.BaseSvr] = [ProcessType.SceneSvr];
+            cycle[ProcessType.SceneSvr] = [ProcessType.LoginSvr];
             WriteConnections(cycle.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value.Select(type => type.ToString()).ToArray()));
             Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
 
-            foreach (var name in new[] { "Router", "Router0", "Router01", "router1", "Unknown1", "1", "Router2147483648", "Router-1" })
+            foreach (var name in new[] { "Router1", "RouterSvr", "RouterSvr0", "RouterSvr01", "routerSvr1", "Unknown1", "1", "RouterSvr2147483648", "RouterSvr-1" })
             {
                 Check(!ServerProcess.TryParse(name, out _), $"Invalid instance was accepted: {name}");
             }
 
-            Check(ServerProcess.Parse("Router123").ChannelId == 123, "Number parsing failed.");
-            Expect<InvalidDataException>(() => ServerProcess.ParseType("Router1"));
+            Check(ServerProcess.Parse("RouterSvr123").ChannelId == 123, "Number parsing failed.");
+            Expect<InvalidDataException>(() => ServerProcess.ParseType("Router"));
+            Expect<InvalidDataException>(() => ServerProcess.ParseType("RouterSvr1"));
             Expect<InvalidDataException>(() => ServerProcess.ParseType("0"));
             var isolatedTargets = Enum.GetValues<ProcessType>().ToDictionary(type => type.ToString(), _ => Array.Empty<string>());
             WriteConnections(isolatedTargets);
             var isolated = ServerConfiguration.Load(path);
             var next = ServerConfiguration.Load(defaults);
-            Check(!isolated.Dials(ProcessType.Scene, ProcessType.Router) && next.Dials(ProcessType.Scene, ProcessType.Router),
+            Check(!isolated.Dials(ProcessType.SceneSvr, ProcessType.RouterSvr) && next.Dials(ProcessType.SceneSvr, ProcessType.RouterSvr),
                 "Loading another configuration changed an existing snapshot.");
         }
         finally

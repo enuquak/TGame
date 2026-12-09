@@ -12,7 +12,7 @@ internal static class LogLevelChecks
     public static void Run()
     {
         var root = Path.Combine(Path.GetTempPath(), $"tgame-log-levels-{Guid.NewGuid():N}");
-        var process = new ServerProcess(ProcessType.Login, 1);
+        var process = new ServerProcess(ProcessType.LoginSvr, 1);
         var originalRoot = Environment.GetEnvironmentVariable(EngineEnvironment.LogRoot);
         var originalOutput = Console.Out;
         var originalError = Console.Error;
@@ -71,11 +71,11 @@ internal static class LogLevelChecks
                 var files = Directory.GetFiles(logRoot, "*.log", SearchOption.AllDirectories);
                 foreach (var file in files)
                 {
-                    if (Path.GetDirectoryName(file) != Path.Combine(logRoot, "Login1") ||
+                    if (Path.GetDirectoryName(file) != Path.Combine(logRoot, "LoginSvr1") ||
                         !DateTime.TryParseExact(Path.GetFileNameWithoutExtension(file), "yyyyMMddHHmm",
                             CultureInfo.InvariantCulture, DateTimeStyles.None, out var hour) || hour.Minute != 0)
                     {
-                        throw new Exception("Server logs must use Login1/yyyyMMddHH00.log for hourly files.");
+                        throw new Exception("Server logs must use LoginSvr1/yyyyMMddHH00.log for hourly files.");
                     }
                 }
 
@@ -133,7 +133,7 @@ internal static class LogLevelChecks
             RedirectStandardError = true
         };
         start.ArgumentList.Add(typeof(ServerServices).Assembly.Location);
-        start.ArgumentList.Add(nameof(ProcessType.Router));
+        start.ArgumentList.Add(nameof(ProcessType.RouterSvr));
         start.Environment[EngineEnvironment.Config] = configuration;
         start.Environment[EngineEnvironment.RunDirectory] = runDirectory;
         start.Environment[EngineEnvironment.LogRoot] = Path.Combine(root, "startup-fallback");
@@ -286,7 +286,7 @@ internal static class LogLevelChecks
             var value = row.RootElement;
             if (value.GetProperty(ServerLogFields.Level).GetString() != expected[index] ||
                 value.GetProperty(ServerLogFields.Instance).GetString() != instance ||
-                value.GetProperty(ServerLogFields.Role).GetString() != nameof(ProcessType.Login) ||
+                value.GetProperty(ServerLogFields.Role).GetString() != nameof(ProcessType.LoginSvr) ||
                 value.GetProperty(ServerLogFields.Pid).GetInt32() != Environment.ProcessId ||
                 string.IsNullOrEmpty(value.GetProperty(ServerLogFields.Event).GetString()) ||
                 string.IsNullOrEmpty(value.GetProperty(ServerLogFields.Detail).GetString()))

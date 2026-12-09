@@ -16,20 +16,20 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
     public async Task RunAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var first = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.Router), 1), services.Ids);
-        var second = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.Router), 2), services.Ids);
-        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.Router), 3), services.Ids);
+        var first = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), services.Ids);
+        var second = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2), services.Ids);
+        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 3), services.Ids);
         await using var firstApp = await StartAsync(first, stop);
         await using var secondApp = await StartAsync(second, stop);
         await using var thirdApp = await StartAsync(third, stop);
-        var router1 = new DiscoveredProcess(new ServerProcess(ProcessType.Router, 1), firstApp.Urls.Single(), 1);
-        var router2 = new DiscoveredProcess(new ServerProcess(ProcessType.Router, 2), secondApp.Urls.Single(), 2);
-        var router3 = new DiscoveredProcess(new ServerProcess(ProcessType.Router, 3), thirdApp.Urls.Single(), 3);
-        var unrelated = new DiscoveredProcess(new ServerProcess(ProcessType.Base, 1), "invalid-address", 1);
+        var router1 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 1), firstApp.Urls.Single(), 1);
+        var router2 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 2), secondApp.Urls.Single(), 2);
+        var router3 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 3), thirdApp.Urls.Single(), 3);
+        var unrelated = new DiscoveredProcess(new ServerProcess(ProcessType.BaseSvr, 1), "invalid-address", 1);
         var changes = Channel.CreateUnbounded<IReadOnlyList<DiscoveredProcess>>();
         var counts = System.Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
-        counts[ProcessType.Router] = 2;
-        var node = new ServerNode(new ServerProcess(ProcessType.Scene, 1), configuration, new ServerGroup(counts),
+        counts[ProcessType.RouterSvr] = 2;
+        var node = new ServerNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration, new ServerGroup(counts),
             services.ZooKeeper, services.Ids, services.Log);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var maintenance = node.MaintainConnectionsAsync(changes.Reader.ReadAllAsync(lifetime.Token), lifetime.Token);
@@ -53,7 +53,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
             await late.Handshaken.Task.WaitAsync(stop);
             if (!node.Ready)
             {
-                throw new Exception("Adding an extra Router revoked readiness.");
+                throw new Exception("Adding an extra RouterSvr revoked readiness.");
             }
 
             changes.Writer.TryWrite([router2]);
@@ -61,7 +61,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
             await late.Closed.Task.WaitAsync(stop);
             if (!node.Ready)
             {
-                throw new Exception("Removing a redundant Router revoked readiness.");
+                throw new Exception("Removing a redundant RouterSvr revoked readiness.");
             }
 
             changes.Writer.TryWrite([router2 with { Generation = 3 }]);
@@ -80,7 +80,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
             await restored.Handshaken.Task.WaitAsync(stop);
             if (!node.Ready)
             {
-                throw new Exception("Reconnecting a Router revoked readiness.");
+                throw new Exception("Reconnecting a RouterSvr revoked readiness.");
             }
 
             changes.Writer.TryComplete(new InvalidDataException("Discovery failed."));
@@ -150,7 +150,7 @@ internal sealed class DiscoveryPeer(string name, IdGenerator ids) : ServerLink.S
         var connection = new Connection();
         try
         {
-            if (!await input.MoveNext(context.CancellationToken) || input.Current.Hello != ServerProcess.FormatName(nameof(ProcessType.Scene), 1))
+            if (!await input.MoveNext(context.CancellationToken) || input.Current.Hello != ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1))
             {
                 throw new InvalidDataException("Unexpected caller identity.");
             }

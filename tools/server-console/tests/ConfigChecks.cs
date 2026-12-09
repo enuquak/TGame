@@ -27,7 +27,7 @@ internal static class ConfigChecks
         string first = Path.Combine(folder, "user-a", "user.json");
         string second = Path.Combine(folder, "user-b", "user.json");
         var settings = UserSettings.Load(first);
-        var gmName = ServerProcess.FormatName(nameof(ProcessType.GM), 1);
+        var gmName = ServerProcess.FormatName(nameof(ProcessType.GMSvr), 1);
         settings.SelectedSlotName = gmName;
         settings.Width = 1100;
         settings.Logs[gmName] = new("ping", true, false);

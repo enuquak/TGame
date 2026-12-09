@@ -2,6 +2,8 @@
 
 以游戏服务器开发为主，配套一个在浏览器中运行的简易客户端，用于验证服务器功能和游戏逻辑。
 
+下一阶段见[实体系统规划](#第二阶段实体系统规划)。按小提案逐项实现、review 和合并；规划中的能力不代表当前已经实现。
+
 ## 项目文件结构
 
 目录职责见 [项目文件结构](docs/项目文件结构.md)。Codex 日常开发可打开 `code/`；项目工具位于 `tools/`，策划源文件位于 `design/`。
@@ -14,19 +16,25 @@
 
 若更新 .NET SDK 后出现 `CS0518`（连 `System.Object` 都无法识别），先执行 `dotnet build TGame.slnx` 检查真实编译结果；编译通过时，在命令面板执行 `Developer: Reload Window`，让 C# 扩展重新加载 SDK 和工程引用。
 
+## 查看提交差异
+
+在 GitHub 切换到事项分支后，打开 **Commits** 并选择某次提交，即可查看该次提交的文件增删。要查看分支尚未合入 `main` 的全部改动，使用 **Compare**，将 `base` 设为 `main`，`compare` 设为事项分支。分支合并后，单次提交的 diff 仍可查看。
+
 ## 独立起停脚本
 
 服务器可以完全通过项目脚本运行，无需打开或编译服务器控制台。新工作区先执行 `dotnet restore code/server/engine/TGame.Server.Engine.csproj` 准备 YAML 依赖。运行 `tools/scripts/Start-EnvironmentTunnel.bat`，确保 ZooKeeper 可达；然后双击以下 BAT，或在仓库根目录执行：
 
 ```powershell
 .\tools\scripts\StartAll.bat                 # 按 process.yaml 的数量启动各类型实例
-.\tools\scripts\StartRouter.bat              # 新增一个 Router 进程
-.\tools\scripts\StartScene.bat               # 新增一个 Scene 进程
+.\tools\scripts\StartRouterSvr.bat           # 新增一个 RouterSvr 进程
+.\tools\scripts\StartSceneSvr.bat            # 新增一个 SceneSvr 进程
 .\tools\scripts\StopAll.bat                  # 正常停止，默认等待 10 秒
 .\tools\scripts\KillAll.bat                  # 强制结束脚本管理的当前进程组
 ```
 
-每种类型都有独立入口：`StartGate`、`StartLogin`、`StartBase`、`StartScene`、`StartRouter`、`StartDBMgr`、`StartProfile`、`StartGM`。各 BAT 调用同名 PowerShell 脚本；`StartAll.ps1` 的共用实现读取 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes`，直接按数量调用共用启动函数。新运行组默认只编译服务器 App；`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失槽位，单类型入口每次新增一个实例。
+每种类型都有独立入口：`StartGateSvr`、`StartLoginSvr`、`StartBaseSvr`、`StartSceneSvr`、`StartRouterSvr`、`StartDBMgrSvr`、`StartProfileSvr`、`StartGMSvr`。各 BAT 调用同名 PowerShell 脚本；`StartAll.ps1` 的共用实现读取 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes`，直接按数量调用共用启动函数。新运行组默认只编译服务器 App；`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失槽位，单类型入口每次新增一个实例。
+
+进程类型统一以 `Svr` 结尾。脚本和控制台均按启动槽位生成 `LoginSvr1.exe` 这类可执行文件名；实际实例编号由 ZooKeeper 分配，可能与启动槽位不同。旧类型名和旧脚本入口不再支持，旧运行组的切换步骤见[服务器组配置](docs/服务器组配置.md#进程命名与旧运行组切换)。
 
 [server.yaml](code/server/config/server.yaml) 的 `runDirectory` 配置运行记录根目录，必须是相对仓库根目录的路径，默认 `logs/server-runs`。脚本固定工作目录并创建本轮子目录，通过 `TGAME_SERVER_RUN_DIRECTORY` 传给服务器；`TGAME_SERVER_CONFIG` 直接指向源配置。服务器不创建运行目录。固定管理指针及互斥锁保存在 `logs/tools/server-scripts/`，指针记录本轮相对运行目录；补起和停止先定位原组；补起读取源配置，停止不依赖配置。修改源 runDirectory 在创建新组时生效。
 
@@ -76,7 +84,7 @@ runDirectory: logs/server-runs
 
 ## 服务器运行与验证
 
-当前服务器提供 ZooKeeper 占号和发现、进程连接、基础 RPC、日志和 ID。进程启动不创建实体、不登记或路由实体，也不初始化 DBMgr/Profile 业务。独立存储工具和共享业务协议继续保留。
+当前服务器提供 ZooKeeper 占号和发现、进程连接、基础 RPC、日志和 ID。进程启动不创建实体、不登记或路由实体，也不初始化 DBMgrSvr/ProfileSvr 业务。独立存储工具和共享业务协议继续保留。
 
 以下是短时本地检查入口，不启动服务器组，也不连接外部 ZooKeeper 或数据库。按改动选择所需检查：
 
@@ -90,11 +98,11 @@ dotnet run --project tools/server-console/tests/ServerConsole.Check.csproj -- --
 
 测试无参数时运行 `--engine`，`--node` 只运行节点通信专项。动态连接、日志、配置、ID 和独立存储检查见[服务器启动与动态发现](docs/服务器组配置.md)、[代码 Review 路径](docs/代码Review路径.md)及[统一 ID 生成](docs/雪花ID.md)。外部服务联调或完整控制台验收须先说明范围与预计耗时，获得明确同意后执行。历史测试记录不代表当前版本已完成联调。
 
-宿主启动依次完成日志 → 配置 → 构建 IoC 根容器 → ZooKeeper 会话与空地址临时占号 → ID → 监听及主动依赖连接 → 地址发布 → `PROCESS_READY`。首次启动要求每种主动目标类型达到配置数量，`FirstLinks` 达标后完成一次，`ServerNode.Ready` 由其完成状态派生并保持为真；无主动依赖的 Router 可直接就绪，不等入站。依赖断线只影响对应连接与 RPC，发现和重连持续运行。连接握手只交换进程身份。
+宿主启动依次完成日志 → 配置 → 构建 IoC 根容器 → ZooKeeper 会话与空地址临时占号 → ID → 监听及主动依赖连接 → 地址发布 → `PROCESS_READY`。首次启动要求每种主动目标类型达到配置数量，`FirstLinks` 达标后完成一次，`ServerNode.Ready` 由其完成状态派生并保持为真；无主动依赖的 RouterSvr 可直接就绪，不等入站。依赖断线只影响对应连接与 RPC，发现和重连持续运行。连接握手只交换进程身份。
 
-当前所有监听地址均为本机 HTTP，不加载或管理 TLS 证书。Gate 使用 HTTP/1.1，尚未接入客户端业务接口；其余进程使用 HTTP/2 承载内部 gRPC。
+当前所有监听地址均为本机 HTTP，不加载或管理 TLS 证书。GateSvr 使用 HTTP/1.1，尚未接入客户端业务接口；其余进程使用 HTTP/2 承载内部 gRPC。
 
-服务端入口 [Program.cs](code/server/app/Program.cs) 只接受 `<进程类型>`，例如 `Scene`；运行目录优先读取 `TGAME_SERVER_RUN_DIRECTORY`，未设置时使用源配置的 `runDirectory`，相对进程工作目录解析。脚本与控制台均把工作目录设为仓库根目录，并预先创建本轮运行目录。类型启动后通过 ZooKeeper 自动抢占从 1 开始的空闲实例编号，统一生成为 `Scene1`、`Scene2` 等名称。空地址节点不参与服务发现，但可证明尚未发布地址的主动连接方持有合法身份。强制终止后，旧节点在会话过期时删除；期间新进程可抢占其他空闲编号。
+服务端入口 [Program.cs](code/server/app/Program.cs) 只接受 `<进程类型>`，例如 `SceneSvr`；运行目录优先读取 `TGAME_SERVER_RUN_DIRECTORY`，未设置时使用源配置的 `runDirectory`，相对进程工作目录解析。脚本与控制台均把工作目录设为仓库根目录，并预先创建本轮运行目录。类型启动后通过 ZooKeeper 自动抢占从 1 开始的空闲实例编号，统一生成为 `SceneSvr1`、`SceneSvr2` 等名称。空地址节点不参与服务发现，但可证明尚未发布地址的主动连接方持有合法身份。强制终止后，旧节点在会话过期时删除；期间新进程可抢占其他空闲编号。
 
 手动起服从仓库根目录执行；依赖类型应分别启动，例子和默认连接关系见[服务器启动与动态发现](docs/服务器组配置.md)：
 
@@ -102,20 +110,20 @@ dotnet run --project tools/server-console/tests/ServerConsole.Check.csproj -- --
 dotnet build code/server/app/TGame.Server.csproj
 $env:TGAME_SERVER_CONFIG = (Resolve-Path code/server/config/server.yaml).Path
 pwsh -NoProfile -File tools/scripts/powershell/New-ServerRunDirectory.ps1 -Configuration $env:TGAME_SERVER_CONFIG
-dotnet build/bin/TGame.Server/debug/TGame.Server.dll Router
+dotnet build/bin/TGame.Server/debug/TGame.Server.dll RouterSvr
 ```
 
-服务进程认领身份前，将日志写入本轮运行目录的 `startup/<PID>-<启动UTC ticks>/`，因此配置加载、ZooKeeper 初始化和占号失败也可在控制台查看。未指定 `TGAME_SERVER_RUN_DIRECTORY` 时，启动日志保存在服务日志根目录的同名子目录。认领身份后写入 `logs/server/<实例名称>/`，例如 `logs/server/Login1/`。文件名使用本机时间 `yyyyMMddHHmm.log`：自然跨小时切分时分钟固定为 `00`，例如 `202607112300.log`；约满 10 MiB 时按实际分钟分片，例如 `202607112317.log`，同一分钟再次分片使用 `_001.log`、`_002.log`。重启后追加到该小时最新的可用分片。每行是一条 JSON 事件，控制台通过 PID、角色、实例和记录时间筛选当前进程的日志。`TGAME_SERVER_LOG_ROOT` 可指定服务日志根目录。控制台依据 INFO 级别的 `PROCESS_READY` 记录启动完成，最低级别设为 `ERROR` 时无法准确显示就绪。
+服务进程认领身份前，将日志写入本轮运行目录的 `startup/<PID>-<启动UTC ticks>/`，因此配置加载、ZooKeeper 初始化和占号失败也可在控制台查看。未指定 `TGAME_SERVER_RUN_DIRECTORY` 时，启动日志保存在服务日志根目录的同名子目录。认领身份后写入 `logs/server/<实例名称>/`，例如 `logs/server/LoginSvr1/`。文件名使用本机时间 `yyyyMMddHHmm.log`：自然跨小时切分时分钟固定为 `00`，例如 `202607112300.log`；约满 10 MiB 时按实际分钟分片，例如 `202607112317.log`，同一分钟再次分片使用 `_001.log`、`_002.log`。重启后追加到该小时最新的可用分片。每行是一条 JSON 事件，控制台通过 PID、角色、实例和记录时间筛选当前进程的日志。`TGAME_SERVER_LOG_ROOT` 可指定服务日志根目录。控制台依据 INFO 级别的 `PROCESS_READY` 记录启动完成，最低级别设为 `ERROR` 时无法准确显示就绪。
 
 独立引擎项目 [TGame.Server.Engine.csproj](code/server/engine/TGame.Server.Engine.csproj) 承担进程拓扑、gRPC 接入、连接管理、服务发现、基础 RPC、日志与 ID；可以单独构建，不引用宿主或业务 Shared。宿主 [TGame.Server.csproj](code/server/app/TGame.Server.csproj) 显式引用 Engine 与 Shared，使用 .NET 内置 IoC 容器组装进程服务；ZK、ID 和节点使用共享实例，使用方通过构造函数接收依赖。配置显式加载并注入；日志在配置加载前创建，注册到容器共享，由宿主最后释放以记录启动与清理失败。
 
-基础 RPC 通过 `ServerNode.CallPeerAsync<TReply>` 直接向已连接的进程实例发送请求，支持请求关联、错误、超时、取消和断线。当前没有业务处理入口，收到请求返回 `Unimplemented`；Router 不转发请求到第三个进程。连接服务和信封定义见 [transport.proto](code/server/engine/protocols/transport.proto)，通过 `Any` 承载负载。引擎协议生成到 `code/server/engine/generated/protocols/`，业务 [profile.proto](code/shared/protocols/profile.proto) 生成到 `code/shared/generated/protocols/`；控制台导出命令同时处理两者。
+基础 RPC 通过 `ServerNode.CallPeerAsync<TReply>` 直接向已连接的进程实例发送请求，支持请求关联、错误、超时、取消和断线。当前没有业务处理入口，收到请求返回 `Unimplemented`；RouterSvr 不转发请求到第三个进程。连接服务和信封定义见 [transport.proto](code/server/engine/protocols/transport.proto)，通过 `Any` 承载负载。引擎协议生成到 `code/server/engine/generated/protocols/`，业务 [profile.proto](code/shared/protocols/profile.proto) 生成到 `code/shared/generated/protocols/`；控制台导出命令同时处理两者。
 
 唯一 ID 通过注入的 `IdGenerator` 实例调用 `ids.GenId()` 生成，宿主显式初始化容器中的共享实例，通过同一 ZooKeeper 代理申请雪花 worker 编号；worker 编号与进程实例编号独立。基础框架用于请求和连接 ID，保留的存储工具用于缓存占用标记，详见[统一 ID 生成](docs/雪花ID.md)。各进程需统一重新构建并重启，不能混用旧实体协议与当前基础协议。
 
 ### 独立存储工具
 
-[MongoStorageSettings](code/server/engine/configuration/MongoStorageSettings.cs) 是 Engine 中的纯配置类型；[MongoStorage](code/server/logic/storage/MongoStorage.cs) 在 logic 中负责客户端创建与连接检查。`MongoStorageSettings.Load` 要求完整有效的服务器配置，不接受只有 Mongo 节的片段；[ops.yaml](code/server/config/ops.yaml) 提供独立 MongoDB 配置示例。调用方显式提供密码，配置文件不保存密码。DBMgr 进程启动不调用这些工具，也不以数据库检查决定就绪。
+[MongoStorageSettings](code/server/engine/configuration/MongoStorageSettings.cs) 是 Engine 中的纯配置类型；[MongoStorage](code/server/logic/storage/MongoStorage.cs) 在 logic 中负责客户端创建与连接检查。`MongoStorageSettings.Load` 要求完整有效的服务器配置，不接受只有 Mongo 节的片段；[ops.yaml](code/server/config/ops.yaml) 提供独立 MongoDB 配置示例。调用方显式提供密码，配置文件不保存密码。DBMgrSvr 进程启动不调用这些工具，也不以数据库检查决定就绪。
 
 [ProfileStore](code/server/logic/storage/ProfileStore.cs) 与 [StorageConnections](code/server/logic/storage/StorageConnections.cs) 保留 MongoDB/Redis 存储能力，使用时要求完整的存储字段与配置指定的凭据变量。本地示例变量为 `TGAME_MONGO_PASSWORD` 和 `TGAME_REDIS_PASSWORD`。这些工具没有进程 RPC 入口；只有独立存储操作和存储联调需要准备对应数据库及凭据。
 
@@ -168,3 +176,116 @@ pwsh -NoProfile -File .\tools\scripts\powershell\Connect-Server.ps1 -RemoteComma
 | 运营动态配置 | 开发者在一个 C# 文件中集中维护开关及参数 | 手写的 C# 配置源码 |
 
 两类 C# 配置编译进程序集；YAML 作为独立数据文件加载，编辑器产物由配套运行时或加载组件处理。需要运行中调整的 C# 配置值不声明为 `const`。
+
+## 第二阶段实体系统规划
+
+本节记录实体系统的拆分提案与讨论结论，当前全部待实施。第一版完成进程逻辑线程、实体生命周期与通信、ProcessSinglePoint、属性封装及存盘；先不实现 Scene 双实体关系、实体迁移、AOI 或客户端属性同步。当前运行能力仍以[服务器运行与验证](#服务器运行与验证)为准。
+
+### 提交、review 与合并方式
+
+- 默认一次只推进一个提案。启动该项时细化接口、涉及文件与验证范围，不一次生成全部实现代码。
+- 每个提案形成独立、可编译、可小范围验证的改动，并单独提交；提交说明标明下表编号。必要的协议、配置、生成规则和检查随所属功能一起交付，不留到最后补齐。
+- **每项代码必须先交用户 review，处理完反馈并经用户确认后再 merge；依赖该项的后续提案在它合并后推进。** 不把整个实体系统积累成一个大分支后集中 review，也不把对本规划的认可视为对后续代码或合并的授权。
+- 复用当前非 `main` 分支，遵循该分支的整合安排；若分支已有其他改动，不能因为一项提案完成就把整条分支一并合入。需要独立整合时再准备只包含已审查提交的分支，遵循[Git 事项分支约定](code/agents/项目协作规范.md#git-事项分支)。
+- 一项仍然过大时继续拆分；每次 review 聚焦一种行为，不能要求审查者同时理解调度器、生成器和数据库协议。相互关联的功能可以先用测试入口验证，尚未完成的能力不提前接入生产启动流程。
+- 每项只做必要的短时检查。完整集群、真实数据库联调或耗时测试仍需提前说明范围和预计耗时并取得同意；不把全量验收设成每次小改动的默认动作。
+
+### 已确定的设计边界
+
+**执行与生命周期**
+
+- 整个进程共享一条实体逻辑线程，实体业务和属性修改串行执行；网络、数据库等 I/O 异步完成后，将实体逻辑续体投递回该线程。实体等待 RPC 时允许处理新消息，`await` 不阻塞逻辑线程。
+- `EntityManager` 是 App 根容器持有的进程级单例，独立于 `ServerNode`；维护创建请求列表和活跃实体列表，不使用静态服务入口。
+- 创建默认异步。新实体完成初始化和当前所有 RouterSvr 的注册后，才加入活跃列表并完成创建；活跃列表中的实体才可被调用。创建期间调用返回 `Unavailable`，通知不缓存。没有 RouterSvr 时创建失败；成员离开后允许向剩余当前成员完成注册，临时断线不能当作成员离开。
+- 开始销毁即从活跃列表移除，拒绝新调用并请求取消已有处理；撤销路由，收尾已有处理及销毁回调。需要持久化的实体在最终快照生成后停止属性修改，完成最后一次保存才释放剩余资源；保存失败不报告销毁成功，保留重试所需数据。最终保存不能使用已取消的业务请求令牌。销毁实体不等于删除存档。
+
+**身份、通信与 SinglePoint**
+
+- 实体首次创建时生成 ID，生命周期内不变；恢复存档时恢复原持久身份。RouterSvr 全量登记实体归属，普通实体 RPC 经 RouterSvr 转发，初版不设计 RouterSvr 之间的互联转发。
+- 先编写 `.proto`，再实现实体上的 C# 远程方法；支持类似 `Task<Reply> MethodAsync(Arg1 arg1, Arg2 arg2)` 的业务写法，由适配代码打包协议参数。调用方按实体 ID 调用，不要求持有实体对象引用。请求与单向通知明确区分，不采用 C# 方法标注反向生成 proto。
+- 继承链为 `EntityBase → SinglePointBase → ProcessSinglePointBase → BaseSvrSinglePoint` 等具体业务类。同一进程至多一个进程级 SinglePoint，首批启用角色与时机在 E09 明确；场景实例级 SinglePoint 留到后续。进程广播按类型发送单向通知，不等待各目标业务执行结果。
+- 实体注册是引擎基础能力，不能依赖尚未完成注册的 SinglePoint 才能调用；进程基础就绪与实体是否可调用分别管理，避免起服循环依赖。
+
+**属性与分层**
+
+- 属性与标签以 proto 为定义来源。业务以普通属性赋值、嵌套访问和集合操作修改数据，封装负责在修改时自动标脏；不要求手动调用 `MarkDirty`，不采用保存时全量比较快照来发现修改。
+- Persistent 属性参与存盘；NonPersistent 属性不存盘，但未来迁移需要携带。普通临时 KV 不参与存盘或迁移；声明为实体属性的 map 不属于临时 KV。
+- 持久化标签沿嵌套属性继承。父属性不存盘时，整棵子树不存盘，子字段不能重新开启；父属性存盘时可以排除子字段。可见性与持久化独立，`AllClients` 指自己及相关观察者，不是全服广播；初版保留可见性元数据，不实现分发。
+- Engine 承担通用元数据、属性节点、受控集合、标脏、快照和调度；具体业务实体及属性封装归服务器业务侧，业务协议归 Shared，数据库驱动与存储实现归 logic，App 组装依赖。Engine 不引用业务 Shared，不为解析 option 强制增加程序集。
+- 属性封装和协议消息由同一份定义生成，运行时属性只保留一份权威值；协议消息作为传输或保存快照，不维护另一份长期同步的数据副本。生成代码不手工修改。
+
+**存盘**
+
+- 初版先完成 Base 侧持久实体的存盘，不引入 Scene 数据汇总。支持定时存盘、主动立即发起存盘的异步接口，以及销毁时最终存盘；主动调用仍遵守同一实体的保存顺序。Profile 摘要与缓存不充当实体主存档，不随本阶段自动恢复 Profile 业务入口。
+- 全量保存全部 Persistent 属性，差量只保存变化的持久数据；两种模式都递归过滤 NonPersistent 子字段。首次建立存档需要全量，清空、删除、置零必须能明确表达。
+- 根据固定的持久实体 ID 做 hash 选择一个 DBMgrSvr。同一实体在该 DBMgrSvr 上排队，前一次数据库操作完成后才开始下一次；不同实体可以并行。不能以广播方式保存，也不能只按顺序发起多个并发数据库操作。
+- 存盘使用逻辑线程上生成的独立快照。写入成功后只能确认本次快照对应的脏版本，等待期间的新修改仍保留；失败不能清除未保存状态。超时重试还需要识别已经执行但回复丢失的保存，不能仅凭本地队列推断数据库结果。
+
+### 小提案清单
+
+编号是后续提案和提交的追踪标识，不表示已经创建独立提案文件。下表均为“待提案”；每项 review、合并后再更新状态及对应链接。依赖列给出直接前置项；每项都必须保留自己的短时行为检查，不能只依靠最后的集成验收。
+
+#### A. 线程、实体与通信
+
+| 编号 | 提案范围 | 前置 | 主要 review / 验收点 |
+| --- | --- | --- | --- |
+| E01 | 进程逻辑线程与有界投递队列：启动、投递、停止及积压处理 | — | 业务只在指定线程执行；队列满时行为明确；停止不遗留未完成任务，不引入实体路由 |
+| E02 | 异步续体调度：实体任务的 `await` 恢复、异常与取消 | E01 | RPC 等待不阻塞线程；续体回到逻辑线程；同一实体等待期间可处理新消息，没有业务并发执行 |
+| E03 | `EntityBase` 与 `EntityManager`：身份、创建请求、活跃实体及 IoC 组装 | E02 | 请求列表与活跃列表分离；尚未激活的对象不可被查找调用；不提供跳过 Router 注册的生产创建路径 |
+| E04 | RouterSvr 的实体归属登记与撤销协议、处理入口 | E03 | 单个 Router 保存完整归属；重复登记、归属冲突、失效进程和旧撤销请求有明确结果；入口不依赖已注册 SinglePoint |
+| E05 | 异步创建与全 Router 注册屏障、成员变化及登记补齐 | E04 | 全部当前成员确认后才激活；零 Router、部分失败和取消正确回滚；区分断线与离开，新 Router 获得应有登记 |
+| E06 | proto 远程方法定义与 C# 参数适配、本地派发 | E05 | 多参数正确打包/解包，按实体 ID 找方法；请求/通知语义明确；不可用对象不执行方法；业务分派不侵入通用传输层 |
+| E07 | RouterSvr 转发实体 RPC：请求、响应、错误、超时和取消 | E06 | 跨进程调用闭环；初始化或销毁中的目标返回 `Unavailable`；等待期间仍处理其他消息；不增加 Router 互联 |
+| E08 | 基础销毁流程：移出活跃列表、撤销登记、取消与收尾 | E07 | 拒绝新调用，排队消息不落到已销毁对象；自身处理发起销毁不等待自身而死锁；此时不接入持久实体 |
+| E09 | SinglePoint 基类链及进程级 SinglePoint 生命周期 | E08 | 通用基类归 Engine，具体角色类归业务；每进程一个；起服、注册与就绪无循环依赖；不实现场景级 SinglePoint |
+| E10 | 按进程类型广播通知，由目标进程 SinglePoint 承接 | E09 | 一个 Router 执行扇出，避免向所有 Router 重复发送；无普通实体的进程也能接收；不收集业务返回值 |
+
+#### B. 属性定义、封装与快照
+
+| 编号 | 提案范围 | 前置 | 主要 review / 验收点 |
+| --- | --- | --- | --- |
+| E11 | proto 属性 option、元数据注册与嵌套标签解析 | E03 | 区分未声明与明确关闭；父级禁止存盘不能被子级开启；同一 message 在不同字段位置的有效标签不混用；无 Engine → Shared 依赖 |
+| E12 | 普通属性封装生成与实体访问器、修改时标脏 | E11 | 业务可直接赋值；字段定义不手工维护两份；属性修改限定逻辑线程；普通赋值与值清空均能记录 |
+| E13 | 嵌套属性对象的生成、归属绑定与变化传递 | E12 | 深层修改传到正确顶层属性；替换/移除后旧引用不再污染原实体；按完整路径应用存盘标签，防止绕过封装 |
+| E14 | 受控列表及元素变化跟踪 | E13 | 增删、替换、清空和元素内部修改都能标脏；移除元素解除关联；不暴露可绕过跟踪的原始可变列表 |
+| E15 | 受控 map 及值对象变化跟踪 | E13 | 新增键、改值、删除、清空和嵌套值修改都能标脏；键与值的存盘语义明确；不暴露原始可变字典 |
+| E16 | 完整持久属性快照与数据恢复适配 | E14、E15 | 递归排除非存盘字段；快照不随后续修改变化；恢复不误标脏；区分不存在、默认值和空集合；不用 MongoDB 验证 |
+| E17 | 差量快照与保存确认后的脏版本处理 | E16 | 按顶层属性生成过滤后的差量；保存期间再次修改不能被旧确认清除；失败保留脏状态；清空/删除可表达 |
+
+#### C. DBMgrSvr 与存盘生命周期
+
+| 编号 | 提案范围 | 前置 | 主要 review / 验收点 |
+| --- | --- | --- | --- |
+| E18 | DBMgrSvr 的 hash 选择、存储请求入口与按实体排队 | E02、E09 | 各 BaseSvr 对同一 ID 选择一致；同实体数据库操作完成后再出队，其他实体可并行；有界积压；用假存储验证，不混入 Mongo 实现 |
+| E19 | MongoDB 存档适配：全量写入、读取与记录版本 | E16、E18 | 固定身份与实体类型正确关联；读取缺失、类型不符和写入失败明确返回；数据库实现留在 logic，服务启动范围明确 |
+| E20 | MongoDB 差量更新与保存重试保护 | E17、E19 | 差量不覆盖未修改字段，删除/清空正确；旧版本不能覆盖新状态；重复请求及已写入但回复丢失的重试可识别 |
+| E21 | 实体主动 `SaveAsync`，接通快照、DBMgr 请求与结果确认 | E05、E20 | 全量/差量选择明确，首次保存完整；Task 在数据库确认后完成；同实体多次调用有序；错误不会清除脏状态 |
+| E22 | 定时存盘调度与配置 | E21 | 周期、批量和并发限制来自 YAML；错峰执行；无变化时跳过；失败保留后续重试机会，不形成无限积压 |
+| E23 | 异步读档并创建持久实体 | E05、E19 | 恢复固定 ID 和持久属性，再完成全 Router 注册并进入活跃列表；读档失败不发布实体；恢复不执行新建奖励等业务初始化 |
+| E24 | 持久实体销毁时的最终保存 | E08、E21 | 先不可调用、再收尾并冻结属性；前序保存与最终保存有序；独立清理令牌；失败保留快照且不报告成功，成功后无持久属性修改 |
+| E25 | 最小 Base 业务实体接入及组合行为验收 | E10、E22、E23、E24 | 使用普通属性、嵌套对象、列表/map 和一个远程方法贯通创建、调用、存盘、读档、销毁；核对最终数据，不实现 Scene 或真实玩法 |
+
+前三组分别形成“实体可通信”“属性可跟踪”“持久实体可完整运行”的里程碑。E25 只验证组合行为，不承接前面遗漏的错误处理或大规模补测试。涉及真实外部服务的验证单独说明并取得同意。
+
+### 对应提案需要落实的细节
+
+以下为拆分时的默认建议或尚需定案的实现边界，不作为已经全部确认的接口：
+
+- **E09–E10**：初版优先接入 BaseSvrSinglePoint 和存储服务需要的 DBMgrSvrSinglePoint。GateSvr 未直连 RouterSvr，RouterSvr 自身也没有跨 Router 连接，不能直接套用其他角色的实体注册流程；相应入口路径在角色接入提案中明确，不为 SinglePoint 隐式扩展连接拓扑。
+- **E11–E15**：未标注的顶层属性建议默认 NonPersistent / ServerOnly，嵌套字段默认继承；客户端可见范围建议只允许子级收窄。确定 option 的表达、冲突处理、子对象重复挂载规则和生成代码位置。Base/Scene 归属标签的实际分配随后续 Scene 提案接入。
+- **E17**：初版建议按顶层属性保存差量，嵌套变化后替换该属性经过筛选的完整持久数据；集合内部元素级、任意深度路径级差量后续再扩展。
+- **E18**：确定稳定 hash 算法与一致的 DBMgrSvr 成员集合。建议初版固定分配集合，目标不可用返回 `Unavailable`，不依据各进程瞬时在线列表重新 hash；动态成员切换需先定义旧队列交接。`process.yaml` 的启动数量/首次连接门槛不能直接冒充存储分片成员配置。
+- **E19–E20**：确定文档结构、字段标识、数据结构版本、存档版本以及保存请求标识；区分脏版本与数据库并发版本，明确超时后结果未知时的重试流程。存储请求建议复用 BaseSvr ↔ DBMgrSvr 直连作为进程级服务调用，不改变普通实体 RPC 经 RouterSvr 的规则。
+- **E21–E24**：定时和最终保存建议默认差量，首次保存全量；普通新建是否强制立即写库由业务入口明确。落实保存超时、队列容量、周期、最终保存失败后的重试与退出行为。正常销毁的最终存盘是已确定要求，不能退化为发出通知就释放对象。
+
+### 后续规划：本轮不实施
+
+| 事项 | 保留的约束 | 后续需要解决 |
+| --- | --- | --- |
+| Base / Scene 双实体 | 需要存盘的 Scene 实体必须对应可存盘的 Base 实体；两者 ID 不同。BaseEntityId 固定，SceneEntityId 每次新建生成；存档键、DBMgr hash 和保存队列统一使用 BaseEntityId | 关联关系、Base/Scene 属性归属标签、Scene 快照汇总到 Base、旧 Scene 迟到数据校验 |
+| 场景实例 SinglePoint | 每个场景实例有对应 SinglePoint，进程级 SinglePoint 仍只有一个；场景级基类继承 SinglePointBase | 类型与作用域寻址、场景创建/销毁顺序 |
+| 实体迁移 | 场景容器本身不迁移；B 进程先创建空场景承接对象，再迁移场景 SinglePoint，随后逐步迁移其他实体。迁移的实体保留 ID，已声明的 Persistent / NonPersistent 属性都携带，临时 KV 不携带 | 路由切换、数据交接、在途调用与存盘顺序；创建承接对象不等于给被迁移实体生成新身份 |
+| AOI 与客户端同步 | OwnClient / AllClients 等可见性标签保留语义，存盘规则独立 | 观察关系、属性分发与客户端差量协议 |
+| Router 互联及 DBMgr 动态扩缩容 | 本轮不设计 Router 间转发，也不自动切换存储归属 | 拓扑与转发规则、分配版本、旧请求收尾及防止跨实例乱序写入 |
+
+后续每项启用新运行能力时，同步更新当前架构说明和适用的协作规范；不因本规划提前宣称功能可用，也不自动修改 `docs/代码详解/`。

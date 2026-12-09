@@ -38,7 +38,7 @@ internal static class IocChecks
         Check(!ReferenceEquals(firstZk, secondZk), "Independent containers share a ZK proxy.");
         var firstNode = first.GetRequiredService<ServerNode>();
         var secondNode = second.GetRequiredService<ServerNode>();
-        Check(firstNode.Ready && secondNode.Ready, "Router resolved from the actual registrations is not ready.");
+        Check(firstNode.Ready && secondNode.Ready, "RouterSvr resolved from the actual registrations is not ready.");
         Check(firstNode.Name != secondNode.Name && !ReferenceEquals(firstNode, secondNode), "Containers share process identity or node state.");
         Check(ReferenceEquals(firstNode, first.GetRequiredService<ServerNode>()), "Node is not shared within its container.");
 
@@ -58,7 +58,7 @@ internal static class IocChecks
         try
         {
             // 外部创建的启动日志必须活过容器，才能记录初始化或释放失败。
-            firstLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.Router), detail: "容器退出后的启动错误", bothPrintConsole: true);
+            firstLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.RouterSvr), detail: "容器退出后的启动错误", bothPrintConsole: true);
             using var failedLog = new GameLog();
             var registrations = ProcessRegistrations(failedLog);
             await using (var failed = registrations.BuildServiceProvider())
@@ -66,7 +66,7 @@ internal static class IocChecks
                 Expect<InvalidOperationException>(() => failed.GetRequiredService<ServerNode>());
             }
 
-            failedLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.Router), detail: "身份未认领导致初始化失败", bothPrintConsole: true);
+            failedLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.RouterSvr), detail: "身份未认领导致初始化失败", bothPrintConsole: true);
             var details = new HashSet<string?>();
             foreach (var row in error.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -88,7 +88,7 @@ internal static class IocChecks
     private static ServiceProvider CreateProvider(GameLog log, int workerId)
     {
         var services = ProcessRegistrations(log);
-        services.AddSingleton(new ServerProcess(ProcessType.Router, workerId));
+        services.AddSingleton(new ServerProcess(ProcessType.RouterSvr, workerId));
         services.AddSingleton<IdGenerator>(_ => new IdGenerator(token =>
         {
             token.ThrowIfCancellationRequested();

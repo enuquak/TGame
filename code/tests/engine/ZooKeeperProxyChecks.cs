@@ -6,7 +6,7 @@ using TGame.Server.Engine;
 
 internal static class ZooKeeperProxyChecks
 {
-    private static readonly ServerProcess Process = new(ProcessType.Router, 1);
+    private static readonly ServerProcess Process = new(ProcessType.RouterSvr, 1);
     private const string Address = "http://127.0.0.1:12345";
     private const string ReplacementAddress = "http://127.0.0.1:12346";
     private const int TimeoutSeconds = 10;
@@ -28,9 +28,9 @@ internal static class ZooKeeperProxyChecks
         await using var proxy = new ZooKeeperProxy(options, log);
         Expect<InvalidOperationException>(() => _ = proxy.Process);
         Expect<InvalidOperationException>(() => _ = proxy.SessionLost);
-        await ExpectAsync<InvalidOperationException>(() => proxy.IsProcessClaimedAsync("Router1", CancellationToken.None));
+        await ExpectAsync<InvalidOperationException>(() => proxy.IsProcessClaimedAsync("RouterSvr1", CancellationToken.None));
         await using var earlyClaim = new ZooKeeperProxy(options, log);
-        await ExpectAsync<InvalidOperationException>(() => earlyClaim.ClaimProcessAsync(ProcessType.Router, CancellationToken.None));
+        await ExpectAsync<InvalidOperationException>(() => earlyClaim.ClaimProcessAsync(ProcessType.RouterSvr, CancellationToken.None));
         // 过早认领应只拒绝调用；之后初始化仍应进入地址解析，而非实例已被释放。
         await ExpectAsync<FormatException>(() => earlyClaim.InitializeAsync());
 
@@ -104,8 +104,8 @@ internal static class ZooKeeperProxyChecks
         var owner = new ZooKeeper(options.Endpoint, options.SessionTimeoutMilliseconds, new WatcherStub());
         await using var proxy = new ZooKeeperProxy(options, log);
         await proxy.InitializeAsync(stop);
-        var path = options.DiscoveryRoot + "/server-Router1";
-        var scenePath = options.DiscoveryRoot + "/server-Scene1";
+        var path = options.DiscoveryRoot + "/server-RouterSvr1";
+        var scenePath = options.DiscoveryRoot + "/server-SceneSvr1";
         try
         {
             var prefix = "";
@@ -122,11 +122,11 @@ internal static class ZooKeeperProxyChecks
             }
 
             await owner.createAsync(path, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-            var process = await proxy.ClaimProcessAsync(ProcessType.Router, stop);
-            Check(process.Name == "Router2", "An occupied number must be skipped without overwriting its owner.");
+            var process = await proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop);
+            Check(process.Name == "RouterSvr2", "An occupied number must be skipped without overwriting its owner.");
             var original = await owner.getDataAsync(path).WaitAsync(stop);
             Check(Encoding.UTF8.GetString(original.Data) == Address, "Claim changed another process's address.");
-            await ExpectAsync<InvalidOperationException>(() => proxy.ClaimProcessAsync(ProcessType.Router, stop));
+            await ExpectAsync<InvalidOperationException>(() => proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop));
             await ExpectAsync<InvalidOperationException>(() => proxy.RegisterProcessAsync(Process, Address, stop));
 
             await using (var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop))
@@ -134,19 +134,19 @@ internal static class ZooKeeperProxyChecks
                 Check(await discovery.MoveNextAsync(), "Discovery did not produce its initial snapshot.");
                 Check(discovery.Current.Count == 1, "A reserved identity without an endpoint must not be dialed.");
                 await proxy.RegisterProcessAsync(process, ReplacementAddress, stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "Router2"));
+                await Until(items => items.Any(peer => peer.Process.Name == "RouterSvr2"));
                 await owner.createAsync(options.DiscoveryRoot + "/server-Unknown1", [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
                 await Until(items => items.Count == 2);
                 await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "Scene1"));
-                long generation = discovery.Current.Single(peer => peer.Process.Name == "Scene1").Generation;
+                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1"));
+                long generation = discovery.Current.Single(peer => peer.Process.Name == "SceneSvr1").Generation;
                 await owner.deleteAsync(scenePath).WaitAsync(stop);
                 await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "Scene1" && peer.Generation != generation));
+                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1" && peer.Generation != generation));
                 await owner.setDataAsync(scenePath, Encoding.UTF8.GetBytes(ReplacementAddress)).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "Scene1" && peer.Address == ReplacementAddress));
+                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1" && peer.Address == ReplacementAddress));
                 await owner.deleteAsync(scenePath).WaitAsync(stop);
-                await Until(items => items.All(peer => peer.Process.Name != "Scene1"));
+                await Until(items => items.All(peer => peer.Process.Name != "SceneSvr1"));
 
                 async Task Until(Func<IReadOnlyList<DiscoveredProcess>, bool> predicate)
                 {
@@ -164,8 +164,8 @@ internal static class ZooKeeperProxyChecks
             await owner.deleteAsync(path).WaitAsync(stop);
             await using var next = new ZooKeeperProxy(options, log);
             await next.InitializeAsync(stop);
-            var reclaimed = await next.ClaimProcessAsync(ProcessType.Router, stop);
-            Check(reclaimed.Name == "Router1", "A released number should be reusable.");
+            var reclaimed = await next.ClaimProcessAsync(ProcessType.RouterSvr, stop);
+            Check(reclaimed.Name == "RouterSvr1", "A released number should be reusable.");
             await next.RegisterProcessAsync(reclaimed, Address, stop);
             Check(await next.IsProcessClaimedAsync(reclaimed.Name, stop), "Published identity is not discoverable.");
             Console.WriteLine("PASS ZK number contention, ownership, publication watches, dynamic joins/leaves, same-name replacement and reuse.");

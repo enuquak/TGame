@@ -16,23 +16,23 @@ internal sealed class StartupReadinessChecks(TestServices services)
     private async Task CheckStartupMinimumAsync(CancellationToken stop)
     {
         var counts = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
-        counts[ProcessType.Router] = 2;
+        counts[ProcessType.RouterSvr] = 2;
         var startup = new ServerGroup(counts);
-        var node = new ServerNode(new ServerProcess(ProcessType.Base, 1), TestNodes.LoadConfiguration(),
+        var node = new ServerNode(new ServerProcess(ProcessType.BaseSvr, 1), TestNodes.LoadConfiguration(),
             startup, services.ZooKeeper, services.Ids, services.Log);
         var router1Stream = new FrameStream();
         var router2Stream = new FrameStream();
         var databaseStream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var router1 = Open(node, ProcessType.Router, router1Stream, lifetime.Token);
-        var database = Open(node, ProcessType.DBMgr, databaseStream, lifetime.Token);
-        var router2Name = ServerProcess.FormatName(nameof(ProcessType.Router), 2);
+        var router1 = Open(node, ProcessType.RouterSvr, router1Stream, lifetime.Token);
+        var database = Open(node, ProcessType.DBMgrSvr, databaseStream, lifetime.Token);
+        var router2Name = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2);
         var router2 = node.RunLinkAsync(router2Name, services.Ids.GenId(), router2Stream, router2Stream, lifetime.Token);
         Task recovered = Task.CompletedTask;
         try
         {
             Check(!node.Ready && !node.FirstLinks.IsCompleted,
-                "Router=2 completed startup with only one Router; an unhandshaken connection must not count.");
+                "RouterSvr=2 completed startup with only one RouterSvr; an unhandshaken connection must not count.");
             using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(stop))
             {
                 var pending = node.FirstLinks.WaitAsync(cancelled.Token);
@@ -49,10 +49,10 @@ internal sealed class StartupReadinessChecks(TestServices services)
 
             router2Stream.Input.Writer.TryWrite(TestNodes.Hello(router2Name));
             await node.FirstLinks.WaitAsync(stop);
-            Check(node.Ready, "Two Routers and one DBMgr did not satisfy startup.");
+            Check(node.Ready, "Two RouterSvr instances and one DBMgrSvr did not satisfy startup.");
             router1Stream.Input.Writer.Complete();
             await router1.WaitAsync(stop);
-            Check(node.Ready, "The startup minimum was reapplied after one Router disconnected.");
+            Check(node.Ready, "The startup minimum was reapplied after one RouterSvr disconnected.");
             router2Stream.Input.Writer.Complete();
             await router2.WaitAsync(stop);
             Check(node.Ready && node.FirstLinks.IsCompletedSuccessfully,
@@ -63,7 +63,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
             var ready = node.FirstLinks.WaitAsync(stop);
             Check(ready.IsCompletedSuccessfully, "Completed startup waited for disconnected peers again.");
             await ready;
-            recovered = Open(node, ProcessType.Router, new FrameStream(), lifetime.Token);
+            recovered = Open(node, ProcessType.RouterSvr, new FrameStream(), lifetime.Token);
             Check(node.Ready, "Reconnection incorrectly required the startup minimum again.");
         }
         finally
@@ -76,12 +76,12 @@ internal sealed class StartupReadinessChecks(TestServices services)
     private async Task CheckZeroMinimumAsync(CancellationToken stop)
     {
         var counts = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
-        counts[ProcessType.Router] = 0;
-        var node = new ServerNode(new ServerProcess(ProcessType.Login, 1), TestNodes.LoadConfiguration(),
+        counts[ProcessType.RouterSvr] = 0;
+        var node = new ServerNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration(),
             new ServerGroup(counts), services.ZooKeeper, services.Ids, services.Log);
         Check(node.Ready && node.FirstLinks.IsCompletedSuccessfully, "A zero minimum blocked startup.");
         var stream = new FrameStream();
-        var connection = Open(node, ProcessType.Router, stream, stop);
+        var connection = Open(node, ProcessType.RouterSvr, stream, stop);
         try
         {
             Check(node.Ready, "A late peer with a zero startup minimum revoked readiness.");
@@ -98,19 +98,19 @@ internal sealed class StartupReadinessChecks(TestServices services)
     internal async Task CheckWithoutDependenciesAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.Router, 1), configuration);
-        Check(node.Ready, "Router without outgoing dependencies must be ready without business initialization.");
-        Check(node.FirstLinks.IsCompletedSuccessfully, "Router waited for incoming connections.");
+        var node = services.CreateNode(new ServerProcess(ProcessType.RouterSvr, 1), configuration);
+        Check(node.Ready, "RouterSvr without outgoing dependencies must be ready without business initialization.");
+        Check(node.FirstLinks.IsCompletedSuccessfully, "RouterSvr waited for incoming connections.");
         await node.FirstLinks.WaitAsync(stop);
-        Console.WriteLine("PASS Router readiness requires no business initialization.");
+        Console.WriteLine("PASS RouterSvr readiness requires no business initialization.");
     }
 
     private async Task CheckDelayedHelloAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.Login, 1), configuration);
+        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.Gate), 1);
+        var peer = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1);
         var unreadyStream = new FrameStream();
         unreadyStream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         try
@@ -124,18 +124,18 @@ internal sealed class StartupReadinessChecks(TestServices services)
 
         Check(!unreadyStream.Output.Reader.TryPeek(out _), "An initializing receiver acknowledged an incoming Hello.");
         var routerStream = new FrameStream();
-        var router = Open(node, ProcessType.Router, routerStream, lifetime.Token);
+        var router = Open(node, ProcessType.RouterSvr, routerStream, lifetime.Token);
         Task incoming = Task.CompletedTask;
         try
         {
             await node.FirstLinks.WaitAsync(stop);
-            Check(node.Ready, "Login did not become ready before the incoming handshake.");
+            Check(node.Ready, "LoginSvr did not become ready before the incoming handshake.");
 
             var stream = new FrameStream();
             incoming = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, lifetime.Token, replyToHello: true);
             routerStream.Input.Writer.Complete();
             await router.WaitAsync(stop);
-            Check(node.Ready, "Losing Router revoked Login startup readiness.");
+            Check(node.Ready, "Losing RouterSvr revoked LoginSvr startup readiness.");
 
             stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
             var hello = await stream.Output.Reader.ReadAsync(stop);
