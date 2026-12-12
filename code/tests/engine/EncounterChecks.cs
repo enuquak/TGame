@@ -170,11 +170,20 @@ internal static class EncounterChecks
                 {
                     throw new Exception("静态怪、未清空波次或非末波产生通关消息。");
                 }
+                point.Properties.ChallengeOwner = player.BaseId;
+                point.Properties.PartyCode = "test";
+                var ally = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
+                ally.EnterScene(scene);
                 await Kill(final);
-                var fact = facts.Single();
+                ally.TryLeaveScene(scene.Id, ally.Visit.Version);
+                var fact = facts.Single(entry => entry.BaseId == player.BaseId);
                 point.ReplayClear();
-                if (fact.BaseId != player.BaseId || fact.EventId != scene.Id ||
-                    fact.DungeonKey != dungeon.Name || !facts[1].Equals(fact))
+                if (facts.Count != 4 ||
+                    fact.EventId != scene.Id ||
+                    fact.DungeonKey != dungeon.Name ||
+                    !facts[2].Equals(fact) ||
+                    facts[1].BaseId != ally.BaseId ||
+                    !facts[1].Equals(facts[3]))
                 {
                     throw new Exception("末波归属或补发的挑战身份不一致。");
                 }

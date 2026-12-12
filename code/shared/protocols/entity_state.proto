@@ -121,6 +121,7 @@ message SceneAttributes {
   map<string, string> wave_retries = 18 [(persistent) = true];
   optional string cleared_by = 19 [(persistent) = true];
   optional string party_code = 21 [(persistent) = true];
+  map<string, bool> clear_teammates = 22 [(persistent) = true];
   // 角色与请求号标识一次交物，预留和已确认记录一同进入场景快照。
   SavedDockBoard dock_board = 20 [(persistent) = true];
   map<string, MonsterState> monsters = 5 [(persistent) = true];

@@ -31,6 +31,17 @@ public sealed partial class SceneSinglePoint
             {
                 Properties.EncounterCompleted = true;
                 Properties.ClearedBy = attacker.BaseId;
+                if (Properties.HasPartyCode)
+                {
+                    // 固定通关瞬间的在场队友，之后离队或重放都不改变奖励归属。
+                    foreach (var member in Scene.SnapshotMembers().OfType<PlayerSoul>())
+                    {
+                        if (member.BaseId != attacker.BaseId && IsCombatMember(member))
+                        {
+                            Properties.ClearTeammates[member.BaseId] = true;
+                        }
+                    }
+                }
                 ReplayClear();
             }
             waveCleared.TrySetResult();
@@ -47,10 +58,16 @@ public sealed partial class SceneSinglePoint
         {
             return;
         }
-        PublishClear?.Invoke(new ConfirmedDungeonCleared
+        Publish(Properties.ClearedBy);
+        foreach (var member in Properties.ClearTeammates.Keys)
+        {
+            Publish(member);
+        }
+
+        void Publish(string member) => PublishClear?.Invoke(new ConfirmedDungeonCleared
         {
             EventId = Properties.HasChallengeId ? Properties.ChallengeId : Scene.Id,
-            BaseId = Properties.ClearedBy, DungeonKey = Properties.DefinitionName, SceneId = Scene.Id
+            BaseId = member, DungeonKey = Properties.DefinitionName, SceneId = Scene.Id
         });
     }
 
