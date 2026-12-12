@@ -28,7 +28,7 @@ public sealed partial class GameSession
             data["expectedRevision"] = Farm!.Revision;
             data["plot"] = plot;
             data["crop"] = crop;
-            if (action is FarmOperation.Buy or FarmOperation.Ship)
+            if (action is FarmOperation.Buy or FarmOperation.Ship or FarmOperation.JarShip)
             {
                 data["quantity"] = 1;
             }

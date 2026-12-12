@@ -353,19 +353,4 @@ public partial class Main
             });
         }
     }
-
-    private void Farm() => Run(async () =>
-    {
-        if (!game.Entry.IsYard && !game.Near(game.Entry.FarmPoint))
-        {
-            Notice("走到农舍附近再打开菜圃。");
-            return;
-        }
-        await game.FarmAsync();
-        OpenSheet(game.Farm!.Calendar);
-        foreach (var plot in game.Farm.Plots)
-        {
-            Line($"{plot.Number} 号田    {game.Farm.ProduceName(plot.Crop) ?? "空地"}");
-        }
-    });
 }
