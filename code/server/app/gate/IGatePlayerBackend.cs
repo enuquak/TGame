@@ -16,7 +16,7 @@ public sealed record GateDestination(string SceneId, string Version, SceneKind K
     public GridCell? TravelPoint { get; init; }
     public int InteractionRadius { get; init; }
 }
-public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination);
+public sealed record GateSceneCall(Guid SessionId, GatePlayer Player, GateDestination Destination, long AfterFrame = 0);
 public sealed record GateSceneEntity(string Id, string Kind, string Name, double X, double Y)
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -30,6 +30,9 @@ public sealed record GateSceneEntity(string Id, string Kind, string Name, double
 public sealed partial record GateSnapshot(string SceneId, string Version, SceneKind Kind, string Name, string SelfId,
     IReadOnlyList<GateSceneEntity> Entities)
 {
+    public long Frame { get; init; }
+    public long BaseFrame { get; init; }
+    public IReadOnlyList<string> Removed { get; init; } = [];
     public long BlockId { get; init; }
     public long BlockEpoch { get; init; }
     public string? BlockHost { get; init; }

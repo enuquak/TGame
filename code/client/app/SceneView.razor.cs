@@ -286,7 +286,7 @@ public partial class SceneView
                     return;
                 }
 
-                var next = SceneSnapshot.Read(data, source);
+                var next = SceneSnapshot.Read(data, source, snapshot);
                 if (next is not null)
                 {
                     transientFailures = 0;
@@ -336,7 +336,7 @@ public partial class SceneView
     {
         if (direction == 0)
         {
-            return scene!.CallAsync("snapshot", new(), lifetime.Token);
+            return scene!.CallAsync("snapshot", new() { ["afterFrame"] = snapshot!.Frame }, lifetime.Token);
         }
 
         var (dx, dy) = direction switch
@@ -353,6 +353,7 @@ public partial class SceneView
             ["dx"] = dx,
             ["dy"] = dy,
             ["sequence"] = ++sequence,
+            ["afterFrame"] = snapshot!.Frame,
             ["version"] = activeEntry.Version
         }, lifetime.Token);
     }

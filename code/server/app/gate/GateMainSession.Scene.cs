@@ -14,10 +14,10 @@ internal sealed partial class GateMainSession
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? YardOwner,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GridCell>? YardPlots);
 
-    private sealed record Snapshot;
+    private sealed record Snapshot(long AfterFrame = 0);
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
     private sealed record RetryWave(string Version, string RequestId, string RetryToken);
-    private sealed record Move(double Dx, double Dy, long Sequence, string Version);
+    private sealed record Move(double Dx, double Dy, long Sequence, string Version, long AfterFrame = 0);
     private sealed record Change(string Version, string RequestId);
     private sealed record YardChange(string Version, string RequestId, string Owner = "");
     private sealed record Transition(Change Request, SceneKind Target, bool Yard, string Owner);
@@ -180,8 +180,8 @@ internal sealed partial class GateMainSession
             switch (request.Op)
             {
                 case GateOperation.Snapshot:
-                    request.Read<Snapshot>();
-                    snapshot = await backend.SnapshotAsync(scene, stop.Token);
+                    var read = request.Read<Snapshot>();
+                    snapshot = await backend.SnapshotAsync(scene with { AfterFrame = read.AfterFrame }, stop.Token);
                     break;
                 case GateOperation.HarvestFair:
                     return await HarvestFairAsync(request, scene, stop.Token);
@@ -251,7 +251,7 @@ internal sealed partial class GateMainSession
                     lastSequence = move.Sequence;
                     lastMoveAt = now;
                     var command = new GateMove(move.Dx, move.Dy, move.Sequence, elapsed);
-                    snapshot = await backend.MoveAsync(scene, command, stop.Token);
+                    snapshot = await backend.MoveAsync(scene with { AfterFrame = move.AfterFrame }, command, stop.Token);
                     break;
                 default:
                     throw GateWire.WrongState();

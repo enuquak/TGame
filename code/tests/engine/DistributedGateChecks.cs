@@ -308,15 +308,19 @@ internal static class DistributedGateChecks
             throw new InvalidOperationException("Scene identity mismatch.");
         }
 
-        var moved = await CallAsync(scene, "move", new { dx = 1, dy = 0, sequence = 1, version });
-        if (moved.GetProperty("entities")[0].GetProperty("x").GetDouble() <= self.GetProperty("x").GetDouble())
+        var afterFrame = view.GetProperty("frame").GetInt64();
+        var moved = await CallAsync(scene, "move", new { dx = 1, dy = 0, sequence = 1, version, afterFrame });
+        if (afterFrame == 0 || moved.GetProperty("baseFrame").GetInt64() != afterFrame ||
+            moved.GetProperty("entities")[0].GetProperty("x").GetDouble() <= self.GetProperty("x").GetDouble())
         {
             throw new InvalidOperationException("Scene did not move the controlled Soul.");
         }
 
         using var resumed = await ConnectAsync("/play/scene");
         var current = await CallAsync(resumed, "attach", ticket);
-        if (current.GetProperty("lastSequence").GetInt64() != 1)
+        if (current.GetProperty("lastSequence").GetInt64() != 1 ||
+            current.GetProperty("baseFrame").GetInt64() != 0 ||
+            current.GetProperty("entities")[0].GetProperty("id").GetString() != soulId)
         {
             throw new InvalidOperationException("Reattach lost the acknowledged input sequence.");
         }

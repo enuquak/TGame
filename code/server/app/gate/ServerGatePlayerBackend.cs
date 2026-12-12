@@ -199,6 +199,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
     {
         var request = new GetSceneView
         {
+            AfterFrame = current.AfterFrame,
             SoulId = current.Player.SoulId, SceneId = current.Destination.SceneId, Version = current.Destination.Version
         };
         if (Get(current.SessionId).ViewCursor is { } cursor && cursor.Version == request.Version)
@@ -219,6 +220,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
 
         var request = new MoveScenePlayer
         {
+            AfterFrame = current.AfterFrame,
             SoulId = current.Player.SoulId, SceneId = current.Destination.SceneId, Version = current.Destination.Version,
             Dx = (int)move.Dx, Dy = (int)move.Dy, Sequence = move.Sequence
         };
@@ -246,6 +248,7 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         return new GateSnapshot(view.SceneId, view.Version, current.Destination.Kind, current.Destination.Name,
             view.SelfId, actors)
         {
+            Frame = view.Frame, BaseFrame = view.BaseFrame, Removed = view.Removed,
             BlockId = view.BlockId, BlockEpoch = view.BlockEpoch, BlockHost = view.BlockHost,
             LastSequence = view.LastSequence,
             Fishing = view.Fishing,
