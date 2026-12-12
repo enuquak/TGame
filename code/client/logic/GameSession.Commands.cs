@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Text.Json.Nodes;
 using TGame.Client.Engine;
 
@@ -27,7 +28,9 @@ public sealed partial class GameSession
         {
             return await command.Channel.CallAsync(command.Operation, command.Body.DeepClone().AsObject(), stop);
         }
-        catch (GateRejectedException error) when (error.Message is "Unavailable" or "DeadlineExceeded" or "Unknown" or "Internal")
+        // 场景连接断开后还可在同一登录会话重领票据，重挂后沿用这次写入的请求号。
+        catch (Exception error) when (error is WebSocketException or IOException or InvalidDataException ||
+                                      error is GateRejectedException { Message: "Unavailable" or "DeadlineExceeded" or "Unknown" or "Internal" })
         {
             unconfirmed = command;
             throw;

@@ -30,7 +30,13 @@ public partial class Main
         sheet = GetNode<Control>("%Sheet");
         content = GetNode<VBoxContainer>("%Content");
         GetNode<Button>("%Exit").Pressed += () => Run(SignOut);
-        GetNode<Button>("%Close").Pressed += CloseSheet;
+        GetNode<Button>("%Close").Pressed += () =>
+        {
+            if (!busy)
+            {
+                CloseSheet();
+            }
+        };
         GetNode<Button>("%Use").Pressed += Use;
         GetNode<Button>("%Book").Pressed += Handbook;
         GetNode<Button>("%Bag").Pressed += Bag;
@@ -108,7 +114,7 @@ public partial class Main
         {
             return;
         }
-        if (key.Keycode == Key.Escape)
+        if (key.Keycode == Key.Escape && !busy)
         {
             CloseSheet();
             return;
@@ -488,7 +494,13 @@ public partial class Main
     private void Choice(string title, Action action)
     {
         var button = new Button { Text = title, AutowrapMode = TextServer.AutowrapMode.WordSmart };
-        button.Pressed += action;
+        button.Pressed += () =>
+        {
+            if (!busy)
+            {
+                action();
+            }
+        };
         content.AddChild(button);
     }
 
