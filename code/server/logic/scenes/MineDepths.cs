@@ -54,7 +54,7 @@ public sealed partial class SceneInteractions
         void RequireMineAccess()
         {
             point.SettleDueStrike(point.GameClock);
-            if (!point.IsCombatOwner(actor) ||
+            if (!point.IsCombatMember(actor) ||
                 point.IsDown(actor) ||
                 actor.Floor != door.Floor)
             {

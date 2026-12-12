@@ -6,6 +6,7 @@ public sealed class SceneSpaceOptions
 {
     public int ChallengeRetentionSeconds { get; init; } = 120;
     public int ChallengePlayerMaxHp { get; init; } = 100;
+    public int PartyLimit { get; init; } = 1;
     public WorldPartitionOptions? WorldPartitions { get; init; }
 
     public int VisibleRadius { get; init; } = 12;
@@ -37,6 +38,11 @@ public sealed class SceneSpaceOptions
         if (ChallengePlayerMaxHp < 1)
         {
             throw new InvalidDataException("challengePlayerMaxHp must be positive.");
+        }
+
+        if (PartyLimit < 1)
+        {
+            throw new InvalidDataException("partyLimit must include the leader.");
         }
 
         WorldPartitions?.Validate();

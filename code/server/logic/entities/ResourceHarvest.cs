@@ -45,7 +45,7 @@ public sealed partial class SceneSinglePoint
         }
         if (target.Floor == SceneFloor.Lower)
         {
-            if (!Properties.MineOpen || !IsCombatOwner(actor) || IsDown(actor))
+            if (!Properties.MineOpen || !IsCombatMember(actor) || IsDown(actor))
             {
                 throw AccountDirectory.Error(StatusCode.FailedPrecondition, "当前无法采掘下层矿脉。");
             }

@@ -75,7 +75,7 @@ internal static class PrivateChallengeChecks
                     throw new Exception("Roles shared a private instance.");
                 }
 
-                first.RetainChallenge();
+                first.RetainChallenge(a);
                 gameClock.ApplyOffset(TimeSpan.FromDays(1));
                 if (first.ChallengeExpired())
                 {
@@ -115,6 +115,37 @@ internal static class PrivateChallengeChecks
                 if (fresh == second || fresh.Encounter?.Wave != 1 || combat.Down || combat.Hp != combat.MaxHp)
                 {
                     throw new Exception("整场重开没有从满生命第一波开始。");
+                }
+
+                var guest = await entities.CreateAsync(id => new PlayerSoul(id, ids.GenId(), logic, ids), stop);
+                guest.EnterScene(world);
+                var version = guest.Visit.Version;
+                try
+                {
+                    await guest.TransferAsync(lobby, version, "wrong", stop, partyCode: combat.PartyCode + "x");
+                    throw new Exception("无效邀请码进入了副本。");
+                }
+                catch (RpcException error) when (error.StatusCode == StatusCode.PermissionDenied)
+                {
+                }
+                await guest.TransferAsync(lobby, version, "join", stop, partyCode: combat.PartyCode);
+                await guest.TransferAsync(lobby, version, "join", stop, partyCode: combat.PartyCode);
+                fresh.HitOwner(10);
+                if (guest.Scene != fresh.Scene ||
+                    fresh.ReadCombat(guest) is not { PartySize: 2, HasPartyCode: false } shared ||
+                    shared.Hp != fresh.ReadCombat(b)!.Hp)
+                {
+                    throw new Exception("队友应共享场景和生命，只有队长能查看邀请。");
+                }
+                await b.TransferAsync((SceneSinglePoint)world.Entry!, b.Visit.Version, "leader-exit", stop);
+                if (fresh.ChallengeExpired() || fresh.ReadCombat(guest) == null)
+                {
+                    throw new Exception("队长离开不应销毁队友所在的副本。");
+                }
+                await guest.TransferAsync((SceneSinglePoint)world.Entry!, guest.Visit.Version, "last-exit", stop);
+                if (!fresh.ChallengeExpired())
+                {
+                    throw new Exception("最后一人主动离开后应关闭挑战。");
                 }
             }
             finally

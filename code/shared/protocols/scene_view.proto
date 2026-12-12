@@ -71,6 +71,9 @@ message ChallengeCombat {
   bool down = 3;
   StrikeWarning warning = 4;
   optional string retry_token = 5;
+  // 仅返回给开队者，随私有实例一起失效。
+  optional string party_code = 6;
+  int32 party_size = 7;
 }
 
 message RetryChallengeWave {

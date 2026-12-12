@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using Grpc.Core;
 using TGame.Server.Engine;
 
 namespace TGame.Server.Logic;
@@ -11,6 +13,24 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
     private sealed record Instance(SceneInstance Scene, CancellationTokenSource Lifetime, Task Simulation);
     private readonly Dictionary<string, Task<Instance>> owners = new(StringComparer.Ordinal);
     private bool closing;
+
+    // 加入只能命中已有实例，错误邀请码不能创建场景或续期。
+    internal SceneSinglePoint Join(string code)
+    {
+        var separator = code.IndexOf('.');
+        if (separator < 1 ||
+            !owners.TryGetValue(code[..separator], out var opening) ||
+            !opening.IsCompletedSuccessfully ||
+            opening.Result.Simulation.IsCompleted ||
+            opening.Result.Scene.Entry is not SceneSinglePoint point ||
+            point.Properties.PartyCode != code ||
+            point.Properties.EncounterCompleted ||
+            point.ChallengeExpired())
+        {
+            throw AccountDirectory.Error(StatusCode.PermissionDenied, "组队邀请无效或已结束。");
+        }
+        return point;
+    }
 
     internal async Task<SceneSinglePoint> ResolveAsync(string owner, CancellationToken caller)
     {
@@ -70,6 +90,10 @@ internal sealed class PrivateChallenges(SceneDefinition definition, Func<SceneKi
             point.Properties.ChallengeId = scene.Id;
             point.Properties.DefinitionName = definition.Name;
             point.Properties.ChallengeOwner = owner;
+            if (definition.Yard == null && scene.Space.PartyLimit > 1)
+            {
+                point.Properties.PartyCode = owner + "." + Convert.ToHexString(RandomNumberGenerator.GetBytes(12));
+            }
             await initialize(point, definition, opening.Token);
             point.RetainChallenge();
             return new Instance(scene, lifetime, point.RunSimulationAsync(definition, entities, lifetime.Token));
@@ -153,11 +177,24 @@ public sealed partial class SceneSinglePoint
     internal TimeProvider RetentionClock { private get; set; } = TimeProvider.System;
     internal PrivateChallenges? Challenges { get; set; }
 
+    internal void RequirePartySpace()
+    {
+        var members = Scene.SnapshotMembers().OfType<PlayerSoul>().ToArray();
+        if (!members.Any(member => member.BaseId == Properties.ChallengeOwner))
+        {
+            throw AccountDirectory.Error(StatusCode.PermissionDenied, "队长已离开。");
+        }
+        if (members.Length >= Scene.Space.PartyLimit)
+        {
+            throw AccountDirectory.Error(StatusCode.FailedPrecondition, "队伍已满。");
+        }
+    }
+
     internal void RetainChallenge(PlayerSoul? leaving = null)
     {
         if (Properties.HasChallengeId)
         {
-            if (Yard != null && Scene.SnapshotMembers().OfType<PlayerSoul>().Any(member => member != leaving))
+            if ((Yard != null || Properties.HasPartyCode) && Scene.SnapshotMembers().OfType<PlayerSoul>().Any(member => member != leaving))
             {
                 return;
             }

@@ -18,7 +18,7 @@ public sealed partial class SceneSinglePoint
         var binding = $"{request.Version}/{request.RetryToken}";
         void CheckVisit()
         {
-            if (Scene.Entry != this || !IsCombatOwner(player) || player.Visit.Version != request.Version || player.Controller != controller)
+            if (Scene.Entry != this || !IsCombatMember(player) || player.Visit.Version != request.Version || player.Controller != controller)
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "Challenge visit changed."));
             }

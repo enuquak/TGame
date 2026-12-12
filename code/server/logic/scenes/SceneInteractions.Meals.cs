@@ -13,7 +13,7 @@ public sealed partial class SceneInteractions
         void CheckVisit()
         {
             RequireVisit(peer, request.Control, request.SceneId, request.Version);
-            if (point.Scene.Kind != SceneKind.Dungeon || !point.IsCombatOwner(actor))
+            if (point.Scene.Kind != SceneKind.Dungeon || !point.IsCombatMember(actor))
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "只能在自己的挑战中使用口粮。"));
             }

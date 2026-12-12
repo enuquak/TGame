@@ -107,7 +107,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         };
 
         var point = scene.Entry as SceneSinglePoint;
-        if (point?.Mine != null && point.IsCombatOwner(soul))
+        if (point?.Mine != null && point.IsCombatMember(soul))
         {
             view.MineFloor = (int)soul.Floor;
         }

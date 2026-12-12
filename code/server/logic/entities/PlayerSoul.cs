@@ -80,7 +80,7 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
     }
 
     internal Task<SceneVisitResult> TransferAsync(SceneSinglePoint destination, string version, string requestId,
-        CancellationToken stop, string guestYardOwner = "", bool yardReceiptOnly = false)
+        CancellationToken stop, string guestYardOwner = "", bool yardReceiptOnly = false, string partyCode = "")
     {
         SceneSinglePoint? admitted = null;
         var leavingYard = Scene?.Entry is SceneSinglePoint { Yard: not null };
@@ -90,8 +90,17 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
         {
             throw AccountDirectory.Error(StatusCode.InvalidArgument, "拜访目标必须是好友的小院。");
         }
+        bool joining = partyCode.Length > 0;
+        if (joining && (guest || destination.Yard != null || destination.Challenges == null))
+        {
+            throw AccountDirectory.Error(StatusCode.InvalidArgument, "邀请码只适用于私有挑战。");
+        }
         var owner = guest ? guestYardOwner : BaseId;
         var targetKey = guest ? destination.Id + "/" + owner : destination.Id;
+        if (joining)
+        {
+            targetKey += "/party/" + partyCode;
+        }
         return Visit.TransitionAsync(version, requestId, targetKey, async token =>
         {
             if (yardReceiptOnly)
@@ -113,9 +122,16 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
             {
                 throw new RpcException(new Status(StatusCode.FailedPrecondition, "请走近河湾菜圃再进院。"));
             }
-            admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(owner, token) : destination;
+            if (joining)
+            {
+                admitted = destination.Challenges!.Join(partyCode);
+            }
+            else
+            {
+                admitted = destination.Challenges is { } pool ? await pool.ResolveAsync(owner, token) : destination;
+            }
             var target = admitted.Scene;
-            if (admitted != destination && admitted.Properties.ChallengeOwner != owner)
+            if (!joining && admitted != destination && admitted.Properties.ChallengeOwner != owner)
             {
                 throw new RpcException(new Status(StatusCode.PermissionDenied, "Challenge owner mismatch."));
             }
@@ -145,6 +161,10 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
                 throw new RpcException(new Status(StatusCode.Unavailable, "Challenge closed before transfer."));
             }
 
+            if (joining)
+            {
+                admitted.RequirePartySpace();
+            }
             MoveTo(target);
             if (admitted.Properties.HasChallengeId)
             {
@@ -156,7 +176,7 @@ public sealed partial class PlayerSoul : SceneMember, IPlayerPair, ISceneVisible
                 {
                     prior.RetainChallenge();
                 }
-                else
+                else if (!previous.SnapshotMembers().OfType<PlayerSoul>().Any())
                 {
                     prior.Properties.ChallengeOwner = string.Empty;
                 }

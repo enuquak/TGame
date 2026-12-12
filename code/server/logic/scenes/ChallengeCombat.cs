@@ -6,15 +6,16 @@ public sealed partial class SceneSinglePoint
 {
     private int PlayerMaxHp => Scene.Space.ChallengePlayerMaxHp;
 
-    internal bool IsCombatOwner(PlayerSoul player) => Yard == null && Properties.HasChallengeId &&
-        Properties.ChallengeOwner == player.BaseId && player.Scene == Scene && player.Visit.SceneId == Scene.Id;
+    internal bool IsCombatMember(PlayerSoul player) => Yard == null && Properties.HasChallengeId &&
+        (Properties.ChallengeOwner == player.BaseId || Properties.HasPartyCode) &&
+        player.Scene == Scene && player.Visit.SceneId == Scene.Id;
 
     private int PlayerHp => Properties.HasChallengeHp ? Math.Min(Properties.ChallengeHp, PlayerMaxHp) : PlayerMaxHp;
-    internal bool IsDown(PlayerSoul player) => IsCombatOwner(player) && PlayerHp == 0;
+    internal bool IsDown(PlayerSoul player) => IsCombatMember(player) && PlayerHp == 0;
 
     internal ChallengeCombat? ReadCombat(PlayerSoul player)
     {
-        if (!IsCombatOwner(player))
+        if (!IsCombatMember(player))
         {
             return null;
         }
@@ -24,6 +25,14 @@ public sealed partial class SceneSinglePoint
             Warning = waveMonsters.Where(monster => monster.Floor == player.Floor)
                 .Select(monster => monster.Warning).FirstOrDefault(warning => warning != null)
         };
+        if (Properties.HasPartyCode)
+        {
+            result.PartySize = Scene.SnapshotMembers().OfType<PlayerSoul>().Count();
+            if (Properties.ChallengeOwner == player.BaseId && !Properties.EncounterCompleted)
+            {
+                result.PartyCode = Properties.PartyCode;
+            }
+        }
         if (result.Down)
         {
             if (Properties.RetryToken.Length == 0)
@@ -69,7 +78,8 @@ public sealed partial class SceneMonster
         }
 
         long now = clock.GetUtcNow().ToUnixTimeMilliseconds();
-        var owner = point.Scene.SnapshotMembers().OfType<PlayerSoul>().FirstOrDefault(player => player.Floor == Floor && point.IsCombatOwner(player));
+        var party = point.Scene.SnapshotMembers().OfType<PlayerSoul>()
+            .Where(player => player.Floor == Floor && point.IsCombatMember(player));
         if (State.WarningEnd > 0)
         {
             if (now >= State.WarningEnd)
@@ -77,7 +87,8 @@ public sealed partial class SceneMonster
                 // 先消费预警，再按此刻权威坐标结算；重复 tick 不能重放。
                 State.WarningEnd = 0;
                 State.NextStrike = now + strike.CooldownMs;
-                if (owner != null && InCircle(owner, State.AimX, State.AimY, strike.Radius))
+                // 小队共用一条生命，同一次范围命中最多扣一次。
+                if (party.Any(player => InCircle(player, State.AimX, State.AimY, strike.Radius)))
                 {
                     point.HitOwner(strike.Damage);
                 }
@@ -85,8 +96,8 @@ public sealed partial class SceneMonster
             return true;
         }
 
-        if (owner != null && !point.IsDown(owner) && now >= State.NextStrike &&
-            InCircle(owner, X, Y, point.Scene.Space.MonsterSenseRadius))
+        var owner = party.FirstOrDefault(player => InCircle(player, X, Y, point.Scene.Space.MonsterSenseRadius));
+        if (owner != null && !point.IsDown(owner) && now >= State.NextStrike)
         {
             State.AimX = owner.X;
             State.AimY = owner.Y;
