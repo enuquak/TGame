@@ -15,15 +15,20 @@ public partial class Main
         Line($"我的编号  {game.Entry.BaseId}");
         if (game.View.Combat is { } combat)
         {
-            Line($"挑战人数  {combat.PartySize}");
+            Line($"挑战人数  {combat.PartySize}    ·    队伍共享生命");
             Choice("查看口粮与进食", Meals);
-            if (game.View.ChallengeId is { Length: > 0 })
+            if (!combat.Down && combat.PartySize <= 1 && !game.View.InLowerMine && game.View.ChallengeId is { Length: > 0 })
             {
-                Choice("重新开始挑战", () => Confirm("离开当前队伍，重新进入矿洞？", RestartChallenge, Team));
+                Choice("重新开始挑战", () => Confirm("结束本次挑战，重新进入矿洞？", RestartChallenge, Team));
             }
             if (combat.PartyCode is { Length: > 0 } invitation)
             {
-                Choice("复制组队邀请码", () => DisplayServer.ClipboardSet(invitation));
+                Line($"邀请码    {invitation}");
+                Choice("复制组队邀请码", () =>
+                {
+                    DisplayServer.ClipboardSet(invitation);
+                    Notice("邀请码已复制，请只分享给队友。");
+                });
             }
         }
         if (game.InWorld)

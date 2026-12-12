@@ -36,9 +36,17 @@ public partial class Main
     private void RestartChallenge() => Run(async () =>
     {
         await game.TravelAsync();
-        await EnterAsync();
-        await game.TravelAsync();
-        await EnterAsync();
+        try
+        {
+            await game.TravelAsync();
+        }
+        finally
+        {
+            if (game.Playing && !lifetime.IsCancellationRequested)
+            {
+                await EnterAsync();
+            }
+        }
     });
 
     private void Farm() => Run(async () =>

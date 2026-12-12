@@ -91,6 +91,11 @@ public partial class Main
         {
             return;
         }
+        if (game.View.InLowerMine)
+        {
+            Notice("先沿木梯回到一层，再离开矿洞。");
+            return;
+        }
         if (game.Entry.IsYard && !game.Entry.IsYardGuest && !game.Near(game.Entry.GatePoint))
         {
             Notice("靠近院门后再返回河湾。");
@@ -329,7 +334,7 @@ public partial class Main
         GetNode<Label>("%Info").Text = info;
         GetNode<Button>("%Use").Show();
         GetNode<Button>("%Use").Text = $"E    {ContextAction().Label}";
-        GetNode<Button>("%Leave").Visible = !game.InWorld;
+        GetNode<Button>("%Leave").Visible = !game.InWorld && !game.View.InLowerMine;
         GetNode<Button>("%Farm").Visible = game.InWorld || game.Entry.IsYard;
     }
 
