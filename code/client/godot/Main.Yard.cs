@@ -38,13 +38,30 @@ public partial class Main
             Line("这里已在围栏外。");
             return;
         }
+        var target = yard.Tiles.FirstOrDefault(t => t.X == cell.X && t.Y == cell.Y);
+        Watch(YardReadMilliseconds, async () =>
+        {
+            var watch = refreshSheet;
+            await game.LandAsync();
+            if (busy || watch != refreshSheet)
+            {
+                return;
+            }
+            var next = game.Yard!;
+            if (next.Revision != yard.Revision ||
+                next.Day != yard.Day ||
+                next.CanWork != yard.CanWork ||
+                target?.Jar?.ReadyAt > yard.Now)
+            {
+                YardTools();
+            }
+        });
         if (!yard.CanWork)
         {
             Line("请院主授权共耕后再操作。个人田可帮忙浇水。");
             return;
         }
 
-        var target = yard.Tiles.FirstOrDefault(t => t.X == cell.X && t.Y == cell.Y);
         if (target == null)
         {
             LandButton("开垦", LandAction.Till);
