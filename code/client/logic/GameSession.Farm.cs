@@ -19,6 +19,7 @@ public sealed partial class GameSession
             {
                 FarmOperation.JarStart => "put-jar",
                 FarmOperation.JarCollect => "collect-jar",
+                FarmOperation.JarShip => "ship-jar",
                 _ => JsonNamingPolicy.KebabCaseLower.ConvertName(action.ToString())
             }
         };
