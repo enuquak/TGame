@@ -84,6 +84,11 @@ public partial class Main
 
     private void Interact(SceneEntity target) => Run(async () =>
     {
+        if (target.DeepFishing != null && DeepFishingHint() is { } restriction)
+        {
+            Notice(restriction);
+            return;
+        }
         var result = await game.InteractAsync(target);
         Notice(result.Message);
         if (result.QuestChanged)

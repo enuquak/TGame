@@ -311,6 +311,14 @@ public partial class Main
         var target = game.View.Entities
             .Where(e => e.Id != self.Id && e.Kind != ActorKind.Player && game.DistanceSquared(e.X, e.Y) <= radius * radius)
             .MinBy(e => e.X == aimed.X && e.Y == aimed.Y ? -1 : game.DistanceSquared(e.X, e.Y));
+        if (game.View.DockBoard is { } board)
+        {
+            var distance = game.DistanceSquared(board.X, board.Y);
+            if (distance <= radius * radius && (target == null || distance <= game.DistanceSquared(target.X, target.Y)))
+            {
+                return ("码头收集板", () => Dock());
+            }
+        }
         if (game.InWorld && gate != null && game.Near(gate) &&
             (target == null || game.DistanceSquared(gate.X, gate.Y) < game.DistanceSquared(target.X, target.Y)))
         {
@@ -321,7 +329,15 @@ public partial class Main
             return ("靠近目标互动", () => Notice("走近农舍、矿洞或资源点后按 E。"));
         }
 
-        var text = target.Kind == ActorKind.Monster ? $"攻击 {target.Name}" : target.Name;
+        var text = target.Kind switch
+        {
+            ActorKind.Monster => $"攻击 {target.Name}",
+            ActorKind.Descent => "下到第二层",
+            ActorKind.Ladder => "沿木梯回一层",
+            ActorKind.Rockfall => "用铜镐破岩下井",
+            ActorKind.Fishing => "抛竿",
+            _ => target.Name
+        };
         if (target.Kind == ActorKind.Fishing && game.View.Fishing is { } line && line.TargetId == target.Id)
         {
             text = line.Caption;
