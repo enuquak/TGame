@@ -23,6 +23,7 @@ public partial class RiverMap : Control
     private Vector2 camera;
     private float progress;
 
+    public bool Spotlight { get; set; }
     public Vector2I Facing { get; set; } = new(0, -1);
     public Vector2I Target => new((int)frame!.Self.X + Facing.X, (int)frame.Self.Y + Facing.Y);
 
@@ -92,6 +93,10 @@ public partial class RiverMap : Control
         }
         if (entry.GatePoint is { } gate && !frame.InLowerMine)
         {
+            if (!entry.IsYard && game.Chapter?.Target == (game.InWorld ? "entrance" : "return"))
+            {
+                Highlight(CellAt(gate));
+            }
             Stamp(entry.IsYard ? Icon.Gate : Icon.Mine, CellAt(gate), 98);
             if (game.DistanceSquared(gate.X, gate.Y) > 0)
             {
@@ -117,6 +122,18 @@ public partial class RiverMap : Control
             }
         }
         DrawActor(frame.Self);
+        if (Spotlight)
+        {
+            DrawCircle(Size / 2, 155, new Color("ffec8b42"));
+            DrawCircle(Size / 2, 108, new Color("fff7bc33"));
+        }
+    }
+
+    private void Highlight(Vector2 center)
+    {
+        DrawCircle(center, 39, new Color("ffdf575c"));
+        DrawCircle(center, 40, new Color("ffe784"), false, 3);
+        Caption(center - new Vector2(0, 68), "◆ 目标", true);
     }
 
     private void DrawActor(SceneEntity actor)
@@ -159,6 +176,14 @@ public partial class RiverMap : Control
         if (before.TryGetValue(actor.Id, out var old) && old != PositionOf(actor))
         {
             body.Y -= Mathf.Sin(progress * Mathf.Pi) * 6;
+        }
+        if (game.IsObjective(actor))
+        {
+            Highlight(position);
+        }
+        if (game.IsGuide(actor) && game.Chapter!.LampLit)
+        {
+            DrawCircle(position + new Vector2(23, -42), 12, new Color("ffec85"));
         }
         Stamp(icon, body, size, self && Facing.X < 0);
         if (self || actor.Kind == ActorKind.Player || game.DistanceSquared(actor.X, actor.Y) > 0)

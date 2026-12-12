@@ -20,6 +20,8 @@ public static class ActorKind
     public const string Ladder = "mine-ladder";
 }
 
+public sealed record Interaction(string Message, bool QuestChanged = false, bool Defeated = false);
+
 public sealed partial class GameSession
 {
     private readonly Dictionary<string, string> pending = [];
@@ -35,7 +37,7 @@ public sealed partial class GameSession
     }
 
 
-    public async Task<string> InteractAsync(SceneEntity target)
+    public async Task<Interaction> InteractAsync(SceneEntity target)
     {
         var line = View.Fishing;
         bool fishing = target.Kind == ActorKind.Fishing;
@@ -75,36 +77,38 @@ public sealed partial class GameSession
         }
         if (reply["pending"]?.GetValue<bool>() == true)
         {
-            return "正在结算，重复操作可确认结果。";
+            return new("正在结算，重复操作可确认结果。");
         }
         pending.Remove(target.Id);
 
         if (op == GateOperation.Attack)
         {
-            return Wire.Text(reply, "reason") switch
+            var message = Wire.Text(reply, "reason") switch
             {
                 "killed" or "dead" => $"{target.Name} 已倒下",
                 "hit" => $"{target.Name}  ·  剩余生命 {reply["hp"]}/{reply["maxHp"]}",
                 "cooldown" => "稍等片刻再攻击",
                 _ => "目标已离开攻击范围"
             };
+            bool killed = reply["dead"]?.GetValue<bool>() == true;
+            return new(message, killed, killed);
         }
         if (fishing)
         {
             var phase = Wire.Text(reply, "fishingPhase").ToLowerInvariant();
             var rod = new RodFloat(target.Id, id, phase);
             View = View with { Fishing = rod };
-            return rod.Caption;
+            return new(rod.Caption, phase == "caught");
         }
         if (target.Kind == ActorKind.Npc)
         {
-            return $"{target.Name}    {Wire.Text(reply["dialogue"], "text")}";
+            return new($"{target.Name}    {Wire.Text(reply["dialogue"], "text")}", true);
         }
         if (reply["harvest"] is { } harvest)
         {
-            return $"{target.Name}  ·  获得 {harvest["quantity"]} 份，已放入背包";
+            return new($"{target.Name}  ·  获得 {harvest["quantity"]} 份，已放入背包", true);
         }
-        return $"已抵达矿洞第 {reply["mineFloor"]} 层";
+        return new($"已抵达矿洞第 {reply["mineFloor"]} 层");
     }
 
     public async Task RetryWaveAsync()

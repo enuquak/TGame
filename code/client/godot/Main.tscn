@@ -166,11 +166,17 @@ theme_override_constants/line_spacing = 6
 
 [node name="Tools" type="HBoxContainer" parent="Play"]
 layout_mode = 0
-offset_left = 632.0
+offset_left = 512.0
 offset_top = 22.0
 offset_right = 1258.0
 offset_bottom = 68.0
 alignment = 2
+
+[node name="Book" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "手册  J"
 
 [node name="Bag" type="Button" parent="Play/Tools"]
 unique_name_in_owner = true

@@ -1,0 +1,89 @@
+using TGame.Business;
+
+namespace TGame.Client.Desktop;
+
+public partial class Main
+{
+    private void Handbook()
+    {
+        if (busy || stopped)
+        {
+            return;
+        }
+        OpenSheet("河湾手册");
+        Choice("章节与任务", Journal);
+        if (!game.Entry.IsYard)
+        {
+            Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
+        }
+    }
+
+    private void Journal() => Run(async () =>
+    {
+        var log = await game.QuestsAsync();
+        var bag = await game.InventoryAsync();
+        OpenSheet("章节与任务");
+        if (log.Chapter is { } chapter)
+        {
+            Line(chapter.Objective);
+            if (chapter.LampLit)
+            {
+                Line("桥灯已点亮");
+            }
+        }
+        foreach (var row in log.Quests)
+        {
+            var target = row.TargetName;
+            if (target.Length == 0)
+            {
+                target = bag.Catalog.Names.GetValueOrDefault(row.TargetId, row.TargetId);
+            }
+            var objective = row.Source switch
+            {
+                "Gather" => $"采集 {target}",
+                "Talk" => $"与 {target} 交谈",
+                "DungeonCleared" => $"通关 {target}",
+                _ => target
+            };
+            var state = row.Completed ? "已完成" : $"第 {row.StepNumber}/{row.TotalSteps} 步";
+            Line($"{row.DisplayName}    ·    {state}\n{objective}    {row.Count}/{row.Required}");
+        }
+        Choice("返回手册", Handbook);
+    });
+
+    private async Task ReadStoryAsync(StoryFrame? current = null, bool skip = false, bool reportEmpty = false)
+    {
+        var frame = await game.StoryAsync(current, skip);
+        if (frame == null)
+        {
+            if (current != null)
+            {
+                CloseSheet();
+            }
+            if (reportEmpty)
+            {
+                Notice("当前没有待继续的剧情。");
+            }
+            return;
+        }
+        OpenSheet($"河湾故事    {frame.Cursor + 1} / {frame.Total}");
+        map.Spotlight = frame.Cue == "spotlight";
+        Line(map.Spotlight ? "一束光照亮了战场。" : frame.Text);
+        Choice("继续", () => Run(() => ReadStoryAsync(frame)));
+        Choice("跳过这段剧情", () => Run(() => ReadStoryAsync(frame, skip: true)));
+    }
+
+    private void Interact(SceneEntity target) => Run(async () =>
+    {
+        var result = await game.InteractAsync(target);
+        Notice(result.Message);
+        if (result.QuestChanged)
+        {
+            await game.QuestsAsync();
+        }
+        if (result.Defeated)
+        {
+            await ReadStoryAsync();
+        }
+    });
+}

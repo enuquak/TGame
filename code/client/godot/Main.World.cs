@@ -28,6 +28,7 @@ public partial class Main
         GetNode<Button>("%Exit").Pressed += () => Run(SignOut);
         GetNode<Button>("%Close").Pressed += CloseSheet;
         GetNode<Button>("%Use").Pressed += Use;
+        GetNode<Button>("%Book").Pressed += Handbook;
         GetNode<Button>("%Bag").Pressed += Bag;
         GetNode<Button>("%Leave").Pressed += Leave;
         GetNode<Button>("%Team").Pressed += Team;
@@ -52,7 +53,10 @@ public partial class Main
         if (game.Entry.IsYard)
         {
             await ReadYardAsync();
+            return;
         }
+        await game.QuestsAsync();
+        await ReadStoryAsync();
     }
 
     private async Task ReadYardAsync()
@@ -117,6 +121,9 @@ public partial class Main
                 break;
             case Key.C:
                 Team();
+                break;
+            case Key.J:
+                Handbook();
                 break;
             case Key.B:
                 Bag();
@@ -185,7 +192,12 @@ public partial class Main
         }
         try
         {
+            var completed = game.View.EncounterCompleted;
             await game.StepAsync(direction.X, direction.Y);
+            if (!completed && game.View.EncounterCompleted)
+            {
+                await game.QuestsAsync();
+            }
             if (game.Entry.IsYard && Environment.TickCount64 >= nextYardRead && !sheet.Visible)
             {
                 await ReadYardAsync();
@@ -244,6 +256,11 @@ public partial class Main
             info += $"\n{weather}    ·    农舍 ({farm.X}, {farm.Y})";
         }
 
+        if (!game.Entry.IsYard && game.Chapter is { } chapter)
+        {
+            info += $"\n目标    {chapter.Objective}";
+        }
+
         GetNode<Label>("%Info").Text = info;
         GetNode<Button>("%Use").Text = $"E    {ContextAction().Label}";
         GetNode<Button>("%Leave").Visible = !game.InWorld;
@@ -295,11 +312,12 @@ public partial class Main
         {
             text = line.Caption;
         }
-        return (text, () => Run(async () => Notice(await game.InteractAsync(target))));
+        return (text, () => Interact(target));
     }
 
     private void OpenSheet(string title)
     {
+        map.Spotlight = false;
         ClearChildren(content);
         sheet.Visible = true;
         content.GetParent<ScrollContainer>().ScrollVertical = 0;
@@ -310,6 +328,7 @@ public partial class Main
 
     private void CloseSheet()
     {
+        map.Spotlight = false;
         sheet.Hide();
         ClearChildren(content);
     }
@@ -319,7 +338,7 @@ public partial class Main
 
     private void Choice(string title, Action action)
     {
-        var button = new Button { Text = title };
+        var button = new Button { Text = title, AutowrapMode = TextServer.AutowrapMode.WordSmart };
         button.Pressed += action;
         content.AddChild(button);
     }
