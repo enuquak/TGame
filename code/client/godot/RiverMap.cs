@@ -7,13 +7,15 @@ public partial class RiverMap : Control
     private enum Icon
     {
         Farmer, Side, Back, Tree, House, Gate, Sprout, Radish, Tower,
-        Keeper, Monster, Fish, Reeds, Mine, Ore, Jar, Pack, Can
+        Keeper, Monster, Fish, Reeds, Mine, Ore, Jar, Pack, Can,
+        Pond, Fence, Bush, Sign, Beans, Flowers, Post, Stones, Pine
     }
 
     private const int Cell = 72;
     private readonly Texture2D meadow = GD.Load<Texture2D>("res://art/meadow.png");
     private readonly Texture2D field = GD.Load<Texture2D>("res://art/fieldkit.png");
     private readonly Texture2D village = GD.Load<Texture2D>("res://art/village.png");
+    private readonly Texture2D garden = GD.Load<Texture2D>("res://art/garden.png");
     private readonly Dictionary<string, Vector2> before = [];
     private GameSession game = null!;
     private SceneSnapshot? frame;
@@ -123,7 +125,7 @@ public partial class RiverMap : Control
             ActorKind.Player => Icon.Farmer,
             ActorKind.Npc => Icon.Keeper,
             ActorKind.Monster => Icon.Monster,
-            ActorKind.Tree => Icon.Tree,
+            ActorKind.Tree => Icon.Pine,
             ActorKind.Grass => Icon.Reeds,
             ActorKind.Fish or ActorKind.Fishing => Icon.Fish,
             ActorKind.Ladder or ActorKind.Descent => Icon.Mine,
@@ -140,18 +142,23 @@ public partial class RiverMap : Control
 
         int size = icon switch
         {
-            Icon.Tree => 108,
+            Icon.Pine => 116,
             Icon.Reeds or Icon.Fish or Icon.Ore => 64,
             _ => 78
         };
         var name = actor.Hp.HasValue ? $"{actor.Name}  {actor.Hp}" : actor.Name;
+        if (!self && actor.Kind == ActorKind.Player && game.DistanceSquared(actor.X, actor.Y) == 0)
+        {
+            // 同格时让其他玩家稍微错开，角色实际坐标仍以快照为准。
+            position.X -= Cell;
+        }
         var body = position;
         if (before.TryGetValue(actor.Id, out var old) && old != PositionOf(actor))
         {
             body.Y -= Mathf.Sin(progress * Mathf.Pi) * 6;
         }
         Stamp(icon, body, size, self && Facing.X < 0);
-        if (self || game.DistanceSquared(actor.X, actor.Y) > 0)
+        if (self || actor.Kind == ActorKind.Player || game.DistanceSquared(actor.X, actor.Y) > 0)
         {
             Caption(position + new Vector2(0, 34), name, self);
         }
@@ -159,13 +166,27 @@ public partial class RiverMap : Control
 
     private void Stamp(Icon icon, Vector2 center, int size, bool flip = false)
     {
-        var texture = icon < Icon.Keeper ? field : village;
+        var texture = icon switch
+        {
+            < Icon.Keeper => field,
+            < Icon.Pond => village,
+            _ => garden
+        };
         int index = (int)icon % 9;
         int side = texture.GetWidth() / 3;
         var source = new Rect2(index % 3 * side, index / 3 * side, side, side);
 
-        DrawSetTransform(center + new Vector2(0, 12), 0, new Vector2(1, 0.32f));
-        DrawCircle(Vector2.Zero, size * 0.35f, new Color("16382455"));
+        if (texture == garden)
+        {
+            int row = index / 3;
+            int height = row == 2 ? texture.GetHeight() - 800 : 400;
+            source = new Rect2(index % 3 * side, row * 400, side, height);
+        }
+        if (icon is not (Icon.Pond or Icon.Fence or Icon.Flowers or Icon.Stones))
+        {
+            DrawSetTransform(center + new Vector2(0, 12), 0, new Vector2(1, 0.32f));
+            DrawCircle(Vector2.Zero, size * 0.35f, new Color("16382455"));
+        }
         DrawSetTransform(center.Round(), 0, new Vector2(flip ? -1 : 1, 1));
         DrawTextureRectRegion(texture, new Rect2(-size / 2, 17 - size, size, size), source);
         DrawSetTransform(Vector2.Zero);

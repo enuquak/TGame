@@ -1,11 +1,12 @@
 # 河湾小镇 · 美术资源
 
-首批素材用内置 image_gen 生成。原图存放在 [art](../code/client/godot/art/)，随工程提交 Godot 导入配置。两张透明图集按 3 × 3 等分，每格 418 × 418 像素。替换图集时保持格序，角色朝左时复用右向帧水平翻转。
+首批素材用内置 image_gen 生成。原图存放在 [art](../code/client/godot/art/)，随工程提交 Godot 导入配置。三张透明图集采用 3 × 3 排列。garden 第二行从第 400 像素开始，第三行从第 800 像素开始，其余图集每格 418 × 418 像素。替换图集时保持格序，角色朝左时复用右向帧水平翻转。
 
 | 图集 | 第一行 | 第二行 | 第三行 |
 | --- | --- | --- | --- |
 | fieldkit | 农夫正面、右侧、背面 | 果树、农舍、院门 | 幼苗、萝卜、水塔 |
 | village | 守桥人、苔角兽、鱼群 | 芦苇、矿洞、矿石 | 腌菜缸、背包、洒水壶 |
+| garden | 池塘、木栅栏、花丛 | 路牌、青荚豆、雏菊 | 立柱、碎石、松树 |
 
 ## 生成提示词
 
@@ -37,4 +38,13 @@ Use case: illustration-story. Asset type: transparent 3 by 3 sprite atlas, squar
 Top row left to right: standing elderly white-bearded ferryman in a teal cap and ochre coat with walking stick, tiny round moss monster with sprouting antlers and big gleaming eyes, a silvery jumping fish above a small oval pool with blue ripples and one lily pad.
 Middle row left to right: one bunch of tall green marsh reeds with cattails, a small stone arch opening to a dark mine with lanterns, a cluster of copper ore boulders.
 Bottom row left to right: lidded maroon earthen pickling crock with red cloth, a rolled-up canvas travel backpack, a small blue watering can with brass spout. Nothing else, no writing or text, nine cleanly separated cutouts.
+```
+
+### [garden.png](../code/client/godot/art/garden.png)
+
+```text
+Use case: illustration-story. Original pixel art farming game, terrain decoration atlas. Square 3 by 3 sheet of exactly NINE independent sprites, each centered in one equal grid cell and within the central 80 percent of the cell, no overlaps, margin all around and transparent gutters. True transparent alpha background. Top-down 3/4 view cozy 16-bit pixel art, chunky crisp square pixels, clean deep forest outlines, plush rounded silhouettes, spring yellow green and teal, golden light from top left. No text, shadows beyond objects, grid lines, items touching or characters.
+Top row left to right: a single small round garden pond of bright turquoise water surrounded by a rim of grassy riverbanks, rocks and lily pads with an open water center; a section of rustic low horizontal two-rail wooden fence with two vertical posts, facing forward; a rounded low spring bush with pink and white flowers.
+Middle row left to right: a rustic old wooden directional signpost pointing right with blank unmarked arrow board; a leafy clump of ripe green beans on stalks with visible bean pods; a cluster of three daisies with leaves.
+Bottom row left to right: one short weathered wooden fence post, a little cluster of ground pebbles, a tall leafy pine tree. Beautiful isolated terrain props with NO writing, no decorations outside each distinct object.
 ```
