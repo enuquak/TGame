@@ -19,7 +19,8 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
 
         methods.Bind<GetSceneView, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version,
-                soul => ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop), stop));
+                soul => ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop,
+                    request.HasAfterFrame ? request.AfterFrame : null), stop));
 
         methods.Bind<MoveScenePlayer, SceneView>((peer, request, stop) =>
             OnSceneAsync(peer, request.SoulId, request.SceneId, request.Version, async soul =>
@@ -37,7 +38,8 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
                 {
                     soul.Visit.Move(request.Dx, request.Dy, request.Sequence, soul.Scene!.Space, clock, point);
                 }
-                return await ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop);
+                return await ReadAsync(soul, request.HasAfterRevision ? request.AfterRevision : null, stop,
+                    request.HasAfterFrame ? request.AfterFrame : null);
             }, stop));
 
         methods.Bind<RetryChallengeWave, SceneView>((peer, request, stop) =>
@@ -90,7 +92,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
         }, stop);
     }
 
-    private Task<SceneView> ReadAsync(PlayerSoul soul, long? after, CancellationToken stop)
+    private async Task<SceneView> ReadAsync(PlayerSoul soul, long? after, CancellationToken stop, long? afterFrame = null)
     {
         var scene = soul.Scene!;
         var edges = scene.ReadVisibilityChanges(soul.Id, after, out long revision, out bool reset);
@@ -144,8 +146,17 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             view.Changes.Add(edge);
         }
 
-        var hosting = (scene.Entry as SceneSinglePoint)?.Hosting;
-        return hosting?.ReadAsync(soul, view, stop) ?? Task.FromResult(view);
+        if (point?.Hosting is { } hosting)
+        {
+            view = await hosting.ReadAsync(soul, view, stop);
+        }
+
+        // 远端分块合并和属性可见性过滤完成后，再比较本次访问的最终视野。
+        if (afterFrame.HasValue)
+        {
+            soul.Visit.EncodeFrame(view, afterFrame.Value);
+        }
+        return view;
     }
 
     internal static VisibleActor Capture(SceneMember member, bool owner)

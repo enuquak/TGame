@@ -9,6 +9,8 @@ message GetSceneView {
   string scene_id = 2;
   string version = 3;
   optional int64 after_revision = 4;
+  // 0 请求完整基线。此后回传客户端已应用的帧号，与视野进出事件游标独立。
+  optional int64 after_frame = 5;
 }
 
 message MoveScenePlayer {
@@ -19,6 +21,7 @@ message MoveScenePlayer {
   sint32 dy = 5;
   int64 sequence = 6;
   optional int64 after_revision = 7;
+  optional int64 after_frame = 8;
 }
 
 message VisibleActor {
@@ -84,8 +87,11 @@ message SceneView {
   string scene_id = 1;
   string version = 2;
   string self_id = 3;
-  // 包含自身和当前视野内成员，位置与属性均为本次读取的权威值。
+  // base_frame 为 0 表示全量。差量中只出现新增和变化的实体，按 ID 整体替换。
   repeated VisibleActor entities = 4;
+  int64 frame = 15;
+  int64 base_frame = 16;
+  repeated string removed = 17;
   int64 revision = 5;
   bool reset = 6;
   repeated VisibilityEdge changes = 7;

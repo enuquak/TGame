@@ -9,6 +9,8 @@ public sealed partial class SceneVisit
 
     private void ResetInputs()
     {
+        visible.Clear();
+        frame = 0;
         LastSequence = 0;
         lastStep = null;
         lastAttack = null;

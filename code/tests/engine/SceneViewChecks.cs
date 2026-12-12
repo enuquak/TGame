@@ -141,6 +141,34 @@ internal static class SceneViewChecks
                     throw new Exception("Reconnect must replay edges and respect owner/public property visibility.");
                 }
 
+                request.AfterRevision = resumed.Revision;
+                request.AfterFrame = 0;
+                var baseline = await CallAsync(methods, request);
+                request.AfterFrame = baseline.Frame;
+                root.Score++;
+                var idle = await CallAsync(methods, request);
+                if (baseline.Frame == 0 || idle.BaseFrame != baseline.Frame || idle.Entities.Count != 0)
+                {
+                    throw new Exception("静止帧和他人的私有属性变化不应传送实体。");
+                }
+
+                request.AfterFrame = idle.Frame;
+                root.Details!.Label = "changed";
+                var changed = await CallAsync(methods, request);
+                if (changed.Entities.Single().Id != npc.Id || changed.Entities[0].Properties.Keys.Single() != BaseAttributes.DetailsFieldNumber)
+                {
+                    throw new Exception("公开属性改变时应只传送对应实体。");
+                }
+
+                request.AfterFrame = changed.Frame;
+                await entities.DestroyAsync(npc.Id);
+                var left = await CallAsync(methods, request);
+                var recovered = await CallAsync(methods, request);
+                if (left.Removed.Single() != npc.Id || recovered.BaseFrame != 0 || recovered.Entities.Single().Id != first.Id)
+                {
+                    throw new Exception("离场必须移除实体，缺帧必须恢复完整视野。");
+                }
+
                 var rejected = await DispatchAsync(methods, request, ProcessType.BaseSvr);
                 request.Version = second.Visit.Version;
                 var stale = await DispatchAsync(methods, request, ProcessType.GateSvr);
