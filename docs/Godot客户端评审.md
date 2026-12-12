@@ -3,8 +3,8 @@
 桌面主入口为 [Godot 工程](../code/client/godot/project.godot)。本轮提交在 `codex/review-integration`，起点为多人农场首轮评审提交 `c1f328e`。只看本轮可以用以下命令。
 
 ```powershell
-git log --reverse --oneline c1f328e..HEAD
-git diff --stat c1f328e..HEAD
+git log --reverse --oneline c1f328e..9c0df6f
+git diff --stat c1f328e..9c0df6f
 ```
 
 ## 试玩
@@ -44,4 +44,4 @@ git diff --stat c1f328e..HEAD
 - Windows 上已编译 Godot 和浏览器客户端。Godot 已完成资源导入、无窗口启动、实际渲染，并验证脚本成功和指定无效编辑器路径时的退出码。
 - 使用本机临时 Gate 验证了两个玩家同屏、注册建角、移动、进出院子、个人田和共耕地播种、雨天自动浇水、晴天手动浇水、进矿洞和攻击。
 - `--client-session` 通过真实 WebSocket 和内存节点验证双人增量同步、切场、背包、种植与组队入场。`--client-community <mongod.exe 路径>` 使用临时 MongoDB 验证好友、私聊、拜访、共耕授权和收回。后者覆盖业务会话，未逐项操作社交界面。
-- Godot 仍未覆盖网页端的全部功能。剧情任务面板、集市、公会、邮件、活动及码头建设等功能仍在 [浏览器调试端](../code/client/app/) 验证。未跑全量回归、跨机器联机或压力测试，也未打包独立发行版。
+- 首轮截至 `9c0df6f`。后续的剧情任务、交易、公会、邮件、活动、码头建设、自动收信与本地临时库入口见 [Godot 完整迁移](Godot完整迁移.md)。浏览器调试端继续保留。

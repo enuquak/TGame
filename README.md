@@ -24,14 +24,15 @@ TGame 是一个 C# 联机游戏引擎项目。桌面客户端采用 Godot .NET�
 
 Windows 使用 [Godot 4.7.2 .NET](https://godotengine.org/download/archive/4.7.2-stable/)、.NET 10 SDK 和 PowerShell 7。把包含控制台程序和 `GodotSharp` 的解压目录放在仓库的 `.local/Godot/`，或用环境变量 `TGAME_GODOT` 指定控制台程序的完整路径。
 
-双击 [Start-Client.bat](tools/scripts/Start-Client.bat) 可以本机试玩。没有指定 Gate 时，脚本会启动临时服务，账号和存档随窗口关闭清空。使用真实存档时，先启动服务器，再把 GateSvr 的 `BROWSER_LISTEN` 地址传给 `-Gate` 或环境变量 `TGAME_GATE`。
+双击 [Start-Client.bat](tools/scripts/Start-Client.bat) 使用内存试玩。传入 `-Mongo` 和本机 `mongod.exe` 路径可开启完整试玩，包括好友、公会、交易、邮件和活动榜。两种试玩都会随首个客户端退出而清空数据。请使用临时账号。使用持久化存档时，先启动服务器，再把 GateSvr 的 `BROWSER_LISTEN` 地址传给 `-Gate` 或环境变量 `TGAME_GATE`。
 
 ```powershell
 .\tools\scripts\Start-Client.bat
+.\tools\scripts\Start-Client.bat -Mongo 'C:\Program Files\MongoDB\Server\8.3\bin\mongod.exe'
 .\tools\scripts\Start-Client.bat -Gate 'http://127.0.0.1:<本轮端口>/'
 ```
 
-编辑器入口是 [project.godot](code/client/godot/project.godot)。按 WASD 移动，E 互动，F 打开菜圃。详见 [Godot 试玩和评审指南](docs/Godot客户端评审.md)。
+编辑器入口是 [project.godot](code/client/godot/project.godot)。按 WASD 移动，用 E 或鼠标互动，J 打开手册，B 查看背包，F 打开菜圃，C 组队聊天。详见 [完整试玩与评审顺序](docs/Godot完整迁移.md) 和 [首轮分层说明](docs/Godot客户端评审.md)。
 
 ## 打开浏览器调试客户端
 
