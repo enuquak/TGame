@@ -45,10 +45,10 @@ public sealed class GateChannel(Uri address) : IDisposable
     // 场景采样和动作、主通道查询和切场都可能交错，每条连接同时只收发一对帧。
     public async Task<JsonObject> CallAsync(string op, JsonObject data, CancellationToken token)
     {
-        await calls.WaitAsync(token);
+        await calls.WaitAsync(token).ConfigureAwait(false);
         try
         {
-            return await ExchangeAsync(op, data, token);
+            return await ExchangeAsync(op, data, token).ConfigureAwait(false);
         }
         finally
         {
@@ -67,16 +67,16 @@ public sealed class GateChannel(Uri address) : IDisposable
         {
             if (socket.State == WebSocketState.None)
             {
-                await socket.ConnectAsync(address, deadline.Token);
+                await socket.ConnectAsync(address, deadline.Token).ConfigureAwait(false);
             }
 
             var payload = JsonSerializer.SerializeToUtf8Bytes(request, WireJson.Default.JsonObject);
-            await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, deadline.Token);
+            await socket.SendAsync(payload.AsMemory(), WebSocketMessageType.Text, true, deadline.Token).ConfigureAwait(false);
             using var message = new MemoryStream();
             ValueWebSocketReceiveResult frame;
             do
             {
-                frame = await socket.ReceiveAsync(buffer.AsMemory(), deadline.Token);
+                frame = await socket.ReceiveAsync(buffer.AsMemory(), deadline.Token).ConfigureAwait(false);
                 if (frame.MessageType != WebSocketMessageType.Text || message.Length + frame.Count > MaxMessageBytes)
                 {
                     throw new InvalidDataException("Gate 已断开或回报格式错误。");
