@@ -18,7 +18,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
         var configuration = TestNodes.LoadConfiguration();
         var first = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), services.Ids);
         var second = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2), services.Ids);
-        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 3), services.Ids);
+        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 3), services.Ids, rejectFirst: true);
         await using var firstApp = await StartAsync(first, stop);
         await using var secondApp = await StartAsync(second, stop);
         await using var thirdApp = await StartAsync(third, stop);
@@ -49,6 +49,9 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
             await extra.Handshaken.Task.WaitAsync(stop);
             await node.FirstLinks.WaitAsync(stop);
             changes.Writer.TryWrite([router1, router2, router3]);
+            // 对端队列满只结束本次连接，不需要新的发现快照就能重连。
+            var rejected = await third.Connections.Reader.ReadAsync(stop);
+            await rejected.Closed.Task.WaitAsync(stop);
             var late = await third.Connections.Reader.ReadAsync(stop);
             await late.Handshaken.Task.WaitAsync(stop);
             if (!node.Ready)
@@ -135,7 +138,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
     }
 }
 
-internal sealed class DiscoveryPeer(string name, IdGenerator ids) : ServerLink.ServerLinkBase
+internal sealed class DiscoveryPeer(string name, IdGenerator ids, bool rejectFirst = false) : ServerLink.ServerLinkBase
 {
     internal sealed class Connection
     {
@@ -165,6 +168,12 @@ internal sealed class DiscoveryPeer(string name, IdGenerator ids) : ServerLink.S
                     frame.Reply.Error?.StatusCode != (int)StatusCode.Unimplemented)
                 {
                     throw new InvalidDataException("Expected an unimplemented reply after the process handshake.");
+                }
+
+                if (rejectFirst)
+                {
+                    rejectFirst = false;
+                    throw new RpcException(new Status(StatusCode.ResourceExhausted, "Peer request queue is full."));
                 }
 
                 connection.Handshaken.TrySetResult();
