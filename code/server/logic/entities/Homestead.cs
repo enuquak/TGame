@@ -32,17 +32,24 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
                 continue;
             }
 
-            // 上次操作日的手动浇水和降雨只算一次，离线时按区间统计雨天。
-            long wet = Farm.Weather?.CountRain(tile.Day, day) ?? 0;
-            if (tile.Watered && !Farm.RainsOn(tile.Day))
+            // 建拆水塔前会先结算旧布局，当前布局只影响之后的日界。
+            long wet = day - tile.Day;
+            if (!Irrigated(tile))
             {
-                wet++;
+                wet = Farm.Weather?.CountRain(tile.Day, day) ?? 0;
+                if (tile.Watered && !Farm.RainsOn(tile.Day))
+                {
+                    wet++;
+                }
             }
             tile.Growth = (int)Math.Min(Farm.Crops[tile.Crop].GrowthDays, tile.Growth + wet);
             tile.Day = day;
             tile.Watered = false;
         }
     }
+
+    private bool Irrigated(LandTile tile) => Farm.WaterTower is { } tower &&
+        state.Tiles.Any(t => t.Ground == Ground.Tower && Math.Abs(t.X - tile.X) + Math.Abs(t.Y - tile.Y) <= tower.Radius);
 
     private bool CanWork(string actor) => actor == owner || state.Helpers.Contains(actor);
 
@@ -56,7 +63,7 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         foreach (var tile in state.Tiles)
         {
             var display = tile.Clone();
-            display.Watered |= tile.Crop.Length > 0 && Farm.RainsOn(day);
+            display.Watered |= tile.Crop.Length > 0 && (Farm.RainsOn(day) || Irrigated(tile));
             view.Tiles.Add(display);
         }
         view.CanWork = CanWork(actor);
@@ -68,6 +75,10 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         {
             view.Helpers.Add(state.Helpers);
             view.Capacity = Farm.MemberLimit;
+            if (Farm.WaterTower is { } tower)
+            {
+                view.Tower = new TowerPlan { Material = tower.Material, Cost = tower.Cost, Radius = tower.Radius };
+            }
         }
         foreach (var (key, crop) in Farm.Crops)
         {
@@ -98,7 +109,7 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
             return false;
         }
         if (!CanWork(request.Actor) ||
-            (request.Actor != owner && cmd.Action is LandAction.AddMember or LandAction.RemoveMember or LandAction.Clear))
+            (request.Actor != owner && cmd.Action is LandAction.AddMember or LandAction.RemoveMember or LandAction.Clear or LandAction.BuildTower))
         {
             throw Error(StatusCode.PermissionDenied, "没有此项共耕权限。");
         }
@@ -185,7 +196,10 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         }
         if (cmd.Action == LandAction.Water)
         {
-            if (tile.Watered || Farm.RainsOn(day) || tile.Growth >= crop.GrowthDays)
+            if (tile.Watered ||
+                Farm.RainsOn(day) ||
+                Irrigated(tile) ||
+                tile.Growth >= crop.GrowthDays)
             {
                 throw Error(StatusCode.FailedPrecondition, "今天无需浇水。");
             }
@@ -267,8 +281,18 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
             LandAction.Till => Ground.Soil,
             LandAction.Pave => Ground.Path,
             LandAction.PlaceJar when Farm.JarRecipes.Count > 0 => Ground.Jar,
+            LandAction.BuildTower when Farm.WaterTower != null => Ground.Tower,
             _ => throw Error(StatusCode.FailedPrecondition, "请选择可用的改造方式。")
         };
+        if (ground == Ground.Tower)
+        {
+            var tower = Farm.WaterTower!;
+            if (Balance(tower.Material) < tower.Cost)
+            {
+                throw Error(StatusCode.FailedPrecondition, "公仓建造材料不足。");
+            }
+            state.Stock[tower.Material] -= tower.Cost;
+        }
         state.Tiles.Add(new LandTile { X = cell.X, Y = cell.Y, Ground = ground });
     }
 }

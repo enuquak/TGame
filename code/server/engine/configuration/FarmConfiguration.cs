@@ -5,6 +5,13 @@ using System.IO;
 
 namespace TGame;
 
+public sealed record WaterTowerOptions
+{
+    public string Material { get; init; } = "";
+    public int Cost { get; init; }
+    public int Radius { get; init; }
+}
+
 public sealed record FarmCropOptions
 {
     public string SeedItem { get; init; } = "";
@@ -21,6 +28,7 @@ public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotC
 {
     public int MemberLimit { get; init; }
     public int GuildHallBuilders { get; init; }
+    public WaterTowerOptions? WaterTower { get; init; }
     public const int DefaultSeasonDays = 7;
     public int SeasonDays { get; init; } = DefaultSeasonDays;
     public FarmWeatherCycle? Weather { get; init; }
@@ -42,6 +50,7 @@ public sealed partial class ServerConfiguration
         public int PlotCount { get; init; }
         public int MemberLimit { get; init; } = 1;
         public int GuildHallBuilders { get; init; }
+        public WaterTowerOptions? WaterTower { get; init; }
         public int? SeasonDays { get; init; }
         public int DaySeconds { get; init; }
         public string[]? WeatherCycle { get; init; }
@@ -113,13 +122,20 @@ public sealed partial class ServerConfiguration
         }
 
         var meals = ParseMeals(document.Meals, itemIds);
+        var recipes = ParseJarRecipes(document, crops, itemIds);
+        if (document.WaterTower is { } tower &&
+            (tower.Cost < 1 || tower.Radius < 1 || !recipes.Values.Any(recipe => recipe.ProductItem == tower.Material)))
+        {
+            throw new InvalidDataException("水塔需要公仓加工品、正数造价和灌溉范围。");
+        }
         return new FarmOptions(document.Scene, point, document.PlotCount, document.DaySeconds,
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
             MemberLimit = document.MemberLimit,
             GuildHallBuilders = document.GuildHallBuilders,
             SeasonDays = document.SeasonDays ?? FarmOptions.DefaultSeasonDays,
-            JarRecipes = ParseJarRecipes(document, crops, itemIds),
+            JarRecipes = recipes,
+            WaterTower = document.WaterTower,
             Furnace = ParseFurnace(document.Furnace),
             Pickaxe = ParsePickaxe(document.Pickaxe),
             Sprinkler = ParseSprinkler(document.Sprinkler, document.PlotCount),

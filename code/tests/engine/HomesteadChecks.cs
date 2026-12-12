@@ -98,6 +98,36 @@ internal static class HomesteadChecks
         plant.X = plot.X;
         plant.Crop = "green_bean";
         land = await Use(plant);
+        clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(3 * config.Farm.DaySeconds);
+        var tower = Act(LandAction.BuildTower);
+        tower.X = 3;
+        land = await Use(tower);
+        if (!land.Tiles.Single(t => t.X == plot.X).Watered ||
+            land.Recipes.Single(r => r.ProductItem == land.Tower.Material).Stock != 0 ||
+            !land.Equals(await Use(tower)))
+        {
+            throw new Exception("建造水塔应只扣一份材料，并自动浇灌相邻土地。");
+        }
+        tower = Act(LandAction.BuildTower);
+        tower.X = 4;
+        tower.RequestId = "another";
+        await Reject(StatusCode.FailedPrecondition, () => Use(tower));
+        clock.Now = clock.Now.AddSeconds(config.Farm.DaySeconds);
+        clear = Act(LandAction.Clear);
+        clear.X = 3;
+        land = await Use(clear);
+        var bean = land.Tiles.Single(t => t.X == plot.X);
+        if (bean.Growth != 2 || bean.Watered)
+        {
+            throw new Exception("拆除水塔不能撤销已经完成的跨日灌溉。");
+        }
+        harvest = Act(LandAction.Harvest);
+        harvest.X = plot.X;
+        land = await Use(harvest);
+        plant = Act(LandAction.Plant);
+        plant.X = plot.X;
+        plant.Crop = "green_bean";
+        land = await Use(plant);
         foreach (var (index, name) in new[] { (1, "夏"), (2, "秋"), (3, "冬"), (4000, "春") })
         {
             clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(index * season * config.Farm.DaySeconds);

@@ -19,12 +19,14 @@ enum LandAction {
   LAND_ACTION_PLACE_JAR = 10;
   LAND_ACTION_START_JAR = 11;
   LAND_ACTION_COLLECT_JAR = 12;
+  LAND_ACTION_BUILD_TOWER = 13;
 }
 enum Ground {
   GROUND_EMPTY = 0;
   GROUND_SOIL = 1;
   GROUND_PATH = 2;
   GROUND_JAR = 3;
+  GROUND_TOWER = 4;
 }
 message LandCommand {
   LandAction action = 1;
@@ -74,6 +76,12 @@ message LandView {
   repeated FarmJarRecipeView recipes = 9;
   int64 now = 10;
   string calendar = 11;
+  TowerPlan tower = 12;
+}
+message TowerPlan {
+  string material = 1;
+  int32 cost = 2;
+  int32 radius = 3;
 }
 message FarmStock {
   string crop = 1;

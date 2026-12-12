@@ -4,6 +4,8 @@ farm:
   plotCount: 4
   memberLimit: 4
   guildHallBuilders: 2
+  # 用一份腌菜换取一座水塔。灌溉范围按横纵格数之和计算。
+  waterTower: { material: pickled_radish, cost: 1, radius: 1 }
   furnace: { oreItem: copper_ore, barItem: copper_bar, oreCost: 2, days: 1 }
   pickaxe: { barItem: copper_bar, cost: 2 }
   sprinkler: { barItem: copper_bar, cost: 1, plots: [1, 2] }
