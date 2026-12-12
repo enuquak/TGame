@@ -75,10 +75,10 @@ public sealed class ServerGroup
 {
     public const string SectionName = "processes";
 
-    private readonly Dictionary<string, int> configuredCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<ProcessType, int> configuredCounts = new();
     public IReadOnlyList<ServerProcess> Processes { get; }
 
-    public int GetStartupMinimum(ProcessType type) => configuredCounts[type.ToString()];
+    public int GetStartupMinimum(ProcessType type) => configuredCounts[type];
 
     public ServerGroup(IReadOnlyDictionary<ProcessType, int> counts)
     {
@@ -96,7 +96,7 @@ public sealed class ServerGroup
                 throw new InvalidDataException($"Invalid or missing process count for {type}.");
             }
 
-            configuredCounts.Add(type.ToString(), count);
+            configuredCounts.Add(type, count);
             for (int index = 0; index < count; index++)
             {
                 var process = new ServerProcess(type, index + 1);
