@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using TGame.Business;
+using TGame.Client.Engine;
 
 namespace TGame.Client;
 
@@ -73,7 +74,17 @@ public sealed partial class GameSession
         }
 
         var op = target.Kind == ActorKind.Monster ? GateOperation.Attack : GateOperation.Interact;
-        var reply = await scene!.CallAsync(op, command, stop);
+        JsonObject reply;
+        try
+        {
+            reply = await scene!.CallAsync(op, command, stop);
+        }
+        catch (GateRejectedException error) when (error.Message is "ResourceExhausted" or "AlreadyExists" or "InvalidArgument" or "FailedPrecondition")
+        {
+            pending.Remove(target.Id);
+            throw;
+        }
+
         if (Wire.Text(reply, "version") != Entry.Version ||
             Wire.Text(reply, "targetId") != target.Id ||
             Wire.Text(reply, "requestId") != id)
