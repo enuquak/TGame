@@ -30,6 +30,7 @@ public partial class Main
         {
             Choice("进入小院", () => Travel(yard: true));
             Choice("农舍商店与工坊", Workshop);
+            Choice("丰收集市", () => Fair());
         }
         foreach (var plot in land.Plots)
         {
