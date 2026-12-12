@@ -50,6 +50,7 @@ internal static class ClientSessionChecks
         await host.FarmAsync(FarmOperation.Claim);
         var market = await guest.MarketAsync();
         var stock = (await host.InventoryAsync()).Inventory.Items.First(row => row.ItemId != market.Currency);
+        var initial = await guest.InventoryAsync();
         var sale = await host.MarketAsync(MarketAction.List, item: stock.ItemId, quantity: 1, price: 2);
         var order = (await guest.MarketAsync()).Orders.Single(row => row.Id == sale.Orders.Single().Id);
         var bought = await guest.MarketAsync(MarketAction.Buy, orderId: order.Id);
@@ -58,6 +59,17 @@ internal static class ClientSessionChecks
         if (bought.Orders.Single().Stage != MarketStage.Sold || supplied.Orders.Single().Stage != MarketStage.Sold)
         {
             throw new Exception("出售或求购未完成结算。");
+        }
+
+        var listing = await host.MarketAsync(MarketAction.List, item: stock.ItemId, quantity: 1, price: 2);
+        var cancel = await host.MarketAsync(MarketAction.Cancel, orderId: listing.Orders.Single().Id);
+        var final = await guest.InventoryAsync();
+        if (cancel.Orders.Single().Stage != MarketStage.Cancelled ||
+            (await host.InventoryAsync()).Stock(stock.ItemId) != stock.Quantity ||
+            final.Stock(stock.ItemId) != initial.Stock(stock.ItemId) ||
+            final.Stock(market.Currency) != initial.Stock(market.Currency) - 1)
+        {
+            throw new Exception("成交、反向交货和撤单后背包未对账。");
         }
 
         await host.GuildAsync(GuildOperation.Transfer, guild.GuildId, target: guest.Entry.BaseId);
@@ -110,6 +122,12 @@ internal static class ClientSessionChecks
         if (guest.Yard.CanWork)
         {
             throw new Exception("收回授权后仍有共耕权限。");
+        }
+        await guest.TravelAsync();
+        await host.RespondAsync((await host.FriendsAsync()).Entries.Single(), FriendOperation.Remove);
+        if ((await guest.FriendsAsync()).Entries.Count != 0)
+        {
+            throw new Exception("解除好友后仍有好友记录。");
         }
     }
 
