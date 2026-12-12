@@ -39,6 +39,7 @@ public partial class Main
         {
             await game.MailAsync(MailOperation.Read, letter.Id);
         }
+        var bag = letter.Quantity > 0 ? await game.InventoryAsync() : null;
         OpenSheet("信件");
         var sender = letter.Sender.Length == 0 ? "系统" : letter.Sender;
         Line($"{letter.Subject}\n来自    {sender}");
@@ -47,10 +48,9 @@ public partial class Main
         {
             Choice("回复", () => Compose(letter.Sender));
         }
-        if (letter.Quantity > 0)
+        if (bag != null)
         {
-            var bag = await game.InventoryAsync();
-            var item = bag.Catalog.Names.GetValueOrDefault(letter.ItemId, letter.ItemId);
+            var item = bag.ItemName(letter.ItemId);
             Line($"附件    {item} × {letter.Quantity}");
             if (letter.Claimed)
             {

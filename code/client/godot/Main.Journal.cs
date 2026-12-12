@@ -15,8 +15,8 @@ public partial class Main
         {
             Choice("确认上次操作", () => Run(async () =>
             {
-                await game.ConfirmAsync();
                 CloseSheet();
+                await game.ConfirmAsync();
                 Notice("操作已确认，请重新打开对应面板查看结果。");
             }));
         }
@@ -24,18 +24,15 @@ public partial class Main
         if (game.InWorld)
         {
             Choice("河湾地图与钓讯", Guidebook);
-        }
-        if (!game.Entry.IsYard)
-        {
-            Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
-        }
-        if (game.InWorld)
-        {
             Choice(map.Outline == null ? "显示世界分块" : "隐藏世界分块", () => Run(async () =>
             {
                 map.Outline = map.Outline == null ? await game.WorldBlocksAsync() : null;
                 CloseSheet();
             }));
+        }
+        if (!game.Entry.IsYard)
+        {
+            Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
         }
         if (IsDemo)
         {
@@ -66,7 +63,7 @@ public partial class Main
             var target = row.TargetName;
             if (target.Length == 0)
             {
-                target = bag.Catalog.Names.GetValueOrDefault(row.TargetId, row.TargetId);
+                target = bag.ItemName(row.TargetId);
             }
             var objective = row.Source switch
             {

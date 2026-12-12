@@ -7,9 +7,9 @@ public partial class Main
     private void Activities(string season = "", string cursor = "") => Run(async () =>
     {
         var page = await game.ActivitiesAsync(season, cursor);
-        OpenSheet("活动排行榜");
         if (page.Seasons.Count == 0)
         {
+            OpenSheet("活动排行榜");
             Line("暂时没有活动");
             Choice("刷新", () => Activities());
             return;
@@ -17,20 +17,20 @@ public partial class Main
 
         var current = page.Seasons.FirstOrDefault(row => row.Key == page.Season) ?? throw Wire.Missing("season");
         var bag = await game.InventoryAsync();
-        string Name(string id) => bag.Catalog.Names.GetValueOrDefault(id, id);
+        OpenSheet("活动排行榜");
         var state = current.Phase switch
         {
             ActivityPhase.Open => "进行中",
             ActivityPhase.Upcoming => "未开始",
             _ => "已结束"
         };
-        Line($"{current.Name}    ·    {state}\n每采集 1 份{Name(current.ItemId)}得 {current.PointsPerUnit} 分");
+        Line($"{current.Name}    ·    {state}\n每采集 1 份{bag.ItemName(current.ItemId)}得 {current.PointsPerUnit} 分");
         var start = DateTimeOffset.FromUnixTimeMilliseconds(current.Start);
         var end = DateTimeOffset.FromUnixTimeMilliseconds(current.End);
         Line($"开始    {start:yyyy-MM-dd HH:mm} UTC\n结束    {end:yyyy-MM-dd HH:mm} UTC");
         foreach (var reward in current.Rewards)
         {
-            Line($"前 {reward.ThroughRank} 名    {Name(reward.ItemId)} × {reward.Quantity}");
+            Line($"前 {reward.ThroughRank} 名    {bag.ItemName(reward.ItemId)} × {reward.Quantity}");
         }
         if (page.Mine is { } mine)
         {
