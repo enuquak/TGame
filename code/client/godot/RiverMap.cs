@@ -17,7 +17,7 @@ public partial class RiverMap : Control
     private readonly Texture2D field = GD.Load<Texture2D>("res://art/fieldkit.png");
     private readonly Texture2D village = GD.Load<Texture2D>("res://art/village.png");
     private readonly Texture2D garden = GD.Load<Texture2D>("res://art/garden.png");
-    private readonly Dictionary<string, Vector2> before = [];
+    private readonly Dictionary<string, SceneEntity> before = [];
     private GameSession game = null!;
     private SceneSnapshot? frame;
     private Vector2 camera;
@@ -38,14 +38,15 @@ public partial class RiverMap : Control
             {
                 foreach (var actor in frame.Entities)
                 {
-                    before[actor.Id] = PositionOf(actor);
+                    before[actor.Id] = actor;
                 }
-                var moving = session.View.Entities.Any(actor =>
-                    before.TryGetValue(actor.Id, out var from) && from != PositionOf(actor));
+                ObserveHits(frame, session.View);
+                var moving = session.View.Entities.Any(Moved);
                 progress = moving ? 0 : 1;
             }
             else
             {
+                hits.Clear();
                 Facing = new Vector2I(0, -1);
                 progress = 1;
             }
@@ -56,8 +57,9 @@ public partial class RiverMap : Control
 
     public override void _Process(double delta)
     {
-        if (Visible && progress < 1)
+        if (IsVisibleInTree() && (progress < 1 || hits.Count > 0))
         {
+            hits.RemoveAll(hit => hit.Age >= 1);
             progress = Mathf.Min(1, progress + (float)delta * 1000 / GameSession.SampleMilliseconds);
             QueueRedraw();
         }
@@ -78,10 +80,13 @@ public partial class RiverMap : Control
 
     private static Vector2 PositionOf(SceneEntity actor) => new((float)actor.X, -(float)actor.Y);
 
+    private bool Moved(SceneEntity actor) =>
+        before.TryGetValue(actor.Id, out var old) && (old.X != actor.X || old.Y != actor.Y);
+
     private Vector2 Animated(SceneEntity actor)
     {
         var position = PositionOf(actor);
-        return before.TryGetValue(actor.Id, out var start) ? start.Lerp(position, progress) : position;
+        return before.TryGetValue(actor.Id, out var start) ? PositionOf(start).Lerp(position, progress) : position;
     }
 
     private Vector2 CellAt(int x, int y) => camera + new Vector2(x, -y) * Cell;
@@ -140,6 +145,7 @@ public partial class RiverMap : Control
             }
         }
         DrawActor(frame.Self);
+        DrawHits();
         if (Spotlight)
         {
             DrawCircle(Size / 2, 155, new Color("ffec8b42"));
@@ -208,7 +214,7 @@ public partial class RiverMap : Control
             position.X -= Cell;
         }
         var body = position;
-        if (before.TryGetValue(actor.Id, out var old) && old != PositionOf(actor))
+        if (Moved(actor))
         {
             body.Y -= Mathf.Sin(progress * Mathf.Pi) * 6;
         }
