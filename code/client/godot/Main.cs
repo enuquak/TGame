@@ -145,9 +145,14 @@ public partial class Main : Control
         }
         catch (GateRejectedException error)
         {
+            if (play.Visible && game.NeedsConfirmation)
+            {
+                Notice("结果待确认，请打开手册按原请求重试。");
+                return;
+            }
             Notice(error.Message switch
             {
-                "AlreadyExists" => "账号或角色名已存在。",
+                "AlreadyExists" => play.Visible ? "该记录已存在，请刷新。" : "账号或角色名已存在。",
                 "Unauthenticated" => "账号或密码不正确。",
                 "InvalidArgument" => "请检查输入内容。",
                 "PermissionDenied" => "当前操作没有权限。",
@@ -162,7 +167,7 @@ public partial class Main : Control
         }
         catch (Exception error) when (error is WebSocketException or IOException or InvalidDataException or JsonException)
         {
-            Notice($"连接或回执异常，{error.Message}");
+            Notice(error is InvalidDataException ? error.Message : $"连接或回执异常，{error.Message}");
         }
         finally
         {

@@ -24,7 +24,6 @@ public sealed partial class GameSession
         };
         if (action != FarmOperation.Read)
         {
-            data["requestId"] = RequestId();
             data["expectedRevision"] = Farm!.Revision;
             data["plot"] = plot;
             data["crop"] = crop;
@@ -34,7 +33,9 @@ public sealed partial class GameSession
             }
         }
 
-        var result = await scene!.CallAsync(GateOperation.Farm, data, stop);
+        var result = action == FarmOperation.Read
+            ? await scene!.CallAsync(GateOperation.Farm, data, stop)
+            : await WriteAsync(scene!, GateOperation.Farm, data);
         FarmLand? farm = Entry.IsYardGuest
             ? result.Deserialize(FarmJson.Default.GuestFarmView)
             : result.Deserialize(FarmJson.Default.FarmView);
@@ -51,11 +52,21 @@ public sealed partial class GameSession
     public async Task LandAsync(LandAction action = LandAction.Inspect, int x = 0, int y = 0,
         string crop = "", string member = "")
     {
-        var result = await scene!.CallAsync(GateOperation.Land, new()
+        var data = new JsonObject
         {
             ["version"] = Entry.Version, ["action"] = action.ToString(), ["x"] = x, ["y"] = y,
-            ["revision"] = Yard?.Revision ?? 0, ["requestId"] = RequestId(), ["crop"] = crop, ["member"] = member
-        }, stop);
+            ["revision"] = Yard?.Revision ?? 0, ["crop"] = crop, ["member"] = member
+        };
+        JsonObject result;
+        if (action == LandAction.Inspect)
+        {
+            data["requestId"] = RequestId();
+            result = await scene!.CallAsync(GateOperation.Land, data, stop);
+        }
+        else
+        {
+            result = await WriteAsync(scene!, GateOperation.Land, data);
+        }
         if (Wire.Text(result, "owner") != Entry.YardOwner)
         {
             throw Wire.Missing("owner");

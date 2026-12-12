@@ -11,6 +11,15 @@ public partial class Main
             return;
         }
         OpenSheet("河湾手册");
+        if (game.NeedsConfirmation)
+        {
+            Choice("确认上次操作", () => Run(async () =>
+            {
+                await game.ConfirmAsync();
+                CloseSheet();
+                Notice("操作已确认，请重新打开对应面板查看结果。");
+            }));
+        }
         Choice("章节与任务", Journal);
         if (!game.Entry.IsYard)
         {

@@ -70,6 +70,10 @@ public sealed partial class GameSession : IDisposable
 
     public async Task TravelAsync(bool yard = false, string partyCode = "", string owner = "")
     {
+        if (unconfirmed?.Channel == scene)
+        {
+            throw new InvalidDataException("切场前请在手册中确认上一笔场景操作。");
+        }
         var op = InWorld ? GateOperation.EnterDungeon : GateOperation.ExitDungeon;
         var data = new JsonObject { ["version"] = Entry.Version, ["requestId"] = RequestId() };
         if (yard)
