@@ -42,6 +42,7 @@ message ReleaseScenePlayer {
 }
 
 message EnterDungeon {
+  string party_code = 5;
   string yard_owner = 4;
   string dungeon = 1;
   string version = 2;
@@ -92,6 +93,7 @@ message SceneAdmission {
 
 // Base 将请求发送到目标场景入口，SceneSvr 只移交本机已绑定的 Soul。
 message TransferPlayer {
+  string party_code = 10;
   string yard_owner = 8;
   // 好友关系已撤销时，仅可确认此前已提交的同一请求。
   bool yard_receipt_only = 9;

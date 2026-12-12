@@ -323,7 +323,7 @@ internal static class GateWebSocketChecks
             });
         }
 
-        public Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop)
+        public Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop, string partyCode = "")
         {
             Check(current.SessionId == session && current.Player == player, "change scope");
             if (++Changes == 1)

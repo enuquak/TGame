@@ -11,10 +11,18 @@ public sealed record GateCombat(int Hp, int MaxHp, bool Down,
 {
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RetryToken { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? PartyCode { get; init; }
+    public int PartySize { get; init; }
 
     internal static GateCombat? From(ChallengeCombat? state) => state == null ? null : new(
         state.Hp, state.MaxHp, state.Down,
-        ReadWarning(state.Warning)) { RetryToken = state.HasRetryToken ? state.RetryToken : null };
+        ReadWarning(state.Warning))
+    {
+        RetryToken = state.HasRetryToken ? state.RetryToken : null,
+        PartyCode = state.HasPartyCode ? state.PartyCode : null,
+        PartySize = state.PartySize
+    };
 
     private static GateWarning? ReadWarning(StrikeWarning? warning)
     {

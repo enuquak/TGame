@@ -64,7 +64,8 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         }
 
         soul.ApplyCombatStats(request.Combat);
-        var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop, request.YardOwner, request.YardReceiptOnly);
+        var visit = await soul.TransferAsync(point, request.Version, request.RequestId, stop,
+            request.YardOwner, request.YardReceiptOnly, request.PartyCode);
         var yardOwner = request.YardOwner.Length > 0 ? request.YardOwner : soul.BaseId;
         return new SceneAdmission
         {

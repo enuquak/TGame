@@ -18,7 +18,7 @@ internal sealed partial class GateMainSession
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
     private sealed record RetryWave(string Version, string RequestId, string RetryToken);
     private sealed record Move(double Dx, double Dy, long Sequence, string Version, long AfterFrame = 0);
-    private sealed record Change(string Version, string RequestId);
+    private sealed record Change(string Version, string RequestId, string PartyCode = "");
     private sealed record YardChange(string Version, string RequestId, string Owner = "");
     private sealed record Transition(Change Request, SceneKind Target, bool Yard, string Owner);
 
@@ -52,6 +52,10 @@ internal sealed partial class GateMainSession
         else
         {
             change = request.Read<Change>();
+            if (change.PartyCode.Length > 0 && target != SceneKind.Dungeon)
+            {
+                throw GateWire.Invalid();
+            }
         }
         GateWire.Required(change.RequestId);
         var transition = new Transition(change, target, yard, owner);
@@ -80,7 +84,7 @@ internal sealed partial class GateMainSession
             }
             else
             {
-                next = await backend.ChangeSceneAsync(scene, target, change.RequestId, stop);
+                next = await backend.ChangeSceneAsync(scene, target, change.RequestId, stop, change.PartyCode);
             }
         }
         catch (RpcException error) when (error.StatusCode is StatusCode.InvalidArgument or StatusCode.PermissionDenied or StatusCode.FailedPrecondition)

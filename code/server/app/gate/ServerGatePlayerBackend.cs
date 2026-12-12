@@ -126,14 +126,17 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
             configuration.MainScene, stop);
     }
 
-    public Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop)
+    public Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop, string partyCode = "")
     {
         var request = new PlayerSceneRequest();
         SceneDefinition? destination;
         if (target == SceneKind.Dungeon)
         {
             destination = configuration.DefaultDungeon;
-            request.EnterDungeon = new EnterDungeon { Version = current.Destination.Version, RequestId = requestId };
+            request.EnterDungeon = new EnterDungeon
+            {
+                Version = current.Destination.Version, RequestId = requestId, PartyCode = partyCode
+            };
         }
         else
         {

@@ -67,7 +67,8 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
                 receiptOnly = true;
             }
         }
-        return await TransferAsync(player, dungeon, request.Version, request.RequestId, stop, request.YardOwner, receiptOnly);
+        return await TransferAsync(player, dungeon, request.Version, request.RequestId, stop,
+            request.YardOwner, receiptOnly, request.PartyCode);
     }
 
     public Task<SceneAdmission> ExitDungeonAsync(Player player, ExitDungeon request, CancellationToken stop = default) =>
@@ -77,7 +78,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
         throw new RpcException(new Status(StatusCode.Unavailable, "No main scene is configured."));
 
     private Task<SceneAdmission> TransferAsync(Player player, SceneDefinition target, string version, string requestId,
-        CancellationToken stop, string yardOwner = "", bool yardReceiptOnly = false)
+        CancellationToken stop, string yardOwner = "", bool yardReceiptOnly = false, string partyCode = "")
     {
         if (!IdText.IsValid(version) || string.IsNullOrWhiteSpace(requestId))
         {
@@ -86,6 +87,7 @@ public sealed class PlayerSceneEntry(ServerConfiguration configuration, ISceneDi
 
         return CallEntryAsync(player, target, location => new TransferPlayer
         {
+            PartyCode = partyCode,
             YardOwner = yardOwner,
             YardReceiptOnly = yardReceiptOnly,
             BaseId = player.BaseId,

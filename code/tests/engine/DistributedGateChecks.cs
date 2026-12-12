@@ -395,6 +395,28 @@ internal static class DistributedGateChecks
             {
                 throw new Exception("重新挑战未获新实例、有效票据与首波。");
             }
+
+            using var partner = await ConnectAsync("/play/main");
+            var password = Guid.NewGuid().ToString("N");
+            await CallAsync(partner, "register", new { name = "partner", password, requestId = "new" });
+            await CallAsync(partner, "login", new { name = "partner", password });
+            var friend = await CallAsync(partner, "createRole", new { name = "秋叶", requestId = "friend" });
+            var arrival = await CallAsync(partner, "selectRole", new { id = friend.GetProperty("id") });
+            var joined = await CallAsync(partner, "enterDungeon", new
+            {
+                version = arrival.GetProperty("version"), requestId = "join",
+                partyCode = freshFrame.GetProperty("combat").GetProperty("partyCode")
+            });
+            using var shared = await ConnectAsync("/play/scene");
+            var frame = await CallAsync(shared, "attach", new { ticket = joined.GetProperty("ticket") });
+            var party = frame.GetProperty("combat");
+            if (joined.GetProperty("sceneId").GetString() != fresh.GetProperty("sceneId").GetString() ||
+                party.GetProperty("partySize").GetInt32() != 2 ||
+                party.TryGetProperty("partyCode", out _))
+            {
+                throw new Exception("两条独立会话未进入同一副本，或向队友泄露了邀请。");
+            }
+            await partner.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
         }
         await restored.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);
     }

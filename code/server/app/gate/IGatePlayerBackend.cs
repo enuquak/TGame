@@ -68,7 +68,7 @@ public interface IGatePlayerBackend
     // 以会话、旧版本、操作和 requestId 去重；提交后返回不同的十进制字符串版本。
     // InvalidArgument / PermissionDenied / FailedPrecondition 表示确定未提交；
     // 结果未知时返回 Unavailable，并允许按原请求查询或重放。
-    Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop);
+    Task<GateDestination> ChangeSceneAsync(GateSceneCall current, SceneKind target, string requestId, CancellationToken stop, string partyCode = "");
     Task<GateSnapshot> SnapshotAsync(GateSceneCall current, CancellationToken stop);
 
     // Scene 按版本和序号围栏执行，以权威速度 × Gate 核定的 Elapsed 为位移上限，再应用碰撞等规则。
