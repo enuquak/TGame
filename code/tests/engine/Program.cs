@@ -267,6 +267,14 @@ try
         return 0;
     }
 
+    if (args is ["--homestead"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await HomesteadChecks.RunAsync(timeout.Token);
+        Console.WriteLine("PASS --homestead");
+        return 0;
+    }
+
     if (args is ["--farm-yard"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));

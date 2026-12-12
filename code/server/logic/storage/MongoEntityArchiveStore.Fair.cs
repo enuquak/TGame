@@ -64,13 +64,19 @@ internal sealed partial class MongoEntityArchiveStore
         }
     }
 
-    private async Task<bool> WriteFairBoardAsync(string key, long revision, FairBoard board, bool done, CancellationToken stop)
+    private Task<bool> WriteFairBoardAsync(string key, long revision, FairBoard board, bool done, CancellationToken stop)
     {
         var fields = new BsonDocument
         {
-            { "revision", revision + 1 }, { "board", new BsonBinaryData(board.ToByteArray()) },
+            { "board", new BsonBinaryData(board.ToByteArray()) },
             { FairDue, done ? long.MaxValue : board.CloseAt }
         };
+        return WriteRevisionAsync(key, revision, fields, stop);
+    }
+
+    private async Task<bool> WriteRevisionAsync(string key, long revision, BsonDocument fields, CancellationToken stop)
+    {
+        fields.Add("revision", checked(revision + 1));
         var write = new BsonDocument
         {
             { "findAndModify", collection },

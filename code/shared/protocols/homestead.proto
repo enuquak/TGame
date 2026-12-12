@@ -1,0 +1,45 @@
+syntax = "proto3";
+package tgame.business;
+option csharp_namespace = "TGame.Business";
+import "scene.proto";
+
+enum LandAction {
+  LAND_ACTION_UNSPECIFIED = 0;
+  LAND_ACTION_INSPECT = 1;
+  LAND_ACTION_TILL = 2;
+  LAND_ACTION_PAVE = 3;
+  LAND_ACTION_CLEAR = 4;
+}
+enum Ground {
+  GROUND_EMPTY = 0;
+  GROUND_SOIL = 1;
+  GROUND_PATH = 2;
+}
+message LandCommand {
+  LandAction action = 1;
+  sint32 x = 2;
+  sint32 y = 3;
+  int64 revision = 4;
+  string request_id = 5;
+}
+message UseLand {
+  PlayerControl control = 1;
+  string scene_id = 2;
+  string version = 3;
+  LandCommand command = 4;
+}
+message ChangeLand {
+  string owner = 1;
+  string actor = 2;
+  LandCommand command = 3;
+}
+message LandTile {
+  sint32 x = 1;
+  sint32 y = 2;
+  Ground ground = 3;
+}
+message LandView {
+  string owner = 1;
+  int64 revision = 2;
+  repeated LandTile tiles = 3;
+}
