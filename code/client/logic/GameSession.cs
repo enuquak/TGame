@@ -12,10 +12,14 @@ public sealed partial class GameSession : IDisposable
     private readonly CancellationToken stop;
     private GateChannel? scene;
     private long sequence;
+    private sealed record Trip(bool Yard, string PartyCode, string Owner, string Id);
+    private Trip? trip;
 
     public Admission Entry { get; private set; } = null!;
     public SceneSnapshot View { get; private set; } = null!;
-    public bool Playing => scene?.Connected == true && View != null;
+    public bool Playing => main.Connected && scene?.Connected == true && View != null;
+    public bool CanRecover => main.Connected;
+    public bool Traveling => trip != null;
     public bool InWorld => Entry.Kind == SceneSnapshot.World;
 
     public GameSession(string address, CancellationToken stop)
@@ -68,14 +72,43 @@ public sealed partial class GameSession : IDisposable
         await AttachAsync(entry);
     }
 
-    public async Task TravelAsync(bool yard = false, string partyCode = "", string owner = "")
+    public Task TravelAsync(bool yard = false, string partyCode = "", string owner = "")
     {
-        if (unconfirmed?.Channel == scene)
+        if (unconfirmed is { } command && command.Channel != main)
         {
             throw new InvalidDataException("切场前请在手册中确认上一笔场景操作。");
         }
+        trip ??= new Trip(yard, partyCode, owner, RequestId());
+        return ChangeSceneAsync(trip);
+    }
+
+    public Task RecoverAsync() => trip == null ? RenewAsync() : ChangeSceneAsync(trip);
+
+    private async Task RenewAsync()
+    {
+        var original = await main.CallAsync(GateOperation.SelectRole, new() { ["id"] = Entry.BaseId }, stop);
+        var renewed = Admission.Read(original);
+        if (renewed.SceneId != Entry.SceneId ||
+            renewed.Version != Entry.Version ||
+            renewed.BaseId != Entry.BaseId ||
+            renewed.SoulId != Entry.SoulId ||
+            renewed.Kind != Entry.Kind ||
+            renewed.YardOwner != Entry.YardOwner)
+        {
+            throw Wire.Missing("version");
+        }
+        await AttachAsync(renewed);
+        if (unconfirmed is { } command && command.Channel != main)
+        {
+            unconfirmed = command with { Channel = scene! };
+        }
+    }
+
+    private async Task ChangeSceneAsync(Trip destination)
+    {
+        var (yard, partyCode, owner, id) = destination;
         var op = InWorld ? GateOperation.EnterDungeon : GateOperation.ExitDungeon;
-        var data = new JsonObject { ["version"] = Entry.Version, ["requestId"] = RequestId() };
+        var data = new JsonObject { ["version"] = Entry.Version, ["requestId"] = id };
         if (yard)
         {
             op = GateOperation.EnterYard;
@@ -87,7 +120,8 @@ public sealed partial class GameSession : IDisposable
         }
 
         // Gate 在切场判定前收回旧票。明确拒绝时，先重领原场景的票再恢复采样。
-        scene!.Dispose();
+        scene?.Dispose();
+        scene = null;
         JsonObject receipt;
         try
         {
@@ -95,13 +129,8 @@ public sealed partial class GameSession : IDisposable
         }
         catch (GateRejectedException error) when (error.Message is "FailedPrecondition" or "PermissionDenied" or "InvalidArgument")
         {
-            var original = await main.CallAsync(GateOperation.SelectRole, new() { ["id"] = Entry.BaseId }, stop);
-            var renewed = Admission.Read(original);
-            if (renewed.SceneId != Entry.SceneId || renewed.Version != Entry.Version || renewed.BaseId != Entry.BaseId)
-            {
-                throw Wire.Missing("version");
-            }
-            await AttachAsync(renewed);
+            trip = null;
+            await RenewAsync();
             throw;
         }
 
@@ -115,19 +144,31 @@ public sealed partial class GameSession : IDisposable
         {
             throw new InvalidDataException("切场回执与目标不匹配。");
         }
+        await AttachAsync(next);
+        trip = null;
         pending.Clear();
+        Chapter = null;
         Farm = null;
         Yard = null;
         sequence = 0;
-        await AttachAsync(next);
     }
 
     private async Task AttachAsync(Admission entry)
     {
+        scene?.Dispose();
         scene = new GateChannel(sceneAddress);
-        var frame = await scene.CallAsync(GateOperation.Attach, new() { ["ticket"] = entry.Ticket }, stop);
-        View = SceneSnapshot.Read(frame, entry) ?? throw Wire.Missing("sceneId");
-        Entry = entry;
+        try
+        {
+            var frame = await scene.CallAsync(GateOperation.Attach, new() { ["ticket"] = entry.Ticket }, stop);
+            View = SceneSnapshot.Read(frame, entry) ?? throw Wire.Missing("sceneId");
+            Entry = entry;
+        }
+        catch
+        {
+            scene.Dispose();
+            scene = null;
+            throw;
+        }
     }
 
     public async Task StepAsync(int dx, int dy)

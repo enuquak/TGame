@@ -43,6 +43,8 @@ public partial class Main
         GetNode<Control>("Cover").Visible = !open;
         GetNode<Control>("Lobby").Visible = !open;
         play.Visible = open;
+        GetNode<Button>("%Bag").Disabled = false;
+        GetNode<Button>("%Farm").Disabled = false;
         map.Outline = null;
         CloseSheet();
         tap = default;
@@ -108,6 +110,11 @@ public partial class Main
         if (key.Keycode == Key.Escape)
         {
             CloseSheet();
+            return;
+        }
+        if (stopped && key.Keycode == Key.E)
+        {
+            Use();
             return;
         }
         if (sheet.Visible || stopped || busy)
@@ -245,8 +252,7 @@ public partial class Main
         }
         catch (Exception error) when (error is WebSocketException or IOException or InvalidDataException or JsonException or GateRejectedException)
         {
-            stopped = true;
-            Notice($"连接中断，请退出重登（{error.Message}）");
+            StopSampling();
         }
         finally
         {
@@ -254,12 +260,31 @@ public partial class Main
         }
     }
 
+    private void StopSampling()
+    {
+        stopped = true;
+        CloseSheet();
+        var button = GetNode<Button>("%Use");
+        button.Text = game.Traveling ? "E    重试本次切场" : "E    重新连接场景";
+        button.Visible = game.CanRecover;
+        GetNode<Button>("%Bag").Disabled = true;
+        GetNode<Button>("%Farm").Disabled = true;
+        GetNode<Button>("%Leave").Visible = game.CanRecover && game.Entry.IsYardGuest && !game.Traveling;
+        if (game.CanRecover)
+        {
+            Notice(game.Entry.IsYardGuest ? "小院连接已中断，也可以点击离开。" : "场景连接已中断。");
+        }
+        else
+        {
+            Notice("登录连接已断开，请退出后重新登录。");
+        }
+    }
+
     private void RefreshMap()
     {
-        if (!game.Playing)
+        if (!game.Playing || stopped)
         {
-            stopped = true;
-            Notice("场景已断开，请退出后重新登录。");
+            StopSampling();
             return;
         }
 
@@ -295,6 +320,7 @@ public partial class Main
         }
 
         GetNode<Label>("%Info").Text = info;
+        GetNode<Button>("%Use").Show();
         GetNode<Button>("%Use").Text = $"E    {ContextAction().Label}";
         GetNode<Button>("%Leave").Visible = !game.InWorld;
         GetNode<Button>("%Farm").Visible = game.InWorld || game.Entry.IsYard;
@@ -302,6 +328,16 @@ public partial class Main
 
     private void Use()
     {
+        if (stopped && game.CanRecover)
+        {
+            Run(async () =>
+            {
+                stopped = false;
+                await game.RecoverAsync();
+                await EnterAsync();
+            });
+            return;
+        }
         if (!stopped && !busy && !sheet.Visible)
         {
             ContextAction().Execute();

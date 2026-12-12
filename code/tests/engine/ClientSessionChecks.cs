@@ -126,6 +126,12 @@ internal static class ClientSessionChecks
             throw new Exception("增量帧没有同步附近角色。");
         }
 
+        await host.RecoverAsync();
+        var blocks = await host.WorldBlocksAsync();
+        if (host.Entry.Version != first.Version || !blocks.Blocks.Any(row => row.Id == blocks.CurrentBlock))
+        {
+            throw new Exception("重新连入时场景版本或分块不符。");
+        }
         var guide = host.View.Entities.First(actor => actor.Kind == ActorKind.Npc);
         await host.InteractAsync(guide);
         var bag = await host.InventoryAsync();
