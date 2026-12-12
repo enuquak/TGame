@@ -1,5 +1,6 @@
 using Grpc.Core;
 using TGame.Business;
+using TGame.Business.Properties;
 using static TGame.Server.Logic.AccountDirectory;
 
 namespace TGame.Server.Logic;
@@ -7,7 +8,8 @@ namespace TGame.Server.Logic;
 internal sealed partial class Homestead(string owner, ServerConfiguration config, HomesteadState state)
 {
     private FarmOptions Farm => config.Farm!;
-    private long day;
+    private long nowMs;
+    private long Day => Farm.GameDayAt(nowMs);
 
     internal static HomesteadState Create(FarmOptions options)
     {
@@ -21,7 +23,8 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
 
     internal void Advance(DateTimeOffset now)
     {
-        day = Farm.GameDayAt(now.ToUnixTimeMilliseconds());
+        nowMs = now.ToUnixTimeMilliseconds();
+        var day = Day;
         foreach (var tile in state.Tiles)
         {
             if (tile.Crop.Length == 0 || day <= tile.Day)
@@ -45,7 +48,8 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
 
     internal LandView View(long revision, string actor)
     {
-        var view = new LandView { Owner = owner, Revision = revision, Day = day };
+        var day = Day;
+        var view = new LandView { Owner = owner, Revision = revision, Day = day, Now = nowMs };
         foreach (var tile in state.Tiles)
         {
             var display = tile.Clone();
@@ -68,6 +72,14 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
             {
                 Crop = key, Name = config.Items[crop.ProduceItem], Days = crop.GrowthDays,
                 Seeds = Balance(crop.SeedItem), Produce = Balance(crop.ProduceItem)
+            });
+        }
+        foreach (var (key, recipe) in Farm.JarRecipes)
+        {
+            view.Recipes.Add(new FarmJarRecipeView
+            {
+                Crop = key, ProductItem = recipe.ProductItem, ProductName = config.Items[recipe.ProductItem],
+                Days = recipe.Days, ShipPrice = recipe.ShipPrice, Stock = Balance(recipe.ProductItem)
             });
         }
         return view;
@@ -112,6 +124,10 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         {
             Grow(cmd);
         }
+        else if (cmd.Action is LandAction.StartJar or LandAction.CollectJar)
+        {
+            UseJar(cmd);
+        }
         else
         {
             ChangeTile(cmd);
@@ -143,6 +159,7 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
 
     private void Grow(LandCommand cmd)
     {
+        var day = Day;
         var tile = state.Tiles.SingleOrDefault(t => t.X == cmd.X && t.Y == cmd.Y);
         if (tile?.Ground != Ground.Soil)
         {
@@ -185,6 +202,40 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         tile.Watered = false;
     }
 
+    private void UseJar(LandCommand cmd)
+    {
+        var tile = state.Tiles.SingleOrDefault(t => t.X == cmd.X && t.Y == cmd.Y);
+        if (tile?.Ground != Ground.Jar)
+        {
+            throw Error(StatusCode.FailedPrecondition, "请先放置腌菜缸。");
+        }
+        if (cmd.Action == LandAction.CollectJar)
+        {
+            if (tile.Jar is not { } batch || nowMs < batch.ReadyAt)
+            {
+                throw Error(StatusCode.FailedPrecondition, "没有可收取的成品。");
+            }
+            state.Stock[batch.ProductItem] = checked(Balance(batch.ProductItem) + 1);
+            tile.Jar = null;
+            return;
+        }
+        if (tile.Jar != null || !Farm.JarRecipes.TryGetValue(cmd.Crop, out var recipe))
+        {
+            throw Error(StatusCode.FailedPrecondition, "投料需要空缸和对应配方。");
+        }
+        var input = Farm.Crops[cmd.Crop].ProduceItem;
+        if (Balance(input) == 0)
+        {
+            throw Error(StatusCode.FailedPrecondition, "公仓里没有这种收成。");
+        }
+        state.Stock[input]--;
+        tile.Jar = new SavedFarmJar
+        {
+            InputItem = input, ProductItem = recipe.ProductItem,
+            ReadyAt = FarmProduction.ReadyAt(Farm, nowMs, recipe.Days)
+        };
+    }
+
     private void ChangeTile(LandCommand command)
     {
         var cell = new GridCell(command.X, command.Y);
@@ -199,16 +250,22 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         }
 
         var previous = state.Tiles.SingleOrDefault(tile => tile.X == cell.X && tile.Y == cell.Y);
-        if (command.Action == LandAction.Clear && previous is { Crop.Length: 0 })
+        if (command.Action == LandAction.Clear && previous is { Crop.Length: 0, Jar: null })
         {
             state.Tiles.Remove(previous);
             return;
         }
-        if (previous != null || command.Action is not (LandAction.Till or LandAction.Pave))
+        if (previous != null)
         {
-            throw Error(StatusCode.FailedPrecondition, "只能开垦或铺设空地，清理已有地块。");
+            throw Error(StatusCode.FailedPrecondition, "此格已经被占用。");
         }
-        var ground = command.Action == LandAction.Till ? Ground.Soil : Ground.Path;
+        var ground = command.Action switch
+        {
+            LandAction.Till => Ground.Soil,
+            LandAction.Pave => Ground.Path,
+            LandAction.PlaceJar when Farm.JarRecipes.Count > 0 => Ground.Jar,
+            _ => throw Error(StatusCode.FailedPrecondition, "请选择可用的改造方式。")
+        };
         state.Tiles.Add(new LandTile { X = cell.X, Y = cell.Y, Ground = ground });
     }
 }

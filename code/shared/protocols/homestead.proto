@@ -2,6 +2,8 @@ syntax = "proto3";
 package tgame.business;
 option csharp_namespace = "TGame.Business";
 import "scene.proto";
+import "entity_state.proto";
+import "farm.proto";
 
 enum LandAction {
   LAND_ACTION_UNSPECIFIED = 0;
@@ -14,11 +16,15 @@ enum LandAction {
   LAND_ACTION_HARVEST = 7;
   LAND_ACTION_ADD_MEMBER = 8;
   LAND_ACTION_REMOVE_MEMBER = 9;
+  LAND_ACTION_PLACE_JAR = 10;
+  LAND_ACTION_START_JAR = 11;
+  LAND_ACTION_COLLECT_JAR = 12;
 }
 enum Ground {
   GROUND_EMPTY = 0;
   GROUND_SOIL = 1;
   GROUND_PATH = 2;
+  GROUND_JAR = 3;
 }
 message LandCommand {
   LandAction action = 1;
@@ -48,6 +54,7 @@ message LandTile {
   int64 day = 5;
   int32 growth = 6;
   bool watered = 7;
+  tgame.property.SavedFarmJar jar = 8;
 }
 message HomesteadState {
   repeated LandTile tiles = 1;
@@ -64,6 +71,8 @@ message LandView {
   repeated string helpers = 6;
   bool can_work = 7;
   int32 capacity = 8;
+  repeated FarmJarRecipeView recipes = 9;
+  int64 now = 10;
 }
 message FarmStock {
   string crop = 1;

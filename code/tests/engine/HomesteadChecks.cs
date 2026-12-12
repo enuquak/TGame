@@ -61,9 +61,30 @@ internal static class HomesteadChecks
         land = await Use(revoke);
         await Reject(StatusCode.PermissionDenied, () => Use(Act(LandAction.Till), member.Member));
         var clear = Act(LandAction.Clear);
-        if ((await Use(clear)).Tiles.Count != 0)
+        land = await Use(clear);
+        if (land.Tiles.Count != 0)
         {
             throw new Exception("清除地块应恢复静态底图。");
+        }
+
+        land = await Use(Act(LandAction.PlaceJar));
+        var start = Act(LandAction.StartJar);
+        start.Crop = plant.Crop;
+        land = await Use(start);
+        if (land.Crops.Single(c => c.Crop == plant.Crop).Produce != 0 || !land.Equals(await Use(start)))
+        {
+            throw new Exception("重投加工不得重复扣料。");
+        }
+        await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.Clear)));
+        await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.CollectJar)));
+        clock.Now = DateTimeOffset.FromUnixTimeMilliseconds(land.Tiles.Single().Jar.ReadyAt);
+        var collect = Act(LandAction.CollectJar);
+        land = await Use(collect);
+        if (land.Recipes.Single(r => r.Crop == plant.Crop).Stock != 1 ||
+            land.Tiles.Single().Jar != null ||
+            !land.Equals(await Use(collect)))
+        {
+            throw new Exception("跨日加工应只入仓一次，并释放设备。");
         }
     }
 

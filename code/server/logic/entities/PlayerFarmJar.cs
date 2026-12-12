@@ -42,15 +42,9 @@ public sealed partial class Player
             throw FarmError(StatusCode.FailedPrecondition, "投缸需要一份已收获的作物。");
         }
         // 锁定本次投入、产物和绝对日界，重登或调整配方后仍按这一批收取。
-        Int128 readyAt = nextDay + (Int128)(recipe.Days - 1) * farm.DaySeconds * 1000;
-        if (readyAt > DateTimeOffset.MaxValue.ToUnixTimeMilliseconds())
-        {
-            throw FarmError(StatusCode.OutOfRange, "腌制完工时间超出游戏日历。");
-        }
-
         properties.FarmJar = new SavedFarmJarState(logic, schema)
         {
-            InputItem = input, ProductItem = recipe.ProductItem, ReadyAt = (long)readyAt
+            InputItem = input, ProductItem = recipe.ProductItem, ReadyAt = FarmProduction.ReadyAt(farm, now, recipe.Days)
         };
         properties.Inventory[input] = stock - 1;
     }
