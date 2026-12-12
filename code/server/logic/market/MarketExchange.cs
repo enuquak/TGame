@@ -24,17 +24,35 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
         }
 
         Listing row;
-        if (command.Action == MarketAction.List)
+        if (command.Action is MarketAction.List or MarketAction.Request)
         {
             RequireNonce(command.RequestId);
             if (command.Quantity <= 0 || command.Price <= 0 || command.Item == result.Currency || !config.Items.ContainsKey(command.Item))
             {
                 throw Error(StatusCode.InvalidArgument, "Expected a catalog item, positive quantity and total price.");
             }
-            var proposed = new MarketOrder { Id = owner + ":" + command.RequestId, Seller = owner,
-                Item = command.Item, Price = command.Price, Quantity = command.Quantity, Currency = result.Currency };
-            row = await orders.InsertOrReadAsync(new(proposed, host, "", "", 0), stop);
-            if (row.Order.Item != command.Item || row.Order.Quantity != command.Quantity || row.Order.Price != command.Price)
+            var wanted = command.Action == MarketAction.Request;
+            var proposed = new MarketOrder
+            {
+                Id = owner + ":" + command.RequestId, Wanted = wanted,
+                Item = command.Item, Price = command.Price, Quantity = command.Quantity, Currency = result.Currency
+            };
+            Listing listing;
+            if (wanted)
+            {
+                proposed.Buyer = owner;
+                listing = new Listing(proposed, "", host, "", 0);
+            }
+            else
+            {
+                proposed.Seller = owner;
+                listing = new Listing(proposed, host, "", "", 0);
+            }
+            row = await orders.InsertOrReadAsync(listing, stop);
+            if (row.Order.Wanted != wanted ||
+                row.Order.Item != command.Item ||
+                row.Order.Quantity != command.Quantity ||
+                row.Order.Price != command.Price)
             {
                 throw Error(StatusCode.AlreadyExists, "Listing request conflicts with its original order.");
             }
@@ -47,7 +65,7 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
 
         row = await ResumeAsync(row, stop);
         if (row.Order.Stage == MarketStage.Rejected ||
-            (command.Action == MarketAction.Buy && (row.Order.Stage != MarketStage.Sold || row.Order.Buyer != owner)))
+            (command.Action is MarketAction.Buy or MarketAction.Supply && (row.Order.Stage != MarketStage.Sold || row.Taker != owner)))
         {
             throw Error(StatusCode.FailedPrecondition, "Order unavailable or insufficient inventory.");
         }
@@ -63,13 +81,14 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
             var order = row.Order;
             switch (command.Action)
             {
-                case MarketAction.Buy:
+                case MarketAction.Buy when !order.Wanted:
+                case MarketAction.Supply when order.Wanted:
                     RequireNonce(command.RequestId);
-                    if (order.Seller == owner)
+                    if (row.Maker == owner)
                     {
                         throw Error(StatusCode.PermissionDenied, "Cannot purchase your own listing.");
                     }
-                    if (order.Buyer == owner && row.Attempt == command.RequestId)
+                    if (row.Taker == owner && row.Attempt == command.RequestId)
                     {
                         return row;
                     }
@@ -79,7 +98,7 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
                     }
                     next = row.Advance(MarketStage.Charging, owner, host, command.RequestId);
                     break;
-                case MarketAction.Cancel when order.Seller == owner:
+                case MarketAction.Cancel when row.Maker == owner:
                     if (order.Stage is MarketStage.Cancelled or MarketStage.Returning)
                     {
                         return row;
@@ -121,11 +140,11 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
             switch (order.Stage)
             {
                 case MarketStage.Escrow:
-                    var stock = await Move(row.SellerHost, order.Seller, "escrow", order.Item, -order.Quantity);
+                    var stock = await Move(row.MakerHost, row.Maker, "escrow", row.Offer.Item, -row.Offer.Amount);
                     next = row.Advance(stock.Applied ? MarketStage.Open : MarketStage.Rejected);
                     break;
                 case MarketStage.Charging:
-                    var paid = await Move(row.BuyerHost, order.Buyer, "charge/" + row.Attempt, order.Currency, -order.Price);
+                    var paid = await Move(row.TakerHost, row.Taker, "charge/" + row.Attempt, row.Ask.Item, -row.Ask.Amount);
                     next = paid.Applied ? row.Advance(MarketStage.Delivering) : row.Advance(MarketStage.Open, "", "", "");
                     break;
                 case MarketStage.Delivering:
@@ -137,7 +156,7 @@ internal sealed class MarketExchange(IMarketOrders orders, ServerConfiguration c
                     next = row.Advance(MarketStage.Sold);
                     break;
                 case MarketStage.Returning:
-                    await Move(row.SellerHost, order.Seller, "return", order.Item, order.Quantity);
+                    await Move(row.MakerHost, row.Maker, "return", row.Offer.Item, row.Offer.Amount);
                     next = row.Advance(MarketStage.Cancelled);
                     break;
                 default:

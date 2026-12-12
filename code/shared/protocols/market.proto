@@ -11,6 +11,8 @@ enum MarketAction {
   MARKET_ACTION_BUY = 4;
   MARKET_ACTION_CANCEL = 5;
   MARKET_ACTION_RESUME = 6;
+  MARKET_ACTION_REQUEST = 7;
+  MARKET_ACTION_SUPPLY = 8;
 }
 enum MarketStage {
   MARKET_STAGE_ESCROW = 0;
@@ -43,6 +45,7 @@ message MarketOrder {
   int32 price = 6;
   string currency = 7;
   MarketStage stage = 8;
+  bool wanted = 9;
 }
 message MarketResult { repeated MarketOrder orders = 1; string currency = 2; string cursor = 3; }
 message MarketAsset { string owner = 1; string receipt = 2; string item = 3; sint64 delta = 4; }

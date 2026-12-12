@@ -31,6 +31,8 @@ internal sealed partial class GateMainSession
             "mine" => MarketAction.Mine,
             "pending" => MarketAction.Pending,
             "list" => MarketAction.List,
+            "request" => MarketAction.Request,
+            "supply" => MarketAction.Supply,
             "buy" => MarketAction.Buy,
             "cancel" => MarketAction.Cancel,
             "resume" => MarketAction.Resume,

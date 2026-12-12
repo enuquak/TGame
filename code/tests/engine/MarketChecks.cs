@@ -138,6 +138,34 @@ internal static class MarketChecks
         {
             throw new Exception("Recovery must complete the original sale.");
         }
+
+        // 买家先托管整单价。错误方向、自己接单和缺货都不能挪走托管金。
+        var want = new MarketCommand
+        {
+            Action = MarketAction.Request, Item = list.Item, Quantity = 1, Price = 6, RequestId = Guid.NewGuid().ToString("N")
+        };
+        var request = (await Call(other, want)).Orders.Single();
+        var supply = Buy(request.Id);
+        await Reject(Call(buyer, supply), StatusCode.PermissionDenied);
+        supply.Action = MarketAction.Supply;
+        await Reject(Call(other, supply), StatusCode.PermissionDenied);
+        await Reject(Call(seller, supply), StatusCode.FailedPrecondition);
+        cancel.OrderId = request.Id;
+        await Call(other, cancel);
+        await Call(other, cancel);
+
+        want.RequestId = Guid.NewGuid().ToString("N");
+        request = (await Call(other, want)).Orders.Single();
+        supply.OrderId = request.Id;
+        supply.RequestId = Guid.NewGuid().ToString("N");
+        var sold = (await Call(buyer, supply)).Orders.Single();
+        if (sold.Buyer != other ||
+            sold.Seller != buyer ||
+            sold.Stage != MarketStage.Sold ||
+            !sold.Equals((await Call(buyer, supply)).Orders.Single()))
+        {
+            throw new Exception("求购单交付或重放错误。");
+        }
         await logic.InvokeAsync(async () =>
         {
             async Task Check(string id,long wood,long coins)
@@ -151,8 +179,8 @@ internal static class MarketChecks
                 }
             }
             await Check(seller,0,7);
-            await Check(buyer,1,3);
-            await Check(other,0,10);
+            await Check(buyer,0,9);
+            await Check(other,1,4);
         },stop);
     }
 }
