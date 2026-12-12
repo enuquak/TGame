@@ -146,7 +146,7 @@ public sealed partial class GameSession : IDisposable
         }
         await AttachAsync(next);
         trip = null;
-        pending.Clear();
+        ClearSceneActions();
         Chapter = null;
         Farm = null;
         Yard = null;

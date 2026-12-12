@@ -393,7 +393,11 @@ public partial class Main
             ActorKind.Fishing => "抛竿",
             _ => target.Name
         };
-        if (target.Kind == ActorKind.Fishing && game.View.Fishing is { } line && line.TargetId == target.Id)
+        if (game.PendingAction(target.Id))
+        {
+            text = "确认上次互动";
+        }
+        else if (target.Kind == ActorKind.Fishing && game.View.Fishing is { } line && line.TargetId == target.Id)
         {
             text = line.Caption;
         }

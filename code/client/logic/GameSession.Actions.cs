@@ -24,7 +24,21 @@ public sealed record Interaction(string Message, bool QuestChanged = false, bool
 
 public sealed partial class GameSession
 {
-    private readonly Dictionary<string, string> pending = [];
+    private readonly Dictionary<string, (string Id, FishingAction Fishing)> pending = [];
+
+    // 收竿可能已经扣掉鱼群库存。切场后回到原钓点仍需按原号确认入包。
+    private void ClearSceneActions()
+    {
+        foreach (var (target, action) in pending)
+        {
+            if (action.Fishing != FishingAction.Reel)
+            {
+                pending.Remove(target);
+            }
+        }
+    }
+
+    public bool PendingAction(string target) => pending.ContainsKey(target);
 
     public bool Near(Admission.MapPoint? point) =>
         point != null && DistanceSquared(point.X, point.Y) <= Entry.InteractionRadius * Entry.InteractionRadius;
@@ -36,25 +50,28 @@ public sealed partial class GameSession
         return dx * dx + dy * dy;
     }
 
-
     public async Task<Interaction> InteractAsync(SceneEntity target)
     {
-        var line = View.Fishing;
-        bool fishing = target.Kind == ActorKind.Fishing;
-        bool reel = fishing && line is { CanReel: true } && line.TargetId == target.Id;
-        if (!pending.TryGetValue(target.Id, out var id))
+        if (!pending.TryGetValue(target.Id, out var action))
         {
-            id = reel ? line!.RequestId : RequestId();
-            pending.Add(target.Id, id);
+            action = (RequestId(), FishingAction.None);
+            if (target.Kind == ActorKind.Fishing)
+            {
+                action = View.Fishing is { CanReel: true } line && line.TargetId == target.Id
+                    ? (line.RequestId, FishingAction.Reel)
+                    : (action.Id, FishingAction.Cast);
+            }
+            pending.Add(target.Id, action);
         }
 
+        var (id, fishing) = action;
         var command = new JsonObject
         {
             ["version"] = Entry.Version, ["targetId"] = target.Id, ["requestId"] = id
         };
-        if (fishing)
+        if (fishing != FishingAction.None)
         {
-            command["fishing"] = (reel ? FishingAction.Reel : FishingAction.Cast).ToString();
+            command["fishing"] = fishing.ToString();
         }
 
         var op = target.Kind == ActorKind.Monster ? GateOperation.Attack : GateOperation.Interact;
@@ -93,7 +110,7 @@ public sealed partial class GameSession
             bool killed = reply["dead"]?.GetValue<bool>() == true;
             return new(message, killed, killed);
         }
-        if (fishing)
+        if (fishing != FishingAction.None)
         {
             var phase = Wire.Text(reply, "fishingPhase").ToLowerInvariant();
             var rod = new RodFloat(target.Id, id, phase);
@@ -113,10 +130,10 @@ public sealed partial class GameSession
 
     public async Task RetryWaveAsync()
     {
-        var receipt = await scene!.CallAsync(GateOperation.RetryWave, new()
+        var receipt = await WriteAsync(scene!, GateOperation.RetryWave, new()
         {
-            ["version"] = Entry.Version, ["requestId"] = RequestId(), ["retryToken"] = View.Combat!.RetryToken
-        }, stop);
+            ["version"] = Entry.Version, ["retryToken"] = View.Combat!.RetryToken
+        });
         View = SceneSnapshot.Read(receipt, Entry) ?? throw Wire.Missing("version");
         pending.Clear();
     }
