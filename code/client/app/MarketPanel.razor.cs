@@ -10,8 +10,12 @@ public partial class MarketPanel
     [Parameter, EditorRequired] public string Owner { get; set; } = "";
     [Parameter] public CancellationToken Stop { get; set; }
     [Parameter] public EventCallback AssetsChanged { get; set; }
-    private sealed record Order(string Id, string Seller, string Item, int Quantity, int Price, string Currency, string Stage);
-    private static readonly Dictionary<string,string> Tabs = new() { ["browse"] = "在售", ["mine"] = "我的订单", ["pending"] = "待结算" };
+    private sealed record Order(string Id, string Maker, string Item, int Quantity, int Price, string Currency, string Stage, bool Wanted);
+    private bool wanted;
+    private IEnumerable<string> Options => names.Select(pair => pair.Key).Where(id => id != currency && (wanted || Balance(id) > 0));
+    private bool CanList => item.Length > 0 && quantity > 0 && price > 0 &&
+        (wanted ? price <= Balance(currency) : quantity <= Balance(item));
+    private static readonly Dictionary<string,string> Tabs = new() { ["browse"] = "交易大厅", ["mine"] = "我的订单", ["pending"] = "待结算" };
     private readonly List<Order> rows = [];
     private readonly Dictionary<string,long> quantities = [];
     private JsonObject names = [];
@@ -74,12 +78,16 @@ public partial class MarketPanel
         }
         foreach (var row in reply["orders"]!.AsArray())
         {
-            rows.Add(new Order(Wire.Text(row,"id"), Wire.Text(row,"seller"), Wire.Text(row,"item"),
-                row!["quantity"]!.GetValue<int>(),row["price"]!.GetValue<int>(),Wire.Text(row,"currency"),Wire.Text(row,"stage")));
+            var request = row!["wanted"]!.GetValue<bool>();
+            rows.Add(new Order(Wire.Text(row, "id"), Wire.Text(row, request ? "buyer" : "seller"), Wire.Text(row, "item"),
+                row["quantity"]!.GetValue<int>(), row["price"]!.GetValue<int>(), Wire.Text(row, "currency"), Wire.Text(row, "stage"), request));
         }
     }
 
-    private Task ListAsync() => SubmitAsync(new() { ["action"] = "list", ["item"] = item, ["quantity"] = quantity, ["price"] = price });
+    private Task ListAsync() => SubmitAsync(new()
+    {
+        ["action"] = wanted ? "request" : "list", ["item"] = item, ["quantity"] = quantity, ["price"] = price
+    });
     private Task OrderAsync(string action, Order row) => SubmitAsync(new() { ["action"] = action, ["orderId"] = row.Id });
 
     private Task SubmitAsync(JsonObject command)

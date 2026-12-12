@@ -7,16 +7,17 @@
             <button disabled="@busy" @onclick="WelcomeAsync">领取欢迎礼</button>
         </div>
         <fieldset disabled="@busy">
-            <legend>整单上架</legend>
-            <label>背包物品<select @bind="item"><option value="">选择物品</option>
-                @foreach (var id in quantities.Keys.Where(key => key != currency && Balance(key) > 0))
+            <legend>整单交易</legend>
+            <label><input type="checkbox" @bind="wanted" @bind:after='() => { item = ""; }' /> 发布求购，先托管货款</label>
+            <label>物品<select @bind="item"><option value="">选择物品</option>
+                @foreach (var id in Options)
                 {
                     <option value="@id">@Name(id)（@Balance(id)）</option>
                 }
             </select></label>
             <label>数量<input type="number" min="1" @bind="quantity" /></label>
-            <label>整单售价<input type="number" min="1" @bind="price" /></label>
-            <button data-market-list disabled="@(quantity < 1 || price < 1 || quantity > Balance(item))" @onclick="ListAsync">确认上架</button>
+            <label>整单总价<input type="number" min="1" @bind="price" /></label>
+            <button data-market-list disabled="@(!CanList)" @onclick="ListAsync">@(wanted ? "确认求购" : "确认上架")</button>
         </fieldset>
         <nav aria-label="订单分类">
             @foreach (var tab in Tabs)
@@ -33,12 +34,17 @@
         {
             <article @key="row.Id" data-order-id="@row.Id">
                 <div><strong>@Name(row.Item) × @row.Quantity</strong>　@row.Price @Name(row.Currency)</div>
-                <small>@StageName(row.Stage) · 卖家 @row.Seller · 单号 @row.Id</small>
+                <small>@(row.Wanted ? "求购" : "出售") · @StageName(row.Stage) · 发布人 @row.Maker · 单号 @row.Id</small>
                 @if (row.Stage == "Open")
                 {
-                    @if (row.Seller == Owner)
+                    @if (row.Maker == Owner)
                     {
                         <button disabled="@busy" @onclick='() => OrderAsync("cancel",row)'>撤单退回背包</button>
+                    }
+                    else if (row.Wanted)
+                    {
+                        <button disabled="@(busy || Balance(row.Item) < row.Quantity)"
+                                @onclick='() => OrderAsync("supply",row)'>交货领取 @row.Price @Name(row.Currency)</button>
                     }
                     else
                     {
