@@ -1,6 +1,6 @@
 # TGame
 
-以游戏服务器开发为主，配套一个在浏览器中运行的简易客户端，用于验证服务器功能和游戏逻辑。
+TGame 是一个 C# 联机游戏引擎项目。桌面客户端采用 Godot .NET，首个可玩场景为河湾小镇。浏览器客户端保留作服务器功能验证。
 
 当前玩家入口与进程关系见[服务器架构与进程拓扑](code/agents/服务器架构与进程拓扑.md)。[实体系统规划](#第二阶段实体系统规划)保留 E01–E25 的提案范围与后续设想。
 
@@ -20,7 +20,20 @@
 
 在 GitHub 切换到事项分支后，打开 **Commits** 并选择某次提交，即可查看该次提交的文件增删。要查看分支尚未合入 `main` 的全部改动，使用 **Compare**，将 `base` 设为 `main`，`compare` 设为事项分支。分支合并后，单次提交的 diff 仍可查看。
 
-## 打开浏览器客户端
+## 启动 Godot 桌面客户端
+
+Windows 使用 [Godot 4.7.2 .NET](https://godotengine.org/download/archive/4.7.2-stable/)、.NET 10 SDK 和 PowerShell 7。把包含控制台程序和 `GodotSharp` 的解压目录放在仓库的 `.local/Godot/`，或用环境变量 `TGAME_GODOT` 指定控制台程序的完整路径。
+
+双击 [Start-Client.bat](tools/scripts/Start-Client.bat) 可以本机试玩。没有指定 Gate 时，脚本会启动临时服务，账号和存档随窗口关闭清空。使用真实存档时，先启动服务器，再把 GateSvr 的 `BROWSER_LISTEN` 地址传给 `-Gate` 或环境变量 `TGAME_GATE`。
+
+```powershell
+.\tools\scripts\Start-Client.bat
+.\tools\scripts\Start-Client.bat -Gate 'http://127.0.0.1:<本轮端口>/'
+```
+
+编辑器入口是 [project.godot](code/client/godot/project.godot)。按 WASD 移动，E 互动，F 打开菜圃。详见 [Godot 试玩和评审指南](docs/Godot客户端评审.md)。
+
+## 打开浏览器调试客户端
 
 从仓库根目录执行以下命令。首次启动前，按下节准备 ZooKeeper 和 MongoDB 连接，并为 DBMgr 配置 `TGAME_DBMGR_MONGO_PASSWORD`。
 
@@ -165,7 +178,8 @@ pwsh -NoProfile -File .\tools\scripts\powershell\Connect-Server.ps1 -RemoteComma
 | 模块 | 技术方案 | 版本 | 说明 |
 | --- | --- | --- | --- |
 | 服务器 | C# 标准 .NET 服务器 | .NET 10 LTS / C# 14 | 引擎层与业务层语言统一，均使用 C# 14 |
-| 客户端 | WebGUI，采用 Blazor WebAssembly | .NET 10 / C# 14 | 在浏览器中运行，定位为服务器功能验证客户端 |
+| 桌面客户端 | Godot 4.7.2 .NET | .NET 10 / C# 14 | 日常游戏入口，分为引擎、业务和 Godot 表现层 |
+| 调试客户端 | Blazor WebAssembly | .NET 10 / C# 14 | 在浏览器中验证服务器功能 |
 | 存盘数据库 | MongoDB | 9.0.4 | 用于持久化存储 |
 | 缓存数据库 | Redis | 8.10.3 | 用于缓存 |
 
