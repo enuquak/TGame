@@ -111,7 +111,8 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
     logicThread.Start();
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(LogicThread)} 已启动");
     var gate = process.Type == ProcessType.GateSvr ? app.Services.GetRequiredService<GateWebSockets>() : null;
-    var addresses = await ProcessHost.StartAsync(app, gate);
+    var peerAddress = System.Net.IPAddress.Parse(configuration.ZooKeeperOptions.PeerAddress);
+    var addresses = await ProcessHost.StartAsync(app, gate, peerAddress: peerAddress);
     log.Info(ServerLogEvents.Listen, process.Role, detail: addresses.Peer);
     if (addresses.Browser != null)
     {

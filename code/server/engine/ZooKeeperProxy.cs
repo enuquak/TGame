@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -250,10 +249,11 @@ public sealed partial class ZooKeeperProxy : IAsyncDisposable
 
     private string ProcessPath(ServerProcess process) => $"{options.DiscoveryRoot}/{NodePrefix}{process.Name}";
 
-    private static string ValidateAddress(ServerProcess process, string address)
+    internal string ValidateAddress(ServerProcess process, string address)
     {
         if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
-            uri.Host != IPAddress.Loopback.ToString() ||
+            !options.AllowsPeer(uri.Host) ||
+            uri.Port == 0 ||
             uri.Scheme != Uri.UriSchemeHttp ||
             uri.UserInfo.Length != 0 ||
             uri.AbsolutePath != "/" ||

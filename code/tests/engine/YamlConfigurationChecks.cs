@@ -32,6 +32,18 @@ internal static class YamlConfigurationChecks
             var core = new SerializerBuilder().Build().Serialize(baseline);
             void WriteEntry(string extra) => File.WriteAllText(entry, core + "\n" + extra + "\n");
 
+            var zk = (Dictionary<string, object>)baseline["zooKeeperOptions"];
+            zk["peerAddress"] = "10.12.1.5";
+            zk["allowedPeers"] = new[] { "192.168.1.9" };
+            File.WriteAllText(entry, new SerializerBuilder().Build().Serialize(baseline));
+            var remote = new ServerConfiguration(entry).ZooKeeperOptions;
+            Check(remote.AllowsPeer("10.12.1.5") && remote.AllowsPeer("192.168.1.9"), "内网地址未加载。");
+            Check(!remote.AllowsPeer("192.168.1.90") && !settings.ZooKeeperOptions.AllowsPeer("10.12.1.5"), "意外放宽了服务发现范围。");
+            foreach (var invalid in new[] { "0.0.0.0", "8.8.8.8", "localhost", "::" })
+            {
+                Expect<ArgumentException>(() => (remote with { PeerAddress = invalid }).Validate());
+            }
+
             WriteEntry("logicThreadQueueCapacity: 2");
             _ = new ServerConfiguration(entry);
             WriteEntry("logicThreadQueueCapacity: 0");

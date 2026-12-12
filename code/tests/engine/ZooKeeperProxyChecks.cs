@@ -26,6 +26,14 @@ internal static class ZooKeeperProxyChecks
     {
         var options = TestServices.LocalZooKeeperOptions() with { Endpoint = "127.0.0.1:invalid-port" };
         await using var proxy = new ZooKeeperProxy(options, log);
+        Expect<InvalidDataException>(() => proxy.ValidateAddress(Process, "http://10.12.1.5:3301"));
+        var peers = options with { PeerAddress = "10.12.1.5", AllowedPeers = ["10.12.1.6"] };
+        await using var remote = new ZooKeeperProxy(peers, log);
+        const string allowed = "http://10.12.1.6:3301";
+        Check(remote.ValidateAddress(Process, allowed) == allowed, "合法节点地址被改写。");
+        Expect<InvalidDataException>(() => remote.ValidateAddress(Process, "http://10.12.1.60:3301"));
+        Expect<InvalidDataException>(() => remote.ValidateAddress(Process, allowed + "/play"));
+        Expect<InvalidDataException>(() => remote.ValidateAddress(Process, "http://10.12.1.6:0"));
         Expect<InvalidOperationException>(() => _ = proxy.Process);
         Expect<InvalidOperationException>(() => _ = proxy.SessionLost);
         await ExpectAsync<InvalidOperationException>(() => proxy.IsProcessClaimedAsync("RouterSvr1", CancellationToken.None));

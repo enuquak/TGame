@@ -39,6 +39,10 @@ redis:
   profileCachePrefix: "tgame:test:profile:"
 
 zooKeeperOptions:
+  # 每台主机仅绑定本机一张内网网卡。跨机时将其他节点的内网 IPv4 列入 allowedPeers。
+  # 此配置只用于进程间 HTTP/2。浏览器入口始终绑定 127.0.0.1。
+  peerAddress: 127.0.0.1
+  allowedPeers: []
   endpoint: "127.0.0.1:2181"
   discoveryRoot: /tgame/test
   # 保留原有 ID worker 租约路径及 ID 分配范围。

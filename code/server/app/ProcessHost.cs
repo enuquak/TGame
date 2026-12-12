@@ -9,11 +9,11 @@ namespace TGame.Server;
 internal static class ProcessHost
 {
     internal static async Task<(string Peer, string? Browser)> StartAsync(WebApplication app, GateWebSockets? gate,
-        string? publishedRoot = null, CancellationToken stop = default)
+        string? publishedRoot = null, CancellationToken stop = default, IPAddress? peerAddress = null)
     {
         var options = app.Services.GetRequiredService<IOptions<KestrelServerOptions>>().Value;
-        var peer = Listen(options, HttpProtocols.Http2);
-        app.MapWhen(context => context.Connection.LocalPort == peer.IPEndPoint!.Port, branch =>
+        var peer = Listen(options, HttpProtocols.Http2, peerAddress ?? IPAddress.Loopback);
+        app.MapWhen(context => Matches(context, peer), branch =>
         {
             branch.UseRouting();
             branch.UseEndpoints(endpoints => endpoints.MapGrpcService<LinkService>());
@@ -22,8 +22,8 @@ internal static class ProcessHost
         ListenOptions? browser = null;
         if (gate != null)
         {
-            browser = Listen(options, HttpProtocols.Http1);
-            app.MapWhen(context => context.Connection.LocalPort == browser.IPEndPoint!.Port,
+            browser = Listen(options, HttpProtocols.Http1, IPAddress.Loopback);
+            app.MapWhen(context => Matches(context, browser),
                 branch => gate.MapPlayerHost(branch, publishedRoot));
         }
 
@@ -31,10 +31,15 @@ internal static class ProcessHost
         return (Address(peer), browser == null ? null : Address(browser));
     }
 
-    private static ListenOptions Listen(KestrelServerOptions options, HttpProtocols protocols)
+    // 不同网卡可能分配到相同端口，必须同时核对本地 IP。
+    private static bool Matches(HttpContext context, ListenOptions endpoint) =>
+        context.Connection.LocalPort == endpoint.IPEndPoint!.Port &&
+        endpoint.IPEndPoint.Address.Equals(context.Connection.LocalIpAddress);
+
+    private static ListenOptions Listen(KestrelServerOptions options, HttpProtocols protocols, IPAddress address)
     {
         ListenOptions? endpoint = null;
-        options.Listen(IPAddress.Loopback, 0, listen =>
+        options.Listen(address, 0, listen =>
         {
             listen.Protocols = protocols;
             endpoint = listen;
