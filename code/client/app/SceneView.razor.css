@@ -98,6 +98,8 @@
     box-shadow: 0 0 .5rem .25rem #ffce51, 0 0 1.5rem .55rem #ffdc6f99; }
 /* 出口可与角色出生格重合，拱门高出角色，门楣仍可点击。 */
 .travel-point .portal img { height: clamp(52px, min(8vw, 12vh), 82px); }
+/* 院门正上方也是可耕地，把标牌放到门下。 */
+.yard .travel-point .nameplate { position: absolute; top: 100%; margin: 2px 0 0; }
 
 /* 垄沟、叶芽和边埂共用地图的格距。 */
 .farm-marker button { pointer-events: auto; cursor: pointer; width: var(--unit); height: calc(var(--unit) * .67);

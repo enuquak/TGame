@@ -55,7 +55,7 @@
                     @foreach (var crop in crops)
                     {
                         <button @key="crop.Id" disabled="@(crop.Seeds == 0)"
-                                @onclick='() => SendAsync("Plant", crop.Id)'>种@crop.Name</button>
+                                @onclick='() => SendAsync("Plant", crop.Id)'>播种 · @crop.Name</button>
                     }
                 }
                 else if (target.Ground == "Jar")
@@ -95,8 +95,9 @@
                 }
                 @if (helpers.Length + 1 < capacity)
                 {
-                    <input @bind="friend" aria-label="好友角色编号" placeholder="好友角色编号" inputmode="numeric" />
-                    <button @onclick='() => SendAsync("AddMember", member: friend.Trim())'>授权共耕</button>
+                    <input @bind="friend" @bind:event="oninput" aria-label="好友角色编号" placeholder="好友角色编号" inputmode="numeric" maxlength="19" />
+                    <button disabled="@string.IsNullOrWhiteSpace(friend)"
+                            @onclick='() => SendAsync("AddMember", member: friend.Trim())'>授权共耕</button>
                 }
             </fieldset>
         }
