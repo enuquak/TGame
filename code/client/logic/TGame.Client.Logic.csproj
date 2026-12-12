@@ -7,5 +7,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../engine/TGame.Client.Engine.csproj" />
+    <ProjectReference Include="../../shared/TGame.Shared.csproj" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,6 @@ namespace TGame.Client;
 
 public partial class App
 {
-    private const string MainPath = "/play/main";
     private readonly CancellationTokenSource lifetime = new();
     private GateChannel? main;
     private List<Role>? roles;
@@ -96,7 +95,7 @@ public partial class App
 
     private Task<JsonObject> MainCallAsync(string op, JsonObject data)
     {
-        main ??= new GateChannel(GateChannel.Endpoint(Navigation.Uri, MainPath));
+        main ??= new GateChannel(GateChannel.Endpoint(Navigation.Uri, GateOperation.MainPath));
         return main.CallAsync(op, data, lifetime.Token);
     }
 

@@ -10,7 +10,6 @@ namespace TGame.Client;
 public partial class SceneView
 {
     private const int MaxTransientPollFailures = 20;
-    private const string ScenePath = "/play/scene";
     private static readonly TimeSpan InputInterval = TimeSpan.FromMilliseconds(100);
     private readonly CancellationTokenSource lifetime = new();
     private Admission activeEntry = default!;
@@ -236,7 +235,7 @@ public partial class SceneView
             }
 
             scene?.Dispose();
-            scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, ScenePath));
+            scene = new GateChannel(GateChannel.Endpoint(Navigation.Uri, GateOperation.ScenePath));
             var data = await scene.CallAsync("attach", new() { ["ticket"] = ticket }, lifetime.Token);
             lifetime.Token.ThrowIfCancellationRequested();
             snapshot = SceneSnapshot.Read(data, activeEntry) ?? throw new InvalidDataException("场景首帧与入场回执不匹配。");

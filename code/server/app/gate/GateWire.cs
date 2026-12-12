@@ -15,39 +15,6 @@ internal sealed class GateMetrics(Meter meter)
     internal Histogram<double> Duration { get; } = meter.CreateHistogram<double>("gate.request.duration", "ms");
 }
 
-internal static class GateOperation
-{
-    internal const string Register = "register";
-    internal const string Login = "login";
-    internal const string CreateRole = "createRole";
-    internal const string SelectRole = "selectRole";
-    internal const string EnterDungeon = "enterDungeon";
-    internal const string EnterYard = "enterYard";
-    internal const string ExitDungeon = "exitDungeon";
-    internal const string Attach = "attach";
-    internal const string Snapshot = "snapshot";
-    internal const string HarvestFair = "harvestFair";
-    internal const string Guide = "guide";
-    internal const string Farm = "farm";
-    internal const string Land = "land";
-    internal const string Dock = "dock";
-    internal const string WorldBlocks = "worldBlocks";
-    internal const string RetryWave = "retryWave";
-    internal const string Move = "move";
-    internal const string Inventory = "inventory";
-    internal const string Friends = "friends";
-    internal const string Chat = "chat";
-    internal const string Activities = "activities";
-    internal const string Mailbox = "mailbox";
-    internal const string Guild = "guild";
-    internal const string Market = "market";
-    internal const string Quests = "quests";
-    internal const string Interact = "interact";
-    internal const string Story = "story";
-    internal const string StoryChoice = "storyChoice";
-    internal const string Attack = "attack";
-}
-
 internal static class GateWire
 {
     private const int MaxMessageBytes = 16 * 1024;

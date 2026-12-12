@@ -47,8 +47,8 @@ public sealed class GateWebSockets(IGatePlayerBackend backend, IMeterFactory met
     public void MapGateEndpoints(IEndpointRouteBuilder endpoints)
     {
         string[] methods = [HttpMethods.Get, HttpMethods.Connect];
-        endpoints.MapMethods("/play/main", methods, HandleMainAsync);
-        endpoints.MapMethods("/play/scene", methods, HandleSceneAsync);
+        endpoints.MapMethods(GateOperation.MainPath, methods, HandleMainAsync);
+        endpoints.MapMethods(GateOperation.ScenePath, methods, HandleSceneAsync);
     }
 
     private async Task HandleMainAsync(HttpContext context)
