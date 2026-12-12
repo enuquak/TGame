@@ -29,9 +29,11 @@ public partial class Main : Control
         SetupWorld();
         var demo = GetNode<Label>("%Demo");
         demoAddress = OS.GetEnvironment("TGAME_DEMO_GATE");
-        address.TextChanged += _ => demo.Visible = IsDemo;
+        var local = OS.GetEnvironment("TGAME_LOCAL_GATE");
+        bool IsTemporary() => IsDemo || local.Length > 0 && address.Text.Trim() == local;
+        address.TextChanged += _ => demo.Visible = IsTemporary();
         address.Text = demoAddress.Length > 0 ? demoAddress : OS.GetEnvironment("TGAME_GATE");
-        demo.Visible = IsDemo;
+        demo.Visible = IsTemporary();
         GetNode<Button>("%Login").Pressed += () => Login(false);
         GetNode<LinkButton>("%Register").Pressed += () => Login(true);
         password.TextSubmitted += _ => Login(false);
