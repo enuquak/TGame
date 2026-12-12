@@ -102,6 +102,7 @@ public partial class Main : Control
         game?.Dispose();
         game = null!;
         ShowGame(false);
+        drafts.Clear();
         ClearChildren(roles);
         password.Clear();
         newName.Clear();

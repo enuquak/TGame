@@ -58,7 +58,12 @@ public sealed partial class GameSession
             data["after"] = previous.NextCursor;
         }
         var result = await main.CallAsync(GateOperation.Chat, data, stop);
-        return result.Deserialize(GameJson.Default.ChatPage) ?? throw Wire.Missing("messages");
+        var page = result.Deserialize(GameJson.Default.ChatPage) ?? throw Wire.Missing("messages");
+        if (page.Scope.Length == 0 || previous != null && page.Scope != previous.Scope)
+        {
+            throw Wire.Missing("scope");
+        }
+        return page;
     }
 
     public async Task SendChatAsync(ChatChannel channel, string recipient, string scope, string text)

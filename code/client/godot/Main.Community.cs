@@ -117,18 +117,38 @@ public partial class Main
         Choice("取消", cancel);
     }
 
+    private readonly Dictionary<string, string> drafts = [];
+
     private void Chat(ChatChannel channel, string recipient = "") => Run(async () =>
     {
         var page = await game.ReadChatAsync(channel, recipient);
         OpenSheet(page.Label);
-        var draft = new LineEdit { PlaceholderText = "写一条消息", MaxLength = 500 };
+        var draft = new LineEdit
+        {
+            PlaceholderText = "写一条消息", MaxLength = 500, Text = drafts.GetValueOrDefault(page.Scope, "")
+        };
+        draft.TextChanged += text =>
+        {
+            if (text.Length == 0)
+            {
+                drafts.Remove(page.Scope);
+            }
+            else
+            {
+                drafts[page.Scope] = text;
+            }
+        };
         content.AddChild(draft);
 
         var history = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
         var messages = new List<string>();
         void ShowMessages()
         {
-            messages.AddRange(page.Messages.Select(message => $"{message.SenderName}    {message.Text}"));
+            foreach (var row in page.Messages)
+            {
+                var time = DateTimeOffset.FromUnixTimeMilliseconds(row.Created).ToLocalTime();
+                messages.Add($"{time:HH:mm}    {row.SenderName}    {row.Text}");
+            }
             if (messages.Count > 100)
             {
                 messages.RemoveRange(0, messages.Count - 100);
@@ -144,8 +164,9 @@ public partial class Main
                 return;
             }
             await game.SendChatAsync(channel, recipient, page.Scope, text);
-            if (GodotObject.IsInstanceValid(draft) && draft.Text.Trim() == text)
+            if (draft.Text.Trim() == text)
             {
+                drafts.Remove(page.Scope);
                 draft.Clear();
             }
             await RefreshAsync();
