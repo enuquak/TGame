@@ -52,6 +52,14 @@ layout_mode = 2
 theme_override_font_sizes/font_size = 39
 text = "河湾小镇"
 
+[node name="Demo" type="Label" parent="Lobby/Card/Form"]
+unique_name_in_owner = true
+layout_mode = 2
+visible = false
+theme_override_font_sizes/font_size = 15
+theme_override_colors/font_color = Color(0.97, 0.8, 0.46, 1)
+text = "本机试玩    ·    关闭窗口后清空账号和存档"
+
 [node name="Account" type="VBoxContainer" parent="Lobby/Card/Form"]
 unique_name_in_owner = true
 layout_mode = 2

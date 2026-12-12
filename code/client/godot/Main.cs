@@ -10,6 +10,8 @@ public partial class Main : Control
     private readonly CancellationTokenSource lifetime = new();
     private GameSession game = null!;
     private bool busy;
+    private string demoAddress = "";
+    private bool IsDemo => demoAddress.Length > 0 && address.Text.Trim() == demoAddress;
     private LineEdit address = null!;
     private LineEdit user = null!;
     private LineEdit password = null!;
@@ -25,7 +27,11 @@ public partial class Main : Control
         roles = GetNode<VBoxContainer>("%Roles");
 
         SetupWorld();
-        address.Text = OS.GetEnvironment("TGAME_GATE");
+        var demo = GetNode<Label>("%Demo");
+        demoAddress = OS.GetEnvironment("TGAME_DEMO_GATE");
+        address.TextChanged += _ => demo.Visible = IsDemo;
+        address.Text = demoAddress.Length > 0 ? demoAddress : OS.GetEnvironment("TGAME_GATE");
+        demo.Visible = IsDemo;
         GetNode<Button>("%Login").Pressed += () => Login(false);
         GetNode<LinkButton>("%Register").Pressed += () => Login(true);
         password.TextSubmitted += _ => Login(false);
@@ -145,6 +151,8 @@ public partial class Main : Control
                 "Unauthenticated" => "账号或密码不正确。",
                 "InvalidArgument" => "请检查输入内容。",
                 "PermissionDenied" => "当前操作没有权限。",
+                "NotFound" => "找不到目标，请核对角色编号或位置。",
+                "Unavailable" => "服务暂不可用，请稍后再试。",
                 "OutOfRange" => "请再靠近一点。",
                 "ResourceExhausted" => "当前资源不足，请稍后再试。",
                 "FailedPrecondition" => "暂时无法执行，请检查位置和材料。",

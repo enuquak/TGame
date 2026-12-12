@@ -318,39 +318,4 @@ public partial class Main
         OpenSheet("随身背包");
         Line(inventory);
     });
-
-    private void Team()
-    {
-        OpenSheet("结伴同行");
-        Line($"我的编号  {game.Entry.BaseId}");
-        if (game.View.Combat is { } combat)
-        {
-            Line($"挑战人数  {combat.PartySize}");
-            if (combat.PartyCode is { Length: > 0 } invitation)
-            {
-                Choice("复制组队邀请码", () => DisplayServer.ClipboardSet(invitation));
-            }
-        }
-        if (game.InWorld)
-        {
-            var code = new LineEdit { PlaceholderText = "队长的邀请码" };
-            content.AddChild(code);
-            Choice("加入矿洞挑战", () =>
-            {
-                if (code.Text.Trim().Length > 0)
-                {
-                    Travel(code: code.Text.Trim());
-                }
-            });
-            var owner = new LineEdit { PlaceholderText = "好友角色编号" };
-            content.AddChild(owner);
-            Choice("拜访好友小院", () =>
-            {
-                if (owner.Text.Trim().Length > 0)
-                {
-                    Travel(yard: true, owner: owner.Text.Trim());
-                }
-            });
-        }
-    }
 }

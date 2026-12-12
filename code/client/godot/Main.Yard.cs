@@ -119,7 +119,7 @@ public partial class Main
 
         Choice("公仓与共耕", Storehouse);
         Choice("刷新地块", Inspect);
-        Line("关闭面板，按住 Shift 加方向键原地转身。");
+        Line("关闭面板，用 Shift + 方向键转身。");
     }
 
     private void LandButton(string title, LandAction action, string crop = "") =>
@@ -142,7 +142,11 @@ public partial class Main
         {
             Line($"{product.ProductName}  × {product.Stock}");
         }
-        if (!game.Entry.IsYardGuest)
+        if (IsDemo)
+        {
+            Line("共耕授权需要连接已配置数据库的 Gate。");
+        }
+        else if (!game.Entry.IsYardGuest)
         {
             Line($"共耕    {yard.Helpers.Count + 1}/{yard.Capacity}");
             foreach (var id in yard.Helpers)

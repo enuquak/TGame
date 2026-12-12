@@ -33,6 +33,7 @@ try
         exit $LASTEXITCODE
     }
 
+    $env:TGAME_DEMO_GATE = $null
     if (!$Gate)
     {
         dotnet build code/tests/engine/TGame.EngineTests.csproj --nologo -v:q
@@ -57,6 +58,7 @@ try
         } while ($line -notmatch '^C05_URL (.+)$')
         $Gate = $Matches[1].Trim()
         $drain = $server.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $env:TGAME_DEMO_GATE = $Gate
         Write-Host "本机试玩 $Gate  关闭客户端会清空账号和存档。"
     }
 
