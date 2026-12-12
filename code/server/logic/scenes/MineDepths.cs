@@ -60,14 +60,16 @@ public sealed partial class SceneInteractions
             {
                 throw AccountDirectory.Error(StatusCode.FailedPrecondition, "当前无法通过这处矿道。");
             }
+
+            // 查询背包期间，其他交互可能已经占用了该请求号。
+            if (point.FindHarvest(actor.BaseId, request.RequestId) != null ||
+                point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, request.RequestId)))
+            {
+                throw AccountDirectory.Error(StatusCode.AlreadyExists, "请求号已用于其他交互。");
+            }
         }
 
         RequireMineAccess();
-        if (point.FindHarvest(actor.BaseId, request.RequestId) != null ||
-            point.Properties.TalkTargets.ContainsKey(SceneSinglePoint.HarvestKey(actor.BaseId, request.RequestId)))
-        {
-            throw AccountDirectory.Error(StatusCode.AlreadyExists, "请求号已用于其他交互。");
-        }
         if (door.Floor == SceneFloor.Lower)
         {
             actor.Visit.CrossPassage(result, SceneFloor.Upper, mine.Rockfall);

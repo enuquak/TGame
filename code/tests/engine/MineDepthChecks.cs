@@ -107,6 +107,13 @@ internal static class MineDepthChecks
                 player = await players.LoadAsync(id, stop);
                 var bag = await player.ReadInventoryAsync(id, config, stop);
                 Check(bag.CopperPickaxe && bag.Items.Single(s => s.ItemId == recipe.BarItem).Quantity == 1, "重载角色后铜镐或铜锭余额错误。");
+                // 查背包要让出逻辑线程，此时相邻的铜矿可以先占用同一请求号。
+                var opening = Use(rock, "shared");
+                var ore = await Use(copper, "shared");
+                await Reject(StatusCode.AlreadyExists, () => opening);
+                Check(ore.Harvest.ItemId == "copper_ore" && !point.Properties.MineOpen && soul.Floor == SceneFloor.Upper,
+                    "同一请求号不能既采矿又开路。");
+
                 var opened = await Use(rock, "open");
                 var lower = await CombatChecks.View(methods, soul, upper.Revision);
                 Check(opened.MineFloor == 2 && lower.MineFloor == 2 && !point.BlockedCells.Contains(mine.Mine.Rockfall) &&
