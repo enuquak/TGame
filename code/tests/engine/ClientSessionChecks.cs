@@ -27,7 +27,13 @@ internal static class ClientSessionChecks
         }
 
         var farm = host.Entry.FarmPoint!;
-        var interval = TestNodes.LoadConfiguration().SceneSpace.MoveIntervalMilliseconds;
+        var config = TestNodes.LoadConfiguration();
+        var world = config.Scenes[host.Entry.Name];
+        if (!world.BlockedCells.SetEquals(host.Entry.BlockedCells.Select(cell => new TGame.GridCell(cell.X, cell.Y))))
+        {
+            throw new Exception("场景障碍没有随入场回执同步。");
+        }
+        var interval = config.SceneSpace.MoveIntervalMilliseconds;
         for (int i = 0; i < Math.Abs(farm.X) + Math.Abs(farm.Y); i++)
         {
             await Task.Delay(interval + 15, stop);
@@ -46,7 +52,9 @@ internal static class ClientSessionChecks
         await host.LandAsync(LandAction.Till, 1, 0);
         var crop = host.Yard!.Crops.First(c => c.Seeds > 0);
         await host.LandAsync(LandAction.Plant, 1, 0, crop.Crop);
-        if (host.Farm!.Plots[0].Crop != seed.Id ||
+        var layout = config.FarmYard!.Yard!;
+        if (host.Entry.YardExtent != new Admission.MapPoint(layout.HalfWidth, layout.HalfHeight) ||
+            host.Farm!.Plots[0].Crop != seed.Id ||
             host.Yard!.Tiles.Single().Crop != crop.Crop ||
             host.View.Entities.Any(e => e.Id == other.View.Self.Id))
         {

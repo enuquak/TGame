@@ -12,6 +12,8 @@ public sealed record GateDestination(string SceneId, string Version, SceneKind K
 {
     public string? YardOwner { get; init; }
     public IReadOnlyList<GridCell>? YardPlots { get; init; }
+    public GridCell? YardExtent { get; init; }
+    public IReadOnlySet<GridCell>? BlockedCells { get; init; }
     public GridCell? FarmPoint { get; init; }
     public GridCell? TravelPoint { get; init; }
     public int InteractionRadius { get; init; }

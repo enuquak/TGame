@@ -15,6 +15,8 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
     public MapPoint? FarmPoint { get; init; }
     public string? YardOwner { get; init; }
     public IReadOnlyList<MapPoint> YardPlots { get; init; } = [];
+    public MapPoint? YardExtent { get; init; }
+    public IReadOnlyList<MapPoint> BlockedCells { get; init; } = [];
     public bool IsYard => Kind == SceneSnapshot.Dungeon && !string.IsNullOrEmpty(YardOwner);
     public bool IsYardGuest => IsYard && YardOwner != BaseId;
     public MapPoint? GatePoint => TravelPoint ?? (IsYard ? YardDoor : null);
@@ -24,6 +26,12 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
     private static MapPoint? ReadPoint(JsonNode? point) => point is null ? null :
         new(point["x"]?.GetValue<int>() ?? throw Wire.Missing("x"), point["y"]?.GetValue<int>() ?? throw Wire.Missing("y"));
 
+    private static MapPoint[] ReadCells(JsonObject data, string key)
+    {
+        var cells = data[key]?.AsArray();
+        return cells?.Select(point => ReadPoint(point) ?? throw Wire.Missing(key)).ToArray() ?? [];
+    }
+
     public static Admission Read(JsonObject data) => new(
         Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Text(data, "soulId"),
         Wire.Text(data, "sceneId"), Wire.Text(data, "version"),
@@ -32,7 +40,9 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
         TravelPoint = ReadPoint(data["travelPoint"]),
         FarmPoint = ReadPoint(data["farmPoint"]),
         YardOwner = data["yardOwner"]?.GetValue<string>(),
-        YardPlots = data["yardPlots"]?.AsArray().Select(point => ReadPoint(point) ?? throw Wire.Missing("yardPlots")).ToArray() ?? [],
+        YardPlots = ReadCells(data, "yardPlots"),
+        YardExtent = ReadPoint(data["yardExtent"]),
+        BlockedCells = ReadCells(data, "blockedCells"),
         InteractionRadius = data["interactionRadius"]?.GetValue<int>() ?? 0
     };
 }

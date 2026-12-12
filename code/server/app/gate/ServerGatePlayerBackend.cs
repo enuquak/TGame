@@ -192,6 +192,8 @@ public sealed partial class ServerGatePlayerBackend(ServerNode node, ServerConfi
         {
             YardOwner = definition.Yard == null ? null : admission.YardOwner,
             YardPlots = definition.Yard?.Plots,
+            YardExtent = definition.Yard is { } yard ? new GridCell(yard.HalfWidth, yard.HalfHeight) : null,
+            BlockedCells = definition.BlockedCells,
             FarmPoint = definition.Kind == SceneKind.World && configuration.Farm?.Scene == definition.Name ? configuration.Farm.Point : null,
             TravelPoint = definition.TravelPoint,
             InteractionRadius = configuration.SceneSpace.InteractionRadius

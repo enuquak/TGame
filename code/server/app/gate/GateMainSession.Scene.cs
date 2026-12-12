@@ -12,7 +12,9 @@ internal sealed partial class GateMainSession
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         GridCell? FarmPoint,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? YardOwner,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GridCell>? YardPlots);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<GridCell>? YardPlots,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GridCell? YardExtent,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlySet<GridCell>? BlockedCells);
 
     private sealed record Snapshot(long AfterFrame = 0);
     private sealed record StoryCommand(string Version, string StoryId, int Cursor, bool Skip);
@@ -136,7 +138,7 @@ internal sealed partial class GateMainSession
         var destination = scene!.Destination;
         return new AdmissionReceipt(ticket, scene.Player.BaseId, scene.Player.SoulId, destination.SceneId, destination.Version,
             destination.Kind, destination.Name, destination.TravelPoint, destination.InteractionRadius, destination.FarmPoint,
-            destination.YardOwner, destination.YardPlots);
+            destination.YardOwner, destination.YardPlots, destination.YardExtent, destination.BlockedCells);
     }
 
     internal async Task<GateSnapshot> AttachAsync(string presented, CancellationTokenSource connection)
