@@ -34,11 +34,20 @@ internal static class HomesteadChecks
         {
             Action = action, X = 1, RequestId = action.ToString(), Revision = land.Revision
         };
+        var member = Act(LandAction.AddMember);
+        member.Member = "102";
+        land = await Use(member);
+        await Reject(StatusCode.PermissionDenied, () => Use(Act(LandAction.Clear), member.Member));
+        var inspect = new LandCommand { Action = LandAction.Inspect };
+        if ((await Use(inspect, "103")).Crops.Count != 0 || !(await Use(inspect, member.Member)).CanWork)
+        {
+            throw new Exception("普通好友不能读公仓，受邀成员应可共耕。");
+        }
         var plant = Act(LandAction.Plant);
         plant.Crop = "river_radish";
         land = await Use(plant);
         await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.Clear)));
-        land = await Use(Act(LandAction.Water));
+        land = await Use(Act(LandAction.Water), member.Member);
         await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.Harvest)));
         clock.Now = clock.Now.AddSeconds(config.Farm!.DaySeconds);
         var harvest = Act(LandAction.Harvest);
@@ -47,6 +56,10 @@ internal static class HomesteadChecks
         {
             throw new Exception("离线成长或重投收获未按公仓结算。");
         }
+        var revoke = Act(LandAction.RemoveMember);
+        revoke.Member = member.Member;
+        land = await Use(revoke);
+        await Reject(StatusCode.PermissionDenied, () => Use(Act(LandAction.Till), member.Member));
         var clear = Act(LandAction.Clear);
         if ((await Use(clear)).Tiles.Count != 0)
         {

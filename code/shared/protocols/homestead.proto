@@ -12,6 +12,8 @@ enum LandAction {
   LAND_ACTION_PLANT = 5;
   LAND_ACTION_WATER = 6;
   LAND_ACTION_HARVEST = 7;
+  LAND_ACTION_ADD_MEMBER = 8;
+  LAND_ACTION_REMOVE_MEMBER = 9;
 }
 enum Ground {
   GROUND_EMPTY = 0;
@@ -25,6 +27,7 @@ message LandCommand {
   int64 revision = 4;
   string request_id = 5;
   string crop = 6;
+  string member = 7;
 }
 message UseLand {
   PlayerControl control = 1;
@@ -50,6 +53,7 @@ message HomesteadState {
   repeated LandTile tiles = 1;
   map<string, int64> stock = 2;
   ChangeLand last = 3;
+  repeated string helpers = 4;
 }
 message LandView {
   string owner = 1;
@@ -57,6 +61,9 @@ message LandView {
   repeated LandTile tiles = 3;
   repeated FarmStock crops = 4;
   int64 day = 5;
+  repeated string helpers = 6;
+  bool can_work = 7;
+  int32 capacity = 8;
 }
 message FarmStock {
   string crop = 1;

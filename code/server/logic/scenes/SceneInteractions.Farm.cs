@@ -34,7 +34,7 @@ public sealed partial class SceneInteractions
         {
             throw AccountDirectory.Error(StatusCode.FailedPrecondition, "请先进入小院。");
         }
-        if (cmd.Action != LandAction.Inspect)
+        if (cmd.Action is not (LandAction.Inspect or LandAction.AddMember or LandAction.RemoveMember))
         {
             RequireReach(actor, new GridCell(cmd.X, cmd.Y), point.Scene.Space.InteractionRadius);
         }

@@ -11,9 +11,9 @@ internal sealed partial class MongoEntityArchiveStore
     // 每个院主一座共耕农场。场景可随时回收，整座农场按版本原子保存。
     internal async Task<LandView> LandAsync(ChangeLand request, ServerConfiguration config, TimeProvider clock, CancellationToken stop)
     {
-        if (!IdText.IsValid(request.Owner) || request.Actor != request.Owner)
+        if (!IdText.IsValid(request.Owner) || !IdText.IsValid(request.Actor))
         {
-            throw Error(StatusCode.PermissionDenied, "仅主人可以规划院子。");
+            throw Error(StatusCode.InvalidArgument, "农场身份无效。");
         }
         var key = $"homestead/{request.Owner}";
         while (true)
@@ -25,12 +25,12 @@ internal sealed partial class MongoEntityArchiveStore
             farm.Advance(clock.GetUtcNow());
             if (!farm.Apply(request, revision))
             {
-                return farm.View(revision);
+                return farm.View(revision, request.Actor);
             }
             var fields = new BsonDocument("farm", new BsonBinaryData(state.ToByteArray()));
             if (await WriteRevisionAsync(key, revision, fields, stop))
             {
-                return farm.View(revision + 1);
+                return farm.View(revision + 1, request.Actor);
             }
         }
     }

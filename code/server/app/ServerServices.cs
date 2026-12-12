@@ -85,10 +85,20 @@ internal static class ServerServices
             {
                 var store = services.GetRequiredService<MongoEntityArchiveStore>();
                 var clock = services.GetRequiredService<TimeProvider>();
-                node.Methods.Bind<ChangeLand, LandView>((peer, request, stop) =>
+                var accounts = services.GetRequiredService<MongoAccountStore>();
+                node.Methods.Bind<ChangeLand, LandView>(async (peer, request, stop) =>
                 {
                     LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                    return store.LandAsync(request, configuration, clock, stop);
+                    // 操作时复核好友关系。即使已解除好友，院主仍可收回其共耕名额。
+                    if (request.Actor != request.Owner)
+                    {
+                        await accounts.FindFriendYardAsync(request.Actor, request.Owner, stop);
+                    }
+                    else if (request.Command?.Action == LandAction.AddMember)
+                    {
+                        await accounts.FindFriendYardAsync(request.Command.Member, request.Owner, stop);
+                    }
+                    return await store.LandAsync(request, configuration, clock, stop);
                 });
             }
             if (configuration.Farm?.Fair != null)

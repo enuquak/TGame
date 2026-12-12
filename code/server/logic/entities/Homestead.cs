@@ -41,7 +41,9 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         }
     }
 
-    internal LandView View(long revision)
+    private bool CanWork(string actor) => actor == owner || state.Helpers.Contains(actor);
+
+    internal LandView View(long revision, string actor)
     {
         var view = new LandView { Owner = owner, Revision = revision, Day = day };
         foreach (var tile in state.Tiles)
@@ -49,6 +51,16 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
             var display = tile.Clone();
             display.Watered |= tile.Crop.Length > 0 && Farm.RainsOn(day);
             view.Tiles.Add(display);
+        }
+        view.CanWork = CanWork(actor);
+        if (!view.CanWork)
+        {
+            return view;
+        }
+        if (actor == owner)
+        {
+            view.Helpers.Add(state.Helpers);
+            view.Capacity = Farm.MemberLimit;
         }
         foreach (var (key, crop) in Farm.Crops)
         {
@@ -70,6 +82,11 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         {
             return false;
         }
+        if (!CanWork(request.Actor) ||
+            (request.Actor != owner && cmd.Action is LandAction.AddMember or LandAction.RemoveMember or LandAction.Clear))
+        {
+            throw Error(StatusCode.PermissionDenied, "没有此项共耕权限。");
+        }
         if (string.IsNullOrWhiteSpace(cmd.RequestId) || cmd.RequestId.Length > 128)
         {
             throw Error(StatusCode.InvalidArgument, "需要有效的请求号。");
@@ -87,7 +104,11 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
             throw Error(StatusCode.Aborted, "土地已变化，请刷新。");
         }
 
-        if (cmd.Action is LandAction.Plant or LandAction.Water or LandAction.Harvest)
+        if (cmd.Action is LandAction.AddMember or LandAction.RemoveMember)
+        {
+            ChangeMember(cmd);
+        }
+        else if (cmd.Action is LandAction.Plant or LandAction.Water or LandAction.Harvest)
         {
             Grow(cmd);
         }
@@ -97,6 +118,27 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
         }
         state.Last = request;
         return true;
+    }
+
+    private void ChangeMember(LandCommand cmd)
+    {
+        if (!IdText.IsValid(cmd.Member) || cmd.Member == owner)
+        {
+            throw Error(StatusCode.InvalidArgument, "请选择一位好友。");
+        }
+        if (cmd.Action == LandAction.RemoveMember)
+        {
+            state.Helpers.Remove(cmd.Member);
+            return;
+        }
+        if (!state.Helpers.Contains(cmd.Member))
+        {
+            if (state.Helpers.Count + 1 >= Farm.MemberLimit)
+            {
+                throw Error(StatusCode.ResourceExhausted, "共耕成员已满。");
+            }
+            state.Helpers.Add(cmd.Member);
+        }
     }
 
     private void Grow(LandCommand cmd)

@@ -19,6 +19,7 @@ public sealed record FarmCropOptions
 public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotCount, int DaySeconds,
     IReadOnlyDictionary<string, FarmCropOptions> Crops)
 {
+    public int MemberLimit { get; init; }
     public FarmWeatherCycle? Weather { get; init; }
     public long DayMilliseconds => DaySeconds * 1000L;
 
@@ -36,6 +37,7 @@ public sealed partial class ServerConfiguration
         public string Scene { get; init; } = "";
         public GridCell? Point { get; init; }
         public int PlotCount { get; init; }
+        public int MemberLimit { get; init; } = 1;
         public int DaySeconds { get; init; }
         public string[]? WeatherCycle { get; init; }
         public Dictionary<string, FarmCropOptions>? Crops { get; init; }
@@ -62,6 +64,10 @@ public sealed partial class ServerConfiguration
             throw new InvalidDataException("farm requires 1–16 plots, a positive day length and at least one crop.");
         }
 
+        if (document.MemberLimit < 1)
+        {
+            throw new InvalidDataException("farm.memberLimit 必须包含院主。");
+        }
         var itemIds = new HashSet<string>(StringComparer.Ordinal) { MarketCurrency };
         var hasStarter = false;
         foreach (var (id, crop) in crops)
@@ -97,6 +103,7 @@ public sealed partial class ServerConfiguration
         return new FarmOptions(document.Scene, point, document.PlotCount, document.DaySeconds,
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
+            MemberLimit = document.MemberLimit,
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
             Furnace = ParseFurnace(document.Furnace),
             Pickaxe = ParsePickaxe(document.Pickaxe),
