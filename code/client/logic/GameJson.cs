@@ -10,6 +10,8 @@ namespace TGame.Client;
 [JsonSerializable(typeof(LandView))]
 [JsonSerializable(typeof(FriendResult))]
 [JsonSerializable(typeof(ChatPage))]
+[JsonSerializable(typeof(MailboxResult))]
+[JsonSerializable(typeof(ActivityPage))]
 [JsonSerializable(typeof(GuideGiftResult))]
 [JsonSerializable(typeof(FairResult))]
 [JsonSerializable(typeof(DockResult))]
