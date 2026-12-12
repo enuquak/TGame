@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using TGame.Business;
 
 namespace TGame.Client;
@@ -61,11 +60,6 @@ public sealed partial class GameSession
         {
             throw Wire.Missing("owner");
         }
-        Yard = result.Deserialize(LandJson.Default.LandView) ?? throw Wire.Missing("tiles");
+        Yard = result.Deserialize(GameJson.Default.LandView) ?? throw Wire.Missing("tiles");
     }
 }
-
-[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
-    PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate, UseStringEnumConverter = true)]
-[JsonSerializable(typeof(LandView))]
-internal partial class LandJson : JsonSerializerContext;
