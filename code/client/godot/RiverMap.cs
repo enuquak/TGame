@@ -63,6 +63,19 @@ public partial class RiverMap : Control
         }
     }
 
+    public SceneEntity? Pick(Vector2 point)
+    {
+        const int radius = Cell / 2;
+        var hit = point + new Vector2(0, 20);
+        float Distance(SceneEntity row) => hit.DistanceSquaredTo(camera + Animated(row) * Cell);
+        return frame!.Entities
+            .Where(row => row.Kind != ActorKind.Player && Distance(row) <= radius * radius)
+            .MinBy(Distance);
+    }
+
+    public bool Hits(Vector2 point, int x, int y) =>
+        point.DistanceSquaredTo(CellAt(x, y) - new Vector2(0, 20)) <= Cell * Cell / 4;
+
     private static Vector2 PositionOf(SceneEntity actor) => new((float)actor.X, -(float)actor.Y);
 
     private Vector2 Animated(SceneEntity actor)

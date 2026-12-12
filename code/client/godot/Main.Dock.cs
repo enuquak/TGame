@@ -4,6 +4,43 @@ namespace TGame.Client.Desktop;
 
 public partial class Main
 {
+    private void Guidebook() => Run(async () =>
+    {
+        var bag = await game.InventoryAsync();
+        var view = game.View;
+        OpenSheet("河湾地图与钓讯");
+        Line("走近后按 E 或直接点击目标。");
+        if (game.Entry.FarmPoint is { } farm)
+        {
+            Line($"农舍    ({farm.X}, {farm.Y})");
+        }
+        if (game.Entry.GatePoint is { } gate)
+        {
+            Line($"矿洞    ({gate.X}, {gate.Y})");
+        }
+        if (view.DockBoard is { } dock)
+        {
+            Line($"码头收集板    ({dock.X}, {dock.Y})");
+            if (DeepFishingHint() is { } hint)
+            {
+                Line(hint);
+            }
+        }
+        foreach (var actor in view.Entities.Where(row => row.Kind != ActorKind.Player))
+        {
+            Line($"{actor.Name}    ({actor.X}, {actor.Y})");
+            if (actor.DeepFishing?.OfferedItem(view.Raining) is { } offered)
+            {
+                Line($"{Weather(view.Raining == true)}天可钓    {bag.ItemName(offered)}");
+            }
+            if (view.Fishing is { CanReel: true, DeepWaterItem.Length: > 0 } line && actor.Id == line.TargetId)
+            {
+                Line($"本竿锁定    {bag.ItemName(line.DeepWaterItem)}");
+            }
+        }
+        Choice("返回手册", Handbook);
+    });
+
     private void Dock(string item = "", int quantity = 0) => Run(async () =>
     {
         var board = await game.DockAsync(item, quantity);
@@ -22,7 +59,7 @@ public partial class Main
         });
         foreach (var material in board.Materials)
         {
-            var stock = bag.Inventory.Items.FirstOrDefault(row => row.ItemId == material.ItemId)?.Quantity ?? 0;
+            var stock = bag.Stock(material.ItemId);
             Line($"{material.Name}    {material.Delivered}/{material.Required}    ·    背包 {stock}");
             int remaining = material.Required - material.Delivered;
             if (remaining > 0 && stock > 0)

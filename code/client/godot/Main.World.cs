@@ -26,6 +26,7 @@ public partial class Main
     {
         play = GetNode<Control>("Play");
         map = GetNode<RiverMap>("Play/Map");
+        map.GuiInput += PointAt;
         sheet = GetNode<Control>("%Sheet");
         content = GetNode<VBoxContainer>("%Content");
         GetNode<Button>("%Exit").Pressed += () => Run(SignOut);
@@ -324,6 +325,53 @@ public partial class Main
         GetNode<Button>("%Use").Text = $"E    {ContextAction().Label}";
         GetNode<Button>("%Leave").Visible = !game.InWorld;
         GetNode<Button>("%Farm").Visible = game.InWorld || game.Entry.IsYard;
+    }
+
+    private void PointAt(InputEvent input)
+    {
+        if (input is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } click ||
+            stopped ||
+            busy ||
+            sheet.Visible ||
+            game.Entry.IsYard ||
+            game.View.Combat?.Down == true)
+        {
+            return;
+        }
+
+        var point = click.Position;
+        if (map.Pick(point) is { } actor)
+        {
+            var reach = game.Entry.InteractionRadius;
+            if (game.DistanceSquared(actor.X, actor.Y) > reach * reach)
+            {
+                Notice($"{actor.Name}    ({actor.X}, {actor.Y})    请再靠近一些。");
+                return;
+            }
+            Interact(actor);
+            return;
+        }
+        if (game.Entry.FarmPoint is { } farm && map.Hits(point, farm.X, farm.Y))
+        {
+            Farm();
+            return;
+        }
+        if (game.View.DockBoard is { } board && map.Hits(point, board.X, board.Y))
+        {
+            Dock();
+            return;
+        }
+        if (!game.View.InLowerMine && game.Entry.GatePoint is { } gate && map.Hits(point, gate.X, gate.Y))
+        {
+            if (game.Near(gate))
+            {
+                Travel();
+            }
+            else
+            {
+                Notice("请靠近洞口。");
+            }
+        }
     }
 
     private void Use()

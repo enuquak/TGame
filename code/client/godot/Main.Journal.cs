@@ -21,6 +21,10 @@ public partial class Main
             }));
         }
         Choice("章节与任务", Journal);
+        if (game.InWorld)
+        {
+            Choice("河湾地图与钓讯", Guidebook);
+        }
         if (!game.Entry.IsYard)
         {
             Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
