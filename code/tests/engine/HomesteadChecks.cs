@@ -1,18 +1,27 @@
 using Google.Protobuf;
 using Grpc.Core;
 using MongoDB.Bson;
+using MongoDB.Driver;
 using TGame;
 using TGame.Business;
 using TGame.Server.Logic;
 
 internal static class HomesteadChecks
 {
-    internal static async Task RunAsync(CancellationToken stop)
+    internal static async Task RunMongoAsync(int port, CancellationToken stop)
+    {
+        using var client = new MongoClient($"mongodb://127.0.0.1:{port}/?serverSelectionTimeoutMS=2000");
+        var database = client.GetDatabase("homestead_check");
+        await RunAsync(stop, (cmd, token) => database.RunCommandAsync<BsonDocument>(cmd, cancellationToken: token));
+    }
+
+    internal static async Task RunAsync(CancellationToken stop,
+        Func<BsonDocument, CancellationToken, Task<BsonDocument>>? execute = null)
     {
         var config = TestNodes.LoadConfiguration();
-        var memory = new MemoryArchiveCommands();
+        execute ??= new MemoryArchiveCommands().ExecuteAsync;
         var clock = new Clock();
-        await CheckMigrationAsync(config, memory, stop);
+        await CheckMigrationAsync(config, execute, stop);
         var owner = "101";
         Task<LandView> Use(LandCommand command, string actor = "101") => SendAsync(new ChangeLand
         {
@@ -21,7 +30,7 @@ internal static class HomesteadChecks
         async Task<LandView> SendAsync(ChangeLand request)
         {
             // 每个命令都重开存储，避免由内存状态伪造恢复。
-            using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName, memory.ExecuteAsync);
+            using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName, execute);
             return await store.LandAsync(request, config, clock, stop);
         }
         var till = new LandCommand { X = 1, Action = LandAction.Till, RequestId = "till" };
@@ -59,6 +68,30 @@ internal static class HomesteadChecks
         {
             throw new Exception("离线成长或重投收获未按公仓结算。");
         }
+        async Task<bool> TryPave(string actor, int x)
+        {
+            var paving = Act(LandAction.Pave);
+            paving.X = x;
+            try
+            {
+                await Use(paving, actor);
+                return true;
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.Aborted)
+            {
+                return false;
+            }
+        }
+        var outcomes = await Task.WhenAll(TryPave(owner, -1), TryPave(member.Member, -2));
+        land = await Use(inspect);
+        if (outcomes.Count(won => won) != 1 || land.Tiles.Count != 2)
+        {
+            throw new Exception("两个玩家从同一版本提交时只能有一项成功。");
+        }
+        var undo = Act(LandAction.Clear);
+        undo.X = land.Tiles.Single(t => t.X < 0).X;
+        land = await Use(undo);
+
         var revoke = Act(LandAction.RemoveMember);
         revoke.Member = member.Member;
         land = await Use(revoke);
@@ -143,7 +176,8 @@ internal static class HomesteadChecks
         }
     }
 
-    private static async Task CheckMigrationAsync(ServerConfiguration config, MemoryArchiveCommands memory, CancellationToken stop)
+    private static async Task CheckMigrationAsync(ServerConfiguration config,
+        Func<BsonDocument, CancellationToken, Task<BsonDocument>> execute, CancellationToken stop)
     {
         const string owner = "207";
         var collection = config.EntityStorage!.CollectionName;
@@ -154,12 +188,12 @@ internal static class HomesteadChecks
             { "revision", 1L }, { "request", command.RequestId }, { "command", command.ToByteArray() },
             { "tiles", new BsonArray { new BsonBinaryData(tile.ToByteArray()) } }
         };
-        await memory.ExecuteAsync(new BsonDocument
+        await execute(new BsonDocument
         {
             { "findAndModify", collection }, { "query", new BsonDocument("_id", $"homestead/{owner}") },
             { "upsert", true }, { "update", new BsonDocument("$set", old) }, { "new", true }
         }, stop);
-        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, memory.ExecuteAsync);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, execute);
         Task<MongoEntityArchiveStore.FarmReport> Inspect(long? revision) =>
             store.InspectFarmAsync(owner, config.Farm!, revision, stop);
         var preview = await Inspect(null);

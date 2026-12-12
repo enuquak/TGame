@@ -274,6 +274,15 @@ try
         return 0;
     }
 
+    if (args is ["--homestead", var farmMongo])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await ActivityMongoChecks.RunAsync(services, farmMongo, timeout.Token,
+            isolatedCheck: port => HomesteadChecks.RunMongoAsync(port, timeout.Token));
+        Console.WriteLine("PASS --homestead MongoDB");
+        return 0;
+    }
+
     if (args is ["--homestead"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
