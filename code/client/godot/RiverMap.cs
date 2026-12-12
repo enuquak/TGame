@@ -13,6 +13,7 @@ public partial class RiverMap : Control
 
     private const int Cell = 72;
     private readonly Texture2D meadow = GD.Load<Texture2D>("res://art/meadow.png");
+    private readonly Texture2D slate = GD.Load<Texture2D>("res://art/slate.png");
     private readonly Texture2D field = GD.Load<Texture2D>("res://art/fieldkit.png");
     private readonly Texture2D village = GD.Load<Texture2D>("res://art/village.png");
     private readonly Texture2D garden = GD.Load<Texture2D>("res://art/garden.png");
@@ -37,7 +38,9 @@ public partial class RiverMap : Control
                 {
                     before[actor.Id] = PositionOf(actor);
                 }
-                progress = 0;
+                var moving = session.View.Entities.Any(actor =>
+                    before.TryGetValue(actor.Id, out var from) && from != PositionOf(actor));
+                progress = moving ? 0 : 1;
             }
             else
             {
@@ -89,7 +92,7 @@ public partial class RiverMap : Control
         }
         if (entry.GatePoint is { } gate && !frame.InLowerMine)
         {
-            Stamp(game.InWorld ? Icon.Mine : Icon.Gate, CellAt(gate), 98);
+            Stamp(entry.IsYard ? Icon.Gate : Icon.Mine, CellAt(gate), 98);
             if (game.DistanceSquared(gate.X, gate.Y) > 0)
             {
                 Caption(CellAt(gate) + new Vector2(0, 35), game.InWorld ? "暗泉矿洞" : "返回河湾");

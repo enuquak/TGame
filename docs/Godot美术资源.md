@@ -48,3 +48,9 @@ Top row left to right: a single small round garden pond of bright turquoise wate
 Middle row left to right: a rustic old wooden directional signpost pointing right with blank unmarked arrow board; a leafy clump of ripe green beans on stalks with visible bean pods; a cluster of three daisies with leaves.
 Bottom row left to right: one short weathered wooden fence post, a little cluster of ground pebbles, a tall leafy pine tree. Beautiful isolated terrain props with NO writing, no decorations outside each distinct object.
 ```
+
+### [slate.png](../code/client/godot/art/slate.png)
+
+```text
+Use case: stylized-concept. Asset type: ONE square seamless tileable underground stone floor texture, edge to edge, orthographic view straight down for a 2D pixel art cozy mining RPG. Deep muted navy-grey and slate blue rocks, with occasional subtle cool violet glints and tiny turquoise speckles. Natural broad irregular interlocking flat rock slabs and packed stone gravel in low contrast, a few short hairline cracks and small flat scattered stones. Exquisite hand-placed, crisp, clearly visible medium chunky pixel clusters. Soft even ambient cave lighting everywhere. A quiet calm unobstructed ground layer under characters, no walls, no objects, no icons, no crystals or treasure, no grass or flowers, no perspective, no border, no grid, no glow, no gradient, no shadow, no text. Wrap seamlessly on all four edges.
+```

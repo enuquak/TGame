@@ -11,6 +11,7 @@ public partial class RiverMap
     {
         const int patch = 512;
         var entry = game.Entry;
+        var terrain = meadow;
         var tint = new Color("e5ffed");
         if (game.InWorld && frame!.Raining == true)
         {
@@ -18,13 +19,14 @@ public partial class RiverMap
         }
         if (!game.InWorld && !entry.IsYard)
         {
-            tint = new Color("534374");
+            terrain = slate;
+            tint = Colors.White;
         }
         for (float x = Mathf.PosMod(camera.X, patch) - patch; x < Size.X; x += patch)
         {
             for (float y = Mathf.PosMod(camera.Y, patch) - patch; y < Size.Y; y += patch)
             {
-                DrawTextureRect(meadow, new Rect2(x, y, patch, patch), false, tint);
+                DrawTextureRect(terrain, new Rect2(x, y, patch, patch), false, tint);
             }
         }
 
