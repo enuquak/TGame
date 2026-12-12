@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Diagnostics.Metrics;
+using TGame.Server.Gate;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -23,6 +25,28 @@ internal sealed class SceneProbe : IDisposable
                 await bots[i].EnterAsync(address, $"River{i}", stop);
             }
             await Task.WhenAll(bots.Select(bot => bot.SampleAsync(false, false, stop)));
+            using var listener = new MeterListener();
+            long wireFull = 0;
+            long wireDelta = 0;
+            listener.InstrumentPublished = (instrument, meter) =>
+            {
+                if (instrument.Meter.Name == GateMetrics.Name && instrument.Name == GateMetrics.ResponseBytes)
+                {
+                    meter.EnableMeasurementEvents(instrument);
+                }
+            };
+            listener.SetMeasurementEventCallback<long>((_, bytes, tags, _) =>
+            {
+                if (tags[0].Value is "delta")
+                {
+                    Interlocked.Add(ref wireDelta, bytes);
+                }
+                else if (tags[0].Value is "full")
+                {
+                    Interlocked.Add(ref wireFull, bytes);
+                }
+            });
+            listener.Start();
             var full = new List<Sample>();
             var delta = new List<Sample>();
             for (int round = 0; round < rounds; round++)
@@ -37,6 +61,11 @@ internal sealed class SceneProbe : IDisposable
             Console.WriteLine($"players={players} rounds={rounds} samples={delta.Count} " +
                 $"fullBytes={full.Sum(s => s.Bytes)} deltaBytes={delta.Sum(s => s.Bytes)} " +
                 $"changedActors={delta.Sum(s => s.Entities)}");
+            if (wireDelta <= delta.Sum(s => s.Bytes) || wireFull <= full.Sum(s => s.Bytes))
+            {
+                throw new InvalidDataException("Gate 消息字节数应包含所有采样数据和响应外层字段。");
+            }
+            Console.WriteLine($"gateFullBytes={wireFull} gateDeltaBytes={wireDelta}");
             var latency = delta.Select(s => s.Milliseconds).Order().ToArray();
             double Percentile(double fraction) => latency[(int)Math.Ceiling(latency.Length * fraction) - 1];
             Console.WriteLine($"sceneMs p50={Percentile(.5):F2} p95={Percentile(.95):F2} p99={Percentile(.99):F2}");

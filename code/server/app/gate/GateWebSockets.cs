@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
@@ -6,8 +7,9 @@ using Grpc.Core;
 
 namespace TGame.Server.Gate;
 
-public sealed class GateWebSockets(IGatePlayerBackend backend, TimeProvider? timeProvider = null)
+public sealed class GateWebSockets(IGatePlayerBackend backend, IMeterFactory meters, TimeProvider? timeProvider = null)
 {
+    private readonly GateMetrics metrics = new(meters.Create(GateMetrics.Name));
     private readonly TimeProvider clock = timeProvider ?? TimeProvider.System;
     private readonly ConcurrentDictionary<string, GateMainSession> tickets = new(StringComparer.Ordinal);
 
@@ -71,7 +73,7 @@ public sealed class GateWebSockets(IGatePlayerBackend backend, TimeProvider? tim
             var session = new GateMainSession(backend, login, tickets, clock);
             try
             {
-                await GateWire.RunAsync(socket, session.HandleAsync, stop);
+                await GateWire.RunAsync(socket, session.HandleAsync, metrics, stop);
             }
             finally
             {
@@ -128,7 +130,7 @@ public sealed class GateWebSockets(IGatePlayerBackend backend, TimeProvider? tim
 
         try
         {
-            await GateWire.RunAsync(socket, HandleAsync, connection.Token);
+            await GateWire.RunAsync(socket, HandleAsync, metrics, connection.Token);
         }
         catch (WebSocketException)
         {

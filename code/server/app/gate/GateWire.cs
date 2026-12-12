@@ -1,9 +1,19 @@
+using System.Diagnostics;
+using System.Diagnostics.Metrics;
 using System.Net.WebSockets;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Grpc.Core;
 
 namespace TGame.Server.Gate;
+
+internal sealed class GateMetrics(Meter meter)
+{
+    internal const string Name = "TGame.Gate";
+    internal const string ResponseBytes = "gate.response.bytes";
+    internal Histogram<long> Bytes { get; } = meter.CreateHistogram<long>(ResponseBytes, "By");
+    internal Histogram<double> Duration { get; } = meter.CreateHistogram<double>("gate.request.duration", "ms");
+}
 
 internal static class GateOperation
 {
@@ -65,7 +75,7 @@ internal static class GateWire
     }
 
     internal static async Task RunAsync(WebSocket socket, Func<Request, CancellationToken, Task<object>> handle,
-        CancellationToken stop)
+        GateMetrics metrics, CancellationToken stop)
     {
         var buffer = new byte[MaxMessageBytes + 1];
         while (socket.State == WebSocketState.Open)
@@ -91,6 +101,8 @@ internal static class GateWire
             }
             while (!frame.EndOfMessage);
 
+            var start = Stopwatch.GetTimestamp();
+            var kind = "rejected";
             object reply;
             JsonElement? id = null;
             try
@@ -110,6 +122,13 @@ internal static class GateWire
 
                 var data = await handle(request, stop);
                 reply = new { id, ok = true, data };
+                // 指标不使用来自客户端的操作名、角色或请求号作为标签。
+                kind = data switch
+                {
+                    GateSnapshot { BaseFrame: > 0 } => "delta",
+                    GateSnapshot => "full",
+                    _ => "other"
+                };
             }
             catch (JsonException)
             {
@@ -121,6 +140,9 @@ internal static class GateWire
             }
 
             var response = JsonSerializer.SerializeToUtf8Bytes(reply, Json);
+            var tag = new KeyValuePair<string, object?>("kind", kind);
+            metrics.Bytes.Record(response.Length, tag);
+            metrics.Duration.Record(Stopwatch.GetElapsedTime(start).TotalMilliseconds, tag);
             await socket.SendAsync(response.AsMemory(), WebSocketMessageType.Text, true, stop);
         }
     }

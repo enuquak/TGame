@@ -138,6 +138,7 @@ internal static class ServerServices
         services.AddSingleton<ServerNode>();
         services.AddSingleton<ServerGatePlayerBackend>();
         services.AddSingleton<IGatePlayerBackend>(provider => provider.GetRequiredService<ServerGatePlayerBackend>());
+        services.AddMetrics();
         services.AddSingleton<GateWebSockets>();
         services.AddSingleton<IEntityRouters>(provider => provider.GetRequiredService<ServerNode>());
         services.AddSingleton<RouterOwnership>();

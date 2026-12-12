@@ -1,4 +1,6 @@
+using System.Diagnostics.Metrics;
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using System.Net.WebSockets;
 using System.Text.Json;
 using Grpc.Core;
@@ -26,7 +28,7 @@ internal static class GateWebSocketChecks
         builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
         await using var app = builder.Build();
         app.UseWebSockets();
-        new GateWebSockets(backend, clock).MapGateEndpoints(app);
+        new GateWebSockets(backend, app.Services.GetRequiredService<IMeterFactory>(), clock).MapGateEndpoints(app);
         await app.StartAsync(stop);
         var address = new Uri(app.Urls.Single());
         async Task<ClientWebSocket> Connect(string path)
