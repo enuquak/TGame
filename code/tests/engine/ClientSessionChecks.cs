@@ -83,6 +83,20 @@ internal static class ClientSessionChecks
             await host.StoryAsync(story, skip: true);
         }
 
+        var village = await host.GuideAsync(guide.Id);
+        if (village.Gifts.Count == 0)
+        {
+            throw new Exception("未能读取守桥人的赠礼信息。");
+        }
+        if (village.Order is { Accepted: false } order)
+        {
+            var accepted = await host.GuideAsync(guide.Id, GuideAction.AcceptOrder, village.Day, order.Item);
+            if (!accepted.Order.Accepted)
+            {
+                throw new Exception("守桥人委托未接取。");
+            }
+        }
+
         var config = TestNodes.LoadConfiguration();
         var world = config.Scenes[host.Entry.Name];
         if (!world.BlockedCells.SetEquals(host.Entry.BlockedCells.Select(cell => new TGame.GridCell(cell.X, cell.Y))))
@@ -91,6 +105,11 @@ internal static class ClientSessionChecks
         }
         await GoToFarmAsync(host, stop);
 
+        var fair = await host.FairAsync();
+        if (fair.Board == null || fair.HasLastEntry)
+        {
+            throw new Exception("新角色的丰收展台状态不正确。");
+        }
         await host.FarmAsync();
         await host.FarmAsync(FarmOperation.Claim);
         var seed = ((FarmView)host.Farm!).Crops.First(c => c.Seeds > 0);
