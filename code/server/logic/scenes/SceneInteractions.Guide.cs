@@ -11,7 +11,7 @@ public sealed partial class SceneInteractions
         methods.Bind<VisitGuide, GuideGiftResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
-            return logic.InvokeAsync(async () =>
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, async () =>
             {
                 var (actor, point) = RequireVisit(peer, request.Control, request.SceneId, request.Version);
                 var scene = point.Scene;

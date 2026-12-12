@@ -33,7 +33,7 @@ public sealed partial class PlayerService
         await gate.WaitAsync(stop);
         try
         {
-            return await logic.InvokeAsync(operation, stop);
+            return await PeerRpcMethods.InvokeOnLogicAsync(logic, operation, stop);
         }
         finally
         {

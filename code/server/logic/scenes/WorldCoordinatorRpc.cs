@@ -74,7 +74,7 @@ public sealed class WorldCoordinatorRpc(ServerNode node, ServerConfiguration con
             {
                 throw Stale();
             }
-            return await logic.InvokeAsync(async () =>
+            return await PeerRpcMethods.InvokeOnLogicAsync(logic, async () =>
             {
                 if (call.HasMoveTo || call.HasStatus)
                 {

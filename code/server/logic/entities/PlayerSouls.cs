@@ -22,7 +22,7 @@ public sealed class PlayerSouls(LogicThread logic, EntityManager entities, IEnti
 
         try
         {
-            return await logic.InvokeAsync(() => BindOnLogicAsync(baseId, soulId, controller, stop), stop);
+            return await PeerRpcMethods.InvokeOnLogicAsync(logic, () => BindOnLogicAsync(baseId, soulId, controller, stop), stop);
         }
         catch (OperationCanceledException)
         {

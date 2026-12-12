@@ -109,7 +109,17 @@ internal static class FarmSceneChecks
                 {
                     throw new Exception("拒绝的访问触发了 Base 调用。");
                 }
-                var receipt = await Call();
+                // Gate 给出的截止时间必须穿过场景逻辑队列，继续约束发往 Base 的调用。
+                var request = RpcFrames.Request(command, services.Ids.GenId()).Request;
+                request.DeadlineUnixMs = DateTimeOffset.UtcNow.AddSeconds(2).ToUnixTimeMilliseconds();
+                long forwarded = 0;
+                routes.BeforeReply = () => forwarded = PeerRpcMethods.CurrentDeadline.Value;
+                var receipt = PeerLink.ReadReply<FarmResult>(await methods.DispatchAsync(gate, request, stop));
+                routes.BeforeReply = null;
+                if (forwarded != request.DeadlineUnixMs)
+                {
+                    throw new Exception($"场景转发丢失了上游截止时间，期望 {request.DeadlineUnixMs}，实际 {forwarded}。");
+                }
                 if (receipt.SceneId != world.Id || receipt.Version != command.Version || receipt.BaseId != baseId || routes.Calls != 1)
                 {
                     throw new Exception("边界格的合法访问缺少本人入场回执。");

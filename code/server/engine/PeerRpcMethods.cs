@@ -15,8 +15,8 @@ public sealed class PeerRpcMethods
     private readonly ConcurrentDictionary<string, Func<PeerIdentity, Any, CancellationToken, Task>> noticeHandlers = new();
     internal static readonly AsyncLocal<long> CurrentDeadline = new();
 
-    // 逻辑线程队列不传递调用方上下文；本机实体处理中的嵌套 RPC 沿用上游期限。
-    internal static Task<T> InvokeOnLogicAsync<T>(LogicThread logic, Func<Task<T>> work, CancellationToken stop)
+    /// <summary>在逻辑线程执行 RPC 处理，嵌套调用沿用上游期限。普通逻辑队列不传递调用方上下文。</summary>
+    public static Task<T> InvokeOnLogicAsync<T>(LogicThread logic, Func<Task<T>> work, CancellationToken stop)
     {
         var deadline = CurrentDeadline.Value;
         return logic.InvokeAsync(async () =>

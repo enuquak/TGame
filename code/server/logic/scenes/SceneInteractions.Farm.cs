@@ -16,7 +16,7 @@ public sealed partial class SceneInteractions
             {
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Missing farm command."));
             }
-            return logic.InvokeAsync(() => UseFarmAsync(peer, request, stop), stop);
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, () => UseFarmAsync(peer, request, stop), stop);
         });
     }
 

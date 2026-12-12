@@ -66,7 +66,7 @@ public sealed partial class SceneViewService(LogicThread logic, EntityManager en
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Valid soul, scene and visit IDs are required."));
         }
 
-        return logic.InvokeAsync(() =>
+        return PeerRpcMethods.InvokeOnLogicAsync(logic, () =>
         {
             stop.ThrowIfCancellationRequested();
             if (entities.Find(soulId) is not PlayerSoul soul ||

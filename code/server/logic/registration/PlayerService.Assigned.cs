@@ -33,7 +33,7 @@ public sealed partial class PlayerService
             throw AccountDirectory.Error(StatusCode.InvalidArgument, "Invalid Player ID.");
         }
 
-        return logic.InvokeAsync(async () =>
+        return PeerRpcMethods.InvokeOnLogicAsync(logic, async () =>
         {
             if (entities.Find(playerId) is Player live)
             {

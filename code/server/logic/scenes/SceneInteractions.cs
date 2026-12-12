@@ -20,7 +20,7 @@ public sealed partial class SceneInteractions(LogicThread logic, EntityManager e
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid interaction target or request ID."));
             }
 
-            return logic.InvokeAsync(() => InteractAsync(peer, request, stop), stop);
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, () => InteractAsync(peer, request, stop), stop);
         });
     }
 

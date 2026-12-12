@@ -210,7 +210,7 @@ public sealed class SceneAdmissionService(LogicThread logic, EntityManager entit
         {
             var key = request.Control;
             PlayerControlIdentity.Validate(peer, key);
-            return logic.InvokeAsync(async () =>
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, async () =>
             {
                 var scoped = new ReleaseScenePlayer
                 {

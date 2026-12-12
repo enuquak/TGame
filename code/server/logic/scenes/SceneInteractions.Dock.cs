@@ -11,7 +11,7 @@ public sealed partial class SceneInteractions
         methods.Bind<UseSceneDock, DockResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
-            return logic.InvokeAsync(() => UseDockAsync(peer, request, stop), stop);
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, () => UseDockAsync(peer, request, stop), stop);
         });
     }
 
