@@ -25,6 +25,14 @@ public partial class Main
         {
             Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
         }
+        if (game.InWorld)
+        {
+            Choice(map.Outline == null ? "显示世界分块" : "隐藏世界分块", () => Run(async () =>
+            {
+                map.Outline = map.Outline == null ? await game.WorldBlocksAsync() : null;
+                CloseSheet();
+            }));
+        }
         if (IsDemo)
         {
             Line("内存试玩不保存账号。邮箱、活动、交易所和公会需要带数据库的 Gate。");

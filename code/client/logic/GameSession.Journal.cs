@@ -18,6 +18,12 @@ public sealed partial class GameSession
         return bag;
     }
 
+    public async Task<WorldOutlineView> WorldBlocksAsync()
+    {
+        var data = await scene!.CallAsync(GateOperation.WorldBlocks, new(), stop);
+        return WorldOutlineView.Read(data, Entry);
+    }
+
     public async Task<QuestSnapshot> QuestsAsync()
     {
         var data = await main.CallAsync(GateOperation.Quests, new(), stop);

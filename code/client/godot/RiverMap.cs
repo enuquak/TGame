@@ -23,6 +23,7 @@ public partial class RiverMap : Control
     private Vector2 camera;
     private float progress;
 
+    public WorldOutlineView? Outline { get; set; }
     public bool Spotlight { get; set; }
     public Vector2I Facing { get; set; } = new(0, -1);
     public Vector2I Target => new((int)frame!.Self.X + Facing.X, (int)frame.Self.Y + Facing.Y);
@@ -107,6 +108,10 @@ public partial class RiverMap : Control
         {
             DrawYard();
         }
+        if (Outline != null)
+        {
+            DrawBlocks(Outline);
+        }
         if (frame.Combat?.Warning is { } warning)
         {
             var center = CellAt(warning.X, warning.Y);
@@ -126,6 +131,23 @@ public partial class RiverMap : Control
         {
             DrawCircle(Size / 2, 155, new Color("ffec8b42"));
             DrawCircle(Size / 2, 108, new Color("fff7bc33"));
+        }
+    }
+
+    private void DrawBlocks(WorldOutlineView outline)
+    {
+        var legend = new Vector2(150, 162);
+        foreach (var block in outline.Blocks)
+        {
+            bool current = block.Id == outline.CurrentBlock;
+            var start = new Vector2(block.MinX - 0.5f, -block.MaxY + 0.5f);
+            var span = new Vector2(block.MaxX - block.MinX, block.MaxY - block.MinY);
+            var area = new Rect2(camera + start * Cell, span * Cell);
+            DrawRect(area, current ? new Color("78e7ff24") : new Color("23384a30"));
+            DrawRect(area, current ? new Color("fff3a6") : new Color("347b92"), false, 3);
+            var text = $"{(current ? "所在块" : "邻块")} #{block.Id}  {block.Host}  ·  {block.Epoch}";
+            Caption(legend, text, current);
+            legend.Y += 23;
         }
     }
 

@@ -15,6 +15,7 @@ public partial class Main
     private Task sampling = Task.CompletedTask;
     private long nextSample;
     private long nextYardRead;
+    private long nextBlockRead;
     private long nextRefresh;
     private Func<Task>? refreshSheet;
     private Vector2I tap;
@@ -42,6 +43,7 @@ public partial class Main
         GetNode<Control>("Cover").Visible = !open;
         GetNode<Control>("Lobby").Visible = !open;
         play.Visible = open;
+        map.Outline = null;
         CloseSheet();
         tap = default;
         stopped = false;
@@ -203,6 +205,19 @@ public partial class Main
             if (game.Entry.IsYard && Environment.TickCount64 >= nextYardRead && !sheet.Visible)
             {
                 await ReadYardAsync();
+            }
+            if (map.Outline != null && Environment.TickCount64 >= nextBlockRead)
+            {
+                nextBlockRead = Environment.TickCount64 + 500;
+                try
+                {
+                    map.Outline = await game.WorldBlocksAsync();
+                }
+                catch (Exception error) when (error is GateRejectedException or InvalidDataException)
+                {
+                    map.Outline = null;
+                    Notice("分块信息暂不可用。");
+                }
             }
             if (!busy && refreshSheet != null && Environment.TickCount64 >= nextRefresh)
             {

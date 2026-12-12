@@ -6,7 +6,7 @@ public sealed record BlockOutline(long Id, long MinX, long MinY, long MaxX, long
 
 public sealed record WorldOutlineView(long Revision, long CurrentBlock, IReadOnlyList<BlockOutline> Blocks)
 {
-    internal static WorldOutlineView Read(JsonObject reply, Admission visit)
+    public static WorldOutlineView Read(JsonObject reply, Admission visit)
     {
         if (Wire.Text(reply, "sceneId") != visit.SceneId || Wire.Text(reply, "version") != visit.Version)
         {
