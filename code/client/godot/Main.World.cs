@@ -1,0 +1,371 @@
+using Godot;
+using System.Net.WebSockets;
+using System.Text.Json;
+using TGame.Client.Engine;
+using Environment = System.Environment;
+
+namespace TGame.Client.Desktop;
+
+public partial class Main
+{
+    private Control play = null!;
+    private Control sheet = null!;
+    private RiverMap map = null!;
+    private VBoxContainer content = null!;
+    private Task sampling = Task.CompletedTask;
+    private long nextSample;
+    private long nextYardRead;
+    private Vector2I tap;
+    private bool stopped;
+    private const int YardReadMilliseconds = 2000;
+
+    private void SetupWorld()
+    {
+        play = GetNode<Control>("Play");
+        map = GetNode<RiverMap>("Play/Map");
+        sheet = GetNode<Control>("%Sheet");
+        content = GetNode<VBoxContainer>("%Content");
+        GetNode<Button>("%Exit").Pressed += () => Run(SignOut);
+        GetNode<Button>("%Close").Pressed += CloseSheet;
+        GetNode<Button>("%Use").Pressed += Use;
+        GetNode<Button>("%Bag").Pressed += Bag;
+        GetNode<Button>("%Leave").Pressed += Leave;
+        GetNode<Button>("%Team").Pressed += Team;
+        GetNode<Button>("%Farm").Pressed += Farm;
+    }
+
+    private void ShowGame(bool open)
+    {
+        GetNode<Control>("Cover").Visible = !open;
+        GetNode<Control>("Lobby").Visible = !open;
+        play.Visible = open;
+        CloseSheet();
+        tap = default;
+        stopped = false;
+        Notice("");
+    }
+
+    private async Task EnterAsync()
+    {
+        ShowGame(true);
+        map.Present(game);
+        if (game.Entry.IsYard)
+        {
+            await ReadYardAsync();
+        }
+    }
+
+    private async Task ReadYardAsync()
+    {
+        nextYardRead = Environment.TickCount64 + YardReadMilliseconds;
+        await game.FarmAsync();
+        await game.LandAsync();
+    }
+
+    private void Travel(bool yard = false, string code = "", string owner = "") => Run(async () =>
+    {
+        await game.TravelAsync(yard, code, owner);
+        await EnterAsync();
+    });
+
+    private void Leave()
+    {
+        if (game.InWorld)
+        {
+            return;
+        }
+        if (game.Entry.IsYard && !game.Entry.IsYardGuest && !game.Near(game.Entry.GatePoint))
+        {
+            Notice("靠近院门后再返回河湾。");
+            return;
+        }
+        Travel();
+    }
+
+    private static Vector2I Direction(Key key) => key switch
+    {
+        Key.A or Key.Left => Vector2I.Left,
+        Key.D or Key.Right => Vector2I.Right,
+        Key.S or Key.Down => new(0, -1),
+        Key.W or Key.Up => new(0, 1),
+        _ => default
+    };
+
+    public override void _UnhandledKeyInput(InputEvent @event)
+    {
+        if (!play.Visible || @event is not InputEventKey { Pressed: true, Echo: false } key)
+        {
+            return;
+        }
+        if (key.Keycode == Key.Escape)
+        {
+            CloseSheet();
+            return;
+        }
+        if (sheet.Visible || stopped || busy)
+        {
+            return;
+        }
+
+        switch (key.Keycode)
+        {
+            case Key.E: Use(); break;
+            case Key.F: Farm(); break;
+            case Key.C: Team(); break;
+            case Key.B: Bag(); break;
+            case Key.R: Leave(); break;
+            default: tap = Direction(key.Keycode); break;
+        }
+    }
+
+    private Vector2I ReadInput()
+    {
+        var step = tap;
+        tap = default;
+        if (sheet.Visible || game.View.Combat?.Down == true)
+        {
+            return default;
+        }
+        if (step != default)
+        {
+            return step;
+        }
+        if (!GetWindow().HasFocus())
+        {
+            return default;
+        }
+        foreach (var key in MovementKeys)
+        {
+            if (Input.IsKeyPressed(key))
+            {
+                return Direction(key);
+            }
+        }
+        return default;
+    }
+
+    private static readonly Key[] MovementKeys = [Key.W, Key.A, Key.S, Key.D, Key.Left, Key.Right, Key.Up, Key.Down];
+
+    public override void _Process(double delta)
+    {
+        if (!play.Visible ||
+            stopped ||
+            busy ||
+            !sampling.IsCompleted ||
+            Environment.TickCount64 < nextSample)
+        {
+            return;
+        }
+        sampling = SampleAsync();
+    }
+
+    private async Task SampleAsync()
+    {
+        var direction = ReadInput();
+        if (direction != default)
+        {
+            map.Facing = direction;
+            if (Input.IsKeyPressed(Key.Shift))
+            {
+                direction = default;
+            }
+            Notice("");
+        }
+        try
+        {
+            await game.StepAsync(direction.X, direction.Y);
+            if (game.Entry.IsYard && Environment.TickCount64 >= nextYardRead && !sheet.Visible)
+            {
+                await ReadYardAsync();
+            }
+            if (!lifetime.IsCancellationRequested)
+            {
+                RefreshMap();
+            }
+        }
+        catch (Exception) when (lifetime.IsCancellationRequested)
+        {
+        }
+        catch (GateRejectedException error) when (error.Message is "Aborted" or "Unavailable")
+        {
+            Notice("场景暂时不可用，正在重试…");
+        }
+        catch (Exception error) when (error is WebSocketException or IOException or InvalidDataException or JsonException or GateRejectedException)
+        {
+            stopped = true;
+            Notice($"连接中断，请退出重登（{error.Message}）");
+        }
+        finally
+        {
+            nextSample = Environment.TickCount64 + GameSession.SampleMilliseconds;
+        }
+    }
+
+    private void RefreshMap()
+    {
+        if (!game.Playing)
+        {
+            stopped = true;
+            Notice("场景已断开，请退出后重新登录。");
+            return;
+        }
+
+        map.Present(game);
+        var self = game.View.Self;
+        string title = game.Entry.IsYard ? "河湾小院" : "暗泉矿洞";
+        if (game.InWorld)
+        {
+            title = "河湾小镇";
+        }
+        var info = $"{title}    ·    {self.Name}    ({self.X}, {self.Y})";
+        if (game.View.Combat is { } combat)
+        {
+            info += $"\n生命 {combat.Hp}/{combat.MaxHp}    {game.View.Encounter}";
+        }
+        else if (game.Entry.IsYard)
+        {
+            info += $"\n{game.Farm?.Calendar}    面前 ({map.Target.X}, {map.Target.Y})";
+        }
+        else if (game.Entry.FarmPoint is { } farm)
+        {
+            var weather = game.View.Raining == true ? "雨" : "晴";
+            info += $"\n{weather}    ·    农舍 ({farm.X}, {farm.Y})";
+        }
+
+        GetNode<Label>("%Info").Text = info;
+        GetNode<Button>("%Use").Text = $"E    {ContextAction().Label}";
+        GetNode<Button>("%Leave").Visible = !game.InWorld;
+        GetNode<Button>("%Farm").Visible = game.InWorld || game.Entry.IsYard;
+    }
+
+    private void Use()
+    {
+        if (!stopped && !busy && !sheet.Visible)
+        {
+            ContextAction().Execute();
+        }
+    }
+
+    private (string Label, Action Execute) ContextAction()
+    {
+        if (game.View.Combat?.Down == true)
+        {
+            return ("重新挑战本波", () => Run(game.RetryWaveAsync));
+        }
+        if (game.Entry.IsYard)
+        {
+            return ("打理面前的地块", Farm);
+        }
+        if (game.InWorld && game.Near(game.Entry.FarmPoint))
+        {
+            return ("进入小院", () => Travel(yard: true));
+        }
+
+        var self = game.View.Self;
+        var aimed = map.Target;
+        var gate = game.Entry.GatePoint;
+        var radius = game.Entry.InteractionRadius;
+        var target = game.View.Entities
+            .Where(e => e.Id != self.Id && e.Kind != ActorKind.Player && game.DistanceSquared(e.X, e.Y) <= radius * radius)
+            .MinBy(e => e.X == aimed.X && e.Y == aimed.Y ? -1 : game.DistanceSquared(e.X, e.Y));
+        if (game.InWorld && gate != null && game.Near(gate) &&
+            (target == null || game.DistanceSquared(gate.X, gate.Y) < game.DistanceSquared(target.X, target.Y)))
+        {
+            return ("进入矿洞", () => Travel());
+        }
+        if (target == null)
+        {
+            return ("靠近目标互动", () => Notice("走近农舍、矿洞或资源点后按 E。"));
+        }
+
+        var text = target.Kind == ActorKind.Monster ? $"攻击 {target.Name}" : target.Name;
+        if (target.Kind == ActorKind.Fishing && game.View.Fishing is { } line && line.TargetId == target.Id)
+        {
+            text = line.Caption;
+        }
+        return (text, () => Run(async () => Notice(await game.InteractAsync(target))));
+    }
+
+    private void OpenSheet(string title)
+    {
+        ClearChildren(content);
+        sheet.Visible = true;
+        content.GetParent<ScrollContainer>().ScrollVertical = 0;
+        var heading = new Label { Text = title };
+        heading.AddThemeFontSizeOverride("font_size", 24);
+        content.AddChild(heading);
+    }
+
+    private void CloseSheet()
+    {
+        sheet.Hide();
+        ClearChildren(content);
+    }
+
+    private void Line(string text) =>
+        content.AddChild(new Label { Text = text, AutowrapMode = TextServer.AutowrapMode.WordSmart });
+
+    private void Choice(string title, Action action)
+    {
+        var button = new Button { Text = title };
+        button.Pressed += action;
+        content.AddChild(button);
+    }
+
+    private void Bag() => Run(async () =>
+    {
+        var inventory = await game.InventoryAsync();
+        OpenSheet("随身背包");
+        Line(inventory);
+    });
+
+    private void Team()
+    {
+        OpenSheet("结伴同行");
+        Line($"我的编号  {game.Entry.BaseId}");
+        if (game.View.Combat is { } combat)
+        {
+            Line($"挑战人数  {combat.PartySize}");
+            if (combat.PartyCode is { Length: > 0 } invitation)
+            {
+                Choice("复制组队邀请码", () => DisplayServer.ClipboardSet(invitation));
+            }
+        }
+        if (game.InWorld)
+        {
+            var code = new LineEdit { PlaceholderText = "队长的邀请码" };
+            content.AddChild(code);
+            Choice("加入矿洞挑战", () =>
+            {
+                if (code.Text.Trim().Length > 0)
+                {
+                    Travel(code: code.Text.Trim());
+                }
+            });
+            var owner = new LineEdit { PlaceholderText = "好友角色编号" };
+            content.AddChild(owner);
+            Choice("拜访好友小院", () =>
+            {
+                if (owner.Text.Trim().Length > 0)
+                {
+                    Travel(yard: true, owner: owner.Text.Trim());
+                }
+            });
+        }
+    }
+
+    private void Farm() => Run(async () =>
+    {
+        if (!game.Entry.IsYard && !game.Near(game.Entry.FarmPoint))
+        {
+            Notice("走到农舍附近再打开菜圃。");
+            return;
+        }
+        await game.FarmAsync();
+        OpenSheet(game.Farm!.Calendar);
+        foreach (var plot in game.Farm.Plots)
+        {
+            Line($"{plot.Number} 号田    {game.Farm.ProduceName(plot.Crop) ?? "空地"}");
+        }
+    });
+}

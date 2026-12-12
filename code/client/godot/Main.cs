@@ -24,13 +24,14 @@ public partial class Main : Control
         newName = GetNode<LineEdit>("%NewName");
         roles = GetNode<VBoxContainer>("%Roles");
 
+        SetupWorld();
         address.Text = OS.GetEnvironment("TGAME_GATE");
         GetNode<Button>("%Login").Pressed += () => Login(false);
         GetNode<LinkButton>("%Register").Pressed += () => Login(true);
         password.TextSubmitted += _ => Login(false);
         newName.TextSubmitted += _ => CreateRole();
         GetNode<Button>("%CreateRole").Pressed += CreateRole;
-        GetNode<LinkButton>("%Switch").Pressed += SignOut;
+        GetNode<LinkButton>("%Switch").Pressed += () => Run(SignOut);
         (address.Text.Length > 0 ? user : address).GrabFocus();
     }
 
@@ -77,7 +78,7 @@ public partial class Main : Control
         button.Pressed += () => Run(async () =>
         {
             await game.SelectAsync(role);
-            Notice($"已进入 {game.View.Name} · {game.View.Self.Name}");
+            await EnterAsync();
         });
         roles.AddChild(button);
     }
@@ -88,19 +89,17 @@ public partial class Main : Control
         GetNode<Control>("%Characters").Visible = show;
     }
 
-    private void SignOut()
+    private Task SignOut()
     {
-        if (busy)
-        {
-            return;
-        }
         game?.Dispose();
         game = null!;
+        ShowGame(false);
         ClearChildren(roles);
         password.Clear();
         newName.Clear();
         ShowRoles(false);
         Notice("");
+        return Task.CompletedTask;
     }
 
     private static void ClearChildren(Node parent)
@@ -114,7 +113,7 @@ public partial class Main : Control
 
     private void Notice(string text)
     {
-        var label = GetNode<Label>("%Notice");
+        var label = GetNode<Label>(play.Visible ? "%Feedback" : "%Notice");
         label.Text = text;
         label.Visible = text.Length > 0;
     }
@@ -129,7 +128,11 @@ public partial class Main : Control
         Notice("");
         try
         {
-            await action();
+            await sampling;
+            if (!lifetime.IsCancellationRequested)
+            {
+                await action();
+            }
         }
         catch (Exception) when (lifetime.IsCancellationRequested)
         {
@@ -156,6 +159,10 @@ public partial class Main : Control
         finally
         {
             busy = false;
+            if (!lifetime.IsCancellationRequested && play.Visible)
+            {
+                RefreshMap();
+            }
         }
     }
 

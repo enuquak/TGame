@@ -4,6 +4,7 @@
 
 [ext_resource type="Script" path="res://Main.cs" id="2_main"]
 [ext_resource type="Theme" path="res://River.tres" id="3_theme"]
+[ext_resource type="Script" path="res://RiverMap.cs" id="4_map"]
 
 [node name="Main" type="Control"]
 anchors_preset = 15
@@ -124,3 +125,134 @@ layout_mode = 2
 theme_override_colors/font_color = Color(1, 0.82, 0.5, 1)
 theme_override_font_sizes/font_size = 15
 autowrap_mode = 3
+
+[node name="Play" type="Control" parent="."]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Map" type="Control" parent="Play"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("4_map")
+
+[node name="Status" type="PanelContainer" parent="Play"]
+layout_mode = 0
+offset_left = 22.0
+offset_top = 20.0
+offset_right = 260.0
+offset_bottom = 110.0
+
+[node name="Info" type="Label" parent="Play/Status"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/line_spacing = 6
+
+[node name="Tools" type="HBoxContainer" parent="Play"]
+layout_mode = 0
+offset_left = 632.0
+offset_top = 22.0
+offset_right = 1258.0
+offset_bottom = 68.0
+alignment = 2
+
+[node name="Bag" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "背包  B"
+
+[node name="Farm" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "菜圃  F"
+
+[node name="Team" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "同行  C"
+
+[node name="Leave" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "离开  R"
+
+[node name="Exit" type="Button" parent="Play/Tools"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "退出"
+
+[node name="Bottom" type="CenterContainer" parent="Play"]
+layout_mode = 0
+offset_left = 10.0
+offset_top = 570.0
+offset_right = 1270.0
+offset_bottom = 716.0
+mouse_filter = 2
+
+[node name="Panel" type="PanelContainer" parent="Play/Bottom"]
+layout_mode = 2
+
+[node name="Rows" type="VBoxContainer" parent="Play/Bottom/Panel"]
+layout_mode = 2
+
+[node name="Feedback" type="Label" parent="Play/Bottom/Panel/Rows"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.99, 0.85, 0.55, 1)
+horizontal_alignment = 1
+
+[node name="Row" type="HBoxContainer" parent="Play/Bottom/Panel/Rows"]
+layout_mode = 2
+alignment = 1
+
+[node name="Hint" type="Label" parent="Play/Bottom/Panel/Rows/Row"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "W A S D   移动    ·    Esc   关闭面板    "
+
+[node name="Use" type="Button" parent="Play/Bottom/Panel/Rows/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+focus_mode = 0
+text = "互动  E"
+
+[node name="Sheet" type="PanelContainer" parent="Play"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 0
+offset_left = 889.0
+offset_top = 88.0
+offset_right = 1258.0
+offset_bottom = 578.0
+
+[node name="Column" type="VBoxContainer" parent="Play/Sheet"]
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Play/Sheet/Column"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Content" type="VBoxContainer" parent="Play/Sheet/Column/Scroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+
+[node name="Close" type="Button" parent="Play/Sheet/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "关闭     Esc"
