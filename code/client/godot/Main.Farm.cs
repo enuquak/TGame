@@ -58,6 +58,7 @@ public partial class Main
         OpenSheet(game.Entry.IsYardGuest ? "好友的菜圃" : "我的菜圃");
         Line($"{land.Calendar}    今天{Weather(land.RainingToday)}    明天{Weather(land.RainingTomorrow)}");
 
+        WatchFarm(Garden);
         if (land is FarmView { StarterClaimed: false })
         {
             FarmButton("领取初始种子", FarmOperation.Claim);
@@ -94,6 +95,11 @@ public partial class Main
         var plot = land.Plots.Single(p => p.Number == number);
         OpenSheet($"{number} 号田");
         Line(land.Calendar);
+        WatchFarm(() => Plot(number));
+        if (plot.Sprinkled)
+        {
+            Line("喷头覆盖");
+        }
         if (game.Entry.IsYard && !game.Near(game.Entry.YardPlots[number - 1]))
         {
             Line("请走近这块田再操作。");
@@ -132,10 +138,64 @@ public partial class Main
         Choice("查看全部田地", Garden);
     }
 
-    private void FarmButton(string title, FarmOperation operation, int number = 0, string crop = "") =>
+    private void WatchFarm(Action redraw)
+    {
+        var land = game.Farm!;
+        var timers = new List<(string Label, long At)>();
+        if (land.HasNextDay)
+        {
+            timers.Add(("换日", land.NextDayAt));
+        }
+        if (land is FarmView farm)
+        {
+            if (farm.Furnace is { Ready: false, ReadyAt: > 0 } furnace)
+            {
+                timers.Add(("冶炼", furnace.ReadyAt));
+            }
+            if (farm.Jar is { Ready: false } jar)
+            {
+                timers.Add(("腌制", jar.ReadyAt));
+            }
+        }
+        if (timers.Count == 0)
+        {
+            return;
+        }
+        var countdown = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        void Tick()
+        {
+            var now = game.FarmNow;
+            countdown.Text = string.Join("    ", timers.Select(t => $"{t.Label} {Math.Max(0, t.At - now + 999) / 1000} 秒"));
+        }
+        content.AddChild(countdown);
+        Tick();
+        Watch(1000, async () =>
+        {
+            var watch = refreshSheet;
+            if (timers.All(t => t.At > game.FarmNow) && !game.Entry.IsYard)
+            {
+                Tick();
+                return;
+            }
+            await game.FarmAsync();
+            if (!busy && watch == refreshSheet)
+            {
+                if (game.Farm!.Day != land.Day || game.Farm.Revision != land.Revision || timers.Any(t => t.At <= game.FarmNow))
+                {
+                    redraw();
+                }
+                else
+                {
+                    Tick();
+                }
+            }
+        });
+    }
+
+    private void FarmButton(string title, FarmOperation operation, int number = 0, string crop = "", SpinBox? amount = null) =>
         Choice(title, () => Run(async () =>
         {
-            await game.FarmAsync(operation, number, crop);
+            await game.FarmAsync(operation, number, crop, (int)(amount?.Value ?? 1));
             Notice($"{title}    已完成");
             if (number > 0)
             {
@@ -157,16 +217,18 @@ public partial class Main
         OpenSheet("商店与工坊");
         Line($"{farm.CurrencyName}  {farm.Coins}     待结算  {farm.PendingCoins}");
         Choice("回到菜圃", Garden);
+        WatchFarm(Workshop);
+        var quantity = Amount("买种与出货数量    ·    按单价结算");
         foreach (var crop in farm.Crops)
         {
             Line($"{crop.ProduceName}  × {crop.Produce}     种子  × {crop.Seeds}");
             if (farm.Coins >= crop.BuyPrice)
             {
-                FarmButton($"买种 · {crop.SeedName}  {crop.BuyPrice}", FarmOperation.Buy, crop: crop.Id);
+                FarmButton($"买种 · {crop.SeedName}  {crop.BuyPrice}", FarmOperation.Buy, crop: crop.Id, amount: quantity);
             }
             if (crop.Produce > 0)
             {
-                FarmButton($"出货 · {crop.ProduceName}  {crop.ShipPrice}", FarmOperation.Ship, crop: crop.Id);
+                FarmButton($"出货 · {crop.ProduceName}  {crop.ShipPrice}", FarmOperation.Ship, crop: crop.Id, amount: quantity);
             }
         }
 
@@ -187,7 +249,7 @@ public partial class Main
             }
             if (recipe.Stock > 0)
             {
-                FarmButton($"出货 · {recipe.ProductName}  {recipe.ShipPrice}", FarmOperation.JarShip, crop: raw.Id);
+                FarmButton($"出货 · {recipe.ProductName}  {recipe.ShipPrice}", FarmOperation.JarShip, crop: raw.Id, amount: quantity);
             }
         }
         if (farm.Furnace is { } furnace)
@@ -210,23 +272,35 @@ public partial class Main
         {
             FarmButton($"安装喷头 · 铜锭 × {kit.Cost}", FarmOperation.InstallSprinkler);
         }
+        if (farm.Sprinkler is { Installed: true } sprinkler)
+        {
+            var status = sprinkler.Active ? "自动灌溉中" : "下次换日生效";
+            Line($"喷头    {status}    覆盖 {string.Join("、", sprinkler.Plots)} 号田");
+        }
         if (farm.Coop is { } coop)
         {
             if (!coop.Built)
             {
                 FarmButton($"建鸡舍 · 木材 {coop.WoodCost}  金币 {coop.CoinCost}", FarmOperation.BuildCoop);
             }
-            else if (coop.Ready)
+            else
             {
-                FarmButton("收鸡蛋", FarmOperation.CollectEgg);
-            }
-            else if (coop.ReadyAt == 0)
-            {
-                FarmButton("喂鸡", FarmOperation.FeedChicken);
+                Line($"{coop.Status}\n饲料 {coop.Feed}    鸡蛋 {coop.Eggs}");
+                if (coop.Ready)
+                {
+                    FarmButton("收鸡蛋", FarmOperation.CollectEgg);
+                }
+                else if (coop.ReadyAt == 0 && coop.Feed > 0)
+                {
+                    FarmButton("喂鸡", FarmOperation.FeedChicken);
+                }
             }
         }
         foreach (var meal in farm.Meals ?? [])
         {
+            var state = meal.Unlocked ? $"恢复 {meal.Healing} 生命" : "食谱尚未解锁";
+            Line($"{meal.Name} × {meal.Stock}    {state}");
+            Line(string.Join("    ", meal.Ingredients.Select(row => $"{row.Name} {row.Stock}/{row.Quantity}")));
             if (meal.CanCook)
             {
                 FarmButton($"烹饪 · {meal.Name}", FarmOperation.Cook, crop: meal.Recipe);

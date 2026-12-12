@@ -9,7 +9,10 @@ public sealed partial class GameSession
     public FarmLand? Farm { get; private set; }
     public LandView? Yard { get; private set; }
 
-    public async Task FarmAsync(FarmOperation action = FarmOperation.Read, int plot = 0, string crop = "")
+    private long farmReceivedAt;
+    public long FarmNow => Farm!.ServerNow + (Environment.TickCount64 - farmReceivedAt);
+
+    public async Task FarmAsync(FarmOperation action = FarmOperation.Read, int plot = 0, string crop = "", int quantity = 1)
     {
         var data = new JsonObject
         {
@@ -30,7 +33,7 @@ public sealed partial class GameSession
             data["crop"] = crop;
             if (action is FarmOperation.Buy or FarmOperation.Ship or FarmOperation.JarShip)
             {
-                data["quantity"] = 1;
+                data["quantity"] = quantity;
             }
         }
 
@@ -48,6 +51,7 @@ public sealed partial class GameSession
             throw new InvalidDataException("菜圃与当前场景不符。");
         }
         Farm = farm;
+        farmReceivedAt = Environment.TickCount64;
     }
 
     public async Task LandAsync(LandAction action = LandAction.Inspect, int x = 0, int y = 0,
