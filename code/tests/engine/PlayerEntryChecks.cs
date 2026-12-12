@@ -76,14 +76,19 @@ internal static class PlayerEntryChecks
 
         CheckSoulAbsent();
 
-        var expected = new SceneAdmission { BaseId = player.Id, SoulId = soulId, SceneId = world.Id, EntryId = entryId };
         var admission = await EnterAsync();
         var location = await calls.CallAsync<SoulLocation>(soulId, new GetSoulLocation(), stop);
         if (!IdText.IsValid(admission.Version) || location.Version != admission.Version || location.SceneId != world.Id)
         {
             throw new Exception("入场回执与 Soul 当前进场版本不一致。");
         }
-        expected.Version = admission.Version;
+        // 场景入口只确认实例，Base 在核对目录后为玩家补上场景名。
+        var expectedDirect = new SceneAdmission
+        {
+            BaseId = player.Id, SoulId = soulId, SceneId = world.Id, EntryId = entryId, Version = admission.Version
+        };
+        var expected = expectedDirect.Clone();
+        expected.SceneName = main.Name;
         var soul = entities.Find(soulId) as PlayerSoul ?? throw new Exception("入场成功后找不到 PlayerSoul。");
         if (soul.BaseAttack != configuration.Levels[1].BaseAttack ||
             !expected.Equals(admission) ||
@@ -101,7 +106,7 @@ internal static class PlayerEntryChecks
         var request = new AdmitPlayer { Combat = player.CombatStats(configuration), BaseId = player.Id, SoulId = soulId, SceneId = world.Id };
         var direct = await calls.CallAsync<SceneAdmission>(entryId, request, stop);
         if (!expected.Equals(repeated) ||
-            !expected.Equals(direct) ||
+            !expectedDirect.Equals(direct) ||
             entities.Find(soulId) != soul ||
             world.FindMember(soulId) != soul ||
             dungeon.FindMember(soulId) is not null)

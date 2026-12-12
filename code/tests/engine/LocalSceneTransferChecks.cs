@@ -75,8 +75,10 @@ internal static class LocalSceneTransferChecks
         var committedVersion = soul.Visit.Version;
         var entered = await EnterAsync();
         var replay = await calls.CallAsync<SceneAdmission>(dungeon.Entry.Id, request, stop);
+        var expectedEntry = replay.Clone();
+        expectedEntry.SceneName = enter.Dungeon;
         var location = await calls.CallAsync<SoulLocation>(soul.Id, new GetSoulLocation(), stop);
-        if (!entered.Equals(replay) ||
+        if (!entered.Equals(expectedEntry) ||
             entered.Version != committedVersion ||
             entered.Version == start.Version ||
             location.Version != entered.Version ||
@@ -119,6 +121,7 @@ internal static class LocalSceneTransferChecks
             returned.SoulId != soul.Id ||
             returned.SceneId != world.Id ||
             returned.EntryId != start.EntryId ||
+            returned.SceneName != config.MainScene.Name ||
             returned.Version == entered.Version ||
             returned.Version == start.Version ||
             world.FindMember(soul.Id) != soul ||
