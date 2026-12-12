@@ -26,6 +26,18 @@ try
         return 0;
     }
 
+    if (args is ["--scene-probe", var count, var samples] &&
+        int.TryParse(count, out int players) && players > 0 &&
+        int.TryParse(samples, out int rounds) && rounds > 0)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(ExternalTimeoutSeconds));
+        await using var probe = new TestServices();
+        await probe.Ids.InitializeAsync(timeout.Token);
+        await DistributedGateChecks.RunAsync(probe, timeout.Token,
+            scenario: address => SceneProbe.RunAsync(address, players, rounds, timeout.Token));
+        return 0;
+    }
+
     if (args is ["--gate-websockets"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
