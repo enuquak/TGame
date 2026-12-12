@@ -40,6 +40,7 @@ public partial class Main
             return;
         }
         Choice("好友与小院", () => Friends());
+        Choice("公会与会馆", () => Guild());
         Choice("场景聊天", () => Chat(ChatChannel.Scene));
         var friend = new LineEdit { PlaceholderText = "私聊对象的角色编号" };
         content.AddChild(friend);
