@@ -1,7 +1,6 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
-using System.Collections.ObjectModel;
 using System.Linq;
 using TGame.Server.Engine;
 using YamlDotNet.Core;
@@ -309,7 +308,7 @@ public sealed class ServerConfiguration
         }
 
         ValidateAcyclic(targets);
-        return new ReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>>(targets);
+        return targets;
     }
 
     private static void ValidateAcyclic(IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> targets)
@@ -344,13 +343,9 @@ public sealed class ServerConfiguration
         }
     }
 
-    public IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> DialTargets => targets;
-
     public IReadOnlyList<ProcessType> GetDialTargets(ProcessType type) => targets[type];
 
     public bool Dials(ProcessType source, ProcessType target) => GetDialTargets(source).Contains(target);
-
-    public bool ArePeers(ProcessType first, ProcessType second) => Dials(first, second) || Dials(second, first);
 
     // 只用于一次性严格绑定 YAML，加载完成后仅保留经过校验的配置值与原始映射。
     private sealed class ConfigurationDocument

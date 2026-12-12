@@ -73,9 +73,7 @@ public sealed record ServerProcess(ProcessType Type, int ChannelId)
 
 public sealed class ServerGroup
 {
-    public const string FileName = ServerConfiguration.FileName;
     public const string SectionName = "processes";
-    public static string ConfigurationPath => ServerConfiguration.ConfigurationPath;
 
     private readonly Dictionary<string, int> configuredCounts = new(StringComparer.Ordinal);
     public IReadOnlyList<ServerProcess> Processes { get; }
@@ -120,7 +118,5 @@ public sealed class ServerGroup
     {
     }
 
-    public static ServerGroup Read(ServerConfiguration configuration) => configuration.Group;
-
-    public static ServerGroup Load(string path) => Read(new ServerConfiguration(path));
+    public static ServerGroup Load(string path) => new ServerConfiguration(path).Group;
 }
