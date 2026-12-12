@@ -1,19 +1,4 @@
-using System.Text.Json.Nodes;
-
 namespace TGame.Client;
-
-public sealed record DeepFishingView(string SunnyItem, string RainItem)
-{
-    internal static DeepFishingView? Read(JsonNode? value) => value == null ? null :
-        new(Wire.Text(value, "sunnyItem"), Wire.Text(value, "rainItem"));
-
-    internal string? OfferedItem(bool? raining) => raining switch
-    {
-        true => RainItem,
-        false => SunnyItem,
-        null => null
-    };
-}
 
 public partial class SceneView
 {

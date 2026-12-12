@@ -5,7 +5,7 @@ namespace TGame.Client;
 
 public sealed record Role(JsonNode Id, string Name)
 {
-    internal static Role Read(JsonNode? data) => new(Wire.Id(data, "id"), Wire.Text(data, "name"));
+    public static Role Read(JsonNode? data) => new(Wire.Id(data, "id"), Wire.Text(data, "name"));
 }
 
 public sealed record Admission(string Ticket, string BaseId, string SoulId, string SceneId, string Version, string Kind, string Name)
@@ -24,7 +24,7 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
     private static MapPoint? ReadPoint(JsonNode? point) => point is null ? null :
         new(point["x"]?.GetValue<int>() ?? throw Wire.Missing("x"), point["y"]?.GetValue<int>() ?? throw Wire.Missing("y"));
 
-    internal static Admission Read(JsonObject data) => new(
+    public static Admission Read(JsonObject data) => new(
         Wire.Text(data, "ticket"), Wire.Id(data, "baseId").ToString(), Wire.Text(data, "soulId"),
         Wire.Text(data, "sceneId"), Wire.Text(data, "version"),
         Wire.Text(data, "kind"), Wire.Text(data, "name"))
@@ -37,7 +37,7 @@ public sealed record Admission(string Ticket, string BaseId, string SoulId, stri
     };
 }
 
-internal static class Wire
+public static class Wire
 {
     public static InvalidDataException Missing(string field) => new($"Gate 回报字段无效（{field}）。");
 

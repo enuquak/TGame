@@ -40,9 +40,9 @@ public sealed partial record SceneSnapshot(string SceneId, string Version, strin
     public bool? Raining { get; init; }
     public DockMarkerView? DockBoard { get; init; }
     public int? MineFloor { get; init; }
-    internal bool InLowerMine => MineFloor == 2;
+    public bool InLowerMine => MineFloor == 2;
 
-    internal static SceneSnapshot? Read(JsonObject data, Admission expected, SceneSnapshot? previous = null)
+    public static SceneSnapshot? Read(JsonObject data, Admission expected, SceneSnapshot? previous = null)
     {
         var scene = Wire.Text(data, "sceneId");
         var version = Wire.Text(data, "version");
