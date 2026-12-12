@@ -109,12 +109,24 @@ public partial class Main
 
         switch (key.Keycode)
         {
-            case Key.E: Use(); break;
-            case Key.F: Farm(); break;
-            case Key.C: Team(); break;
-            case Key.B: Bag(); break;
-            case Key.R: Leave(); break;
-            default: tap = Direction(key.Keycode); break;
+            case Key.E:
+                Use();
+                break;
+            case Key.F:
+                Farm();
+                break;
+            case Key.C:
+                Team();
+                break;
+            case Key.B:
+                Bag();
+                break;
+            case Key.R:
+                Leave();
+                break;
+            default:
+                tap = Direction(key.Keycode);
+                break;
         }
     }
 

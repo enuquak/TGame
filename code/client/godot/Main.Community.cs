@@ -7,6 +7,10 @@ public partial class Main
 {
     private void Team()
     {
+        if (busy || stopped)
+        {
+            return;
+        }
         OpenSheet("结伴同行");
         Line($"我的编号  {game.Entry.BaseId}");
         if (game.View.Combat is { } combat)
