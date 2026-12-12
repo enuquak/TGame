@@ -15,6 +15,7 @@ public partial class GuildPanel
     private JsonObject? found;
     private string name = "";
     private string draft = "";
+    private string notice = "";
     private string scope = "";
     private JsonArray messages = [];
     private bool busy;
@@ -32,6 +33,7 @@ public partial class GuildPanel
         if (mine == null || Id(current) != Id(mine))
         {
             ClearChannel();
+            notice = "";
         }
         mine = current;
     }
@@ -40,7 +42,15 @@ public partial class GuildPanel
     {
         var data = new JsonObject { ["action"] = action, ["name"] = name, ["guildId"] = guild,
             ["target"] = target, ["requestId"] = Guid.NewGuid().ToString("N") };
+        if (action == "postNotice")
+        {
+            data["notice"] = notice;
+        }
         var result = await Main.CallAsync("guild", data, Stop);
+        if (action == "postNotice")
+        {
+            notice = "";
+        }
         if (action == "find")
         {
             found = result;

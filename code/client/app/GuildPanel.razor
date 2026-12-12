@@ -22,6 +22,31 @@
         else if (mine is not null)
         {
             <h3>@mine["name"]</h3>
+            @if (mine["hall"] is { } hall)
+            {
+                var count = hall["builders"]!.GetValue<int>();
+                var goal = hall["goal"]!.GetValue<int>();
+                <h4>村庄会馆 · @count / @goal 人</h4>
+                @if (count < goal)
+                {
+                    <progress value="@count" max="@goal"></progress>
+                    <button disabled="@(hall["contributed"]!.GetValue<bool>())"
+                            @onclick='() => ActAsync("buildHall", Id(mine))'>参与共建</button>
+                    <small>每位成员可参与一次。完工后开放公会公告。</small>
+                }
+                else
+                {
+                    var text = hall["notice"]?.ToString();
+                    <p>会馆公告　@(string.IsNullOrWhiteSpace(text) ? "暂无公告" : text)</p>
+                    @if (Owner == Leader)
+                    {
+                        <label>新公告 <input maxlength="160" @bind="notice" @bind:event="oninput" /></label>
+                        <button @onclick='() => ActAsync("postNotice", Id(mine))'>
+                            @(string.IsNullOrWhiteSpace(notice) ? "清除公告" : "发布公告")
+                        </button>
+                    }
+                }
+            }
             <ul>
                 @foreach (var member in mine["members"]!.AsArray())
                 {
