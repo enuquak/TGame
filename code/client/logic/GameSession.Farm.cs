@@ -1,0 +1,70 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+using TGame.Business;
+
+namespace TGame.Client;
+
+public sealed partial class GameSession
+{
+    public FarmLand? Farm { get; private set; }
+    public LandView? Yard { get; private set; }
+
+    public async Task FarmAsync(FarmOperation action = FarmOperation.Read, int plot = 0, string crop = "")
+    {
+        var data = new JsonObject
+        {
+            ["version"] = Entry.Version,
+            ["action"] = action switch
+            {
+                FarmOperation.JarStart => "put-jar",
+                FarmOperation.JarCollect => "collect-jar",
+                _ => JsonNamingPolicy.KebabCaseLower.ConvertName(action.ToString())
+            }
+        };
+        if (action != FarmOperation.Read)
+        {
+            data["requestId"] = RequestId();
+            data["expectedRevision"] = Farm!.Revision;
+            data["plot"] = plot;
+            data["crop"] = crop;
+            if (action is FarmOperation.Buy or FarmOperation.Ship)
+            {
+                data["quantity"] = 1;
+            }
+        }
+
+        var result = await scene!.CallAsync(GateOperation.Farm, data, stop);
+        FarmLand? farm = Entry.IsYardGuest
+            ? result.Deserialize(FarmJson.Default.GuestFarmView)
+            : result.Deserialize(FarmJson.Default.FarmView);
+        if (farm == null ||
+            farm.BaseId != (Entry.YardOwner ?? Entry.BaseId) ||
+            farm.SceneId != Entry.SceneId ||
+            farm.Version != Entry.Version)
+        {
+            throw new InvalidDataException("菜圃与当前场景不符。");
+        }
+        Farm = farm;
+    }
+
+    public async Task LandAsync(LandAction action = LandAction.Inspect, int x = 0, int y = 0,
+        string crop = "", string member = "")
+    {
+        var result = await scene!.CallAsync(GateOperation.Land, new()
+        {
+            ["version"] = Entry.Version, ["action"] = action.ToString(), ["x"] = x, ["y"] = y,
+            ["revision"] = Yard?.Revision ?? 0, ["requestId"] = RequestId(), ["crop"] = crop, ["member"] = member
+        }, stop);
+        if (Wire.Text(result, "owner") != Entry.YardOwner)
+        {
+            throw Wire.Missing("owner");
+        }
+        Yard = result.Deserialize(LandJson.Default.LandView) ?? throw Wire.Missing("tiles");
+    }
+}
+
+[JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
+    PreferredObjectCreationHandling = JsonObjectCreationHandling.Populate, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(LandView))]
+internal partial class LandJson : JsonSerializerContext;
