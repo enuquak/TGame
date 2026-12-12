@@ -1,0 +1,26 @@
+.land, .cursor {
+    position: absolute;
+    left: calc(50% + var(--unit) * (var(--camera-x) + var(--x)));
+    top: calc(50% + var(--unit) * (var(--camera-y) - var(--y)));
+    width: var(--unit); height: var(--unit); pointer-events: none;
+    transform: translate(-50%, -50%);
+}
+.land[data-ground=Soil] {
+    background: repeating-linear-gradient(0deg, #894d2e 0 3px, #af7042 3px 7px);
+    box-shadow: inset 0 0 0 2px #69402c;
+}
+.land[data-ground=Path] {
+    background: repeating-linear-gradient(90deg, #b1a890 0 10px, #857d6d 10px 12px);
+    box-shadow: inset 0 0 0 2px #736c5c, inset 0 4px #d7cbb1;
+}
+.cursor { outline: 2px dashed #fff0a0; z-index: 2; }
+.tools {
+    position: absolute; right: 8px; top: 8px; z-index: 4;
+    max-width: min(19rem, 85%); max-height: 70%; overflow: auto;
+    color: #fff2d2; background: #2c392ff2; border: 2px solid #d7ba80;
+    border-radius: 6px; padding: .45rem .65rem;
+}
+summary { cursor: pointer; font-weight: 700; }
+fieldset { border: 0; margin: .4rem 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
+button { background: #ffe2a3; color: #35271c; border: 1px solid #9e7440; padding: .4rem .65rem; }
+button:disabled { opacity: .65; }

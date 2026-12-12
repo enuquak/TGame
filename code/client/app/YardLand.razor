@@ -1,0 +1,21 @@
+@foreach (var tile in tiles)
+{
+    <span @key="(tile.X, tile.Y)" class="land" data-ground="@tile.Ground" style="@Cell(tile.X, tile.Y)"></span>
+}
+<span class="cursor" style="@Cell(X, Y)" aria-hidden="true"></span>
+<details class="tools">
+    <summary>院子工具 · @X, @Y</summary>
+    <fieldset disabled="@(busy || !Open)">
+        <button @onclick='() => SendAsync("Inspect")'>刷新</button>
+        @if (ready && Target == null)
+        {
+            <button @onclick='() => SendAsync("Till")'>开垦</button>
+            <button @onclick='() => SendAsync("Pave")'>铺路</button>
+        }
+        else if (Target != null)
+        {
+            <button @onclick='() => SendAsync("Clear")'>清理</button>
+        }
+    </fieldset>
+    <small role="status">@(message ?? "面朝院内空地操作，院门和原有田地保留。")</small>
+</details>
