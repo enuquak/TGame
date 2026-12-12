@@ -297,6 +297,15 @@ try
         return 0;
     }
 
+    if (args is ["--client-community", var mongoPath])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await ActivityMongoChecks.RunAsync(services, mongoPath, timeout.Token,
+            isolatedCheck: port => ChatChecks.RunAsync(port, ClientSessionChecks.CommunityAsync));
+        Console.WriteLine("PASS --client-community");
+        return 0;
+    }
+
     if (args is ["--client-session"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));

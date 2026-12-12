@@ -6,15 +6,59 @@ internal static class ClientSessionChecks
     internal static Task RunAsync(TestServices services, CancellationToken stop) =>
         DistributedGateChecks.RunAsync(services, stop, scenario: address => CheckAsync(address, stop));
 
-    private static async Task CheckAsync(Uri address, CancellationToken stop)
+    private static async Task EnterAsync(GameSession session, string name)
     {
-        async Task EnterAsync(GameSession session, string name)
+        await session.LoginAsync(name, Guid.NewGuid().ToString("N"), register: true);
+        var role = await session.CreateAsync(name);
+        await session.SelectAsync(role);
+    }
+
+    internal static async Task CommunityAsync(Uri address, CancellationToken stop)
+    {
+        using var host = new GameSession(address.AbsoluteUri, stop);
+        using var guest = new GameSession(address.AbsoluteUri, stop);
+        await EnterAsync(host, "GardenHost");
+        await EnterAsync(guest, "GardenGuest");
+        var ownerId = host.Entry.BaseId;
+        var guestId = guest.Entry.BaseId;
+        await guest.ApplyAsync(ownerId);
+        var request = (await host.FriendsAsync()).Entries.Single();
+        await host.RespondAsync(request, FriendOperation.Accept);
+        var chat = await guest.ReadChatAsync(ownerId);
+        await guest.SendChatAsync(ownerId, chat.Scope, "去浇水");
+        var message = (await host.ReadChatAsync(guestId)).Messages.Single();
+        if (message.Text != "去浇水" || message.Sender != guestId)
         {
-            await session.LoginAsync(name, Guid.NewGuid().ToString("N"), register: true);
-            var role = await session.CreateAsync(name);
-            await session.SelectAsync(role);
+            throw new Exception("私聊回执不符。");
         }
 
+        await GoToFarmAsync(host, stop);
+        await host.TravelAsync(yard: true);
+        await guest.TravelAsync(yard: true, owner: ownerId);
+        await guest.LandAsync();
+        if (guest.Yard!.CanWork || guest.Yard.Crops.Count != 0)
+        {
+            throw new Exception("普通访客不应获得公仓权限。");
+        }
+        await host.LandAsync();
+        await host.LandAsync(LandAction.AddMember, member: guestId);
+        await guest.LandAsync();
+        await guest.LandAsync(LandAction.Till, 1, 0);
+        await host.LandAsync();
+        if (host.Yard!.Tiles.Single().Ground != Ground.Soil || guest.View.SceneId != host.View.SceneId)
+        {
+            throw new Exception("院主没有看到帮工开垦的土地。");
+        }
+        await host.LandAsync(LandAction.RemoveMember, member: guestId);
+        await guest.LandAsync();
+        if (guest.Yard.CanWork)
+        {
+            throw new Exception("收回授权后仍有共耕权限。");
+        }
+    }
+
+    private static async Task CheckAsync(Uri address, CancellationToken stop)
+    {
         using var host = new GameSession(address.AbsoluteUri, stop);
         using var other = new GameSession(address.AbsoluteUri, stop);
         await EnterAsync(host, "RiverHost");
@@ -30,21 +74,13 @@ internal static class ClientSessionChecks
         await host.InteractAsync(guide);
         await host.InventoryAsync();
 
-        var farm = host.Entry.FarmPoint!;
         var config = TestNodes.LoadConfiguration();
         var world = config.Scenes[host.Entry.Name];
         if (!world.BlockedCells.SetEquals(host.Entry.BlockedCells.Select(cell => new TGame.GridCell(cell.X, cell.Y))))
         {
             throw new Exception("场景障碍没有随入场回执同步。");
         }
-        var interval = config.SceneSpace.MoveIntervalMilliseconds;
-        for (int i = 0; i < Math.Abs(farm.X) + Math.Abs(farm.Y); i++)
-        {
-            await Task.Delay(interval + 15, stop);
-            var dx = Math.Sign(farm.X - host.View.Self.X);
-            var dy = dx == 0 ? Math.Sign(farm.Y - host.View.Self.Y) : 0;
-            await host.StepAsync(dx, dy);
-        }
+        await GoToFarmAsync(host, stop);
 
         await host.FarmAsync();
         await host.FarmAsync(FarmOperation.Claim);
@@ -79,6 +115,19 @@ internal static class ClientSessionChecks
         if (host.View.Combat!.PartySize != 2 || host.View.SceneId != other.View.SceneId)
         {
             throw new Exception("组队邀请未进入同一副本。");
+        }
+    }
+
+    private static async Task GoToFarmAsync(GameSession host, CancellationToken stop)
+    {
+        var farm = host.Entry.FarmPoint!;
+        var interval = TestNodes.LoadConfiguration().SceneSpace.MoveIntervalMilliseconds;
+        for (int i = 0; i < Math.Abs(farm.X) + Math.Abs(farm.Y); i++)
+        {
+            await Task.Delay(interval + 15, stop);
+            var dx = Math.Sign(farm.X - host.View.Self.X);
+            var dy = dx == 0 ? Math.Sign(farm.Y - host.View.Self.Y) : 0;
+            await host.StepAsync(dx, dy);
         }
     }
 }

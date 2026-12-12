@@ -9,7 +9,7 @@ using TGame.Server.Logic;
 
 internal static class ChatChecks
 {
-    internal static async Task RunAsync(int port)
+    internal static async Task RunAsync(int port, Func<Uri, CancellationToken, Task>? scenario = null)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var stop = timeout.Token;
@@ -39,6 +39,11 @@ internal static class ChatChecks
             var config = ServerConfiguration.Load(Path.Combine(folder.FullName, "server.yaml"));
             await using var services = new TestServices();
             await services.Ids.InitializeAsync(stop);
+            if (scenario != null)
+            {
+                await DistributedGateChecks.RunAsync(services, stop, config, uri => scenario(uri, stop));
+                return;
+            }
             using var legacy = new MongoAccountStore(config, new EntityStorageOptions(), new PhysicalTimeSource());
             var guilds = new GuildStore(database.GetCollection<BsonDocument>("chat_check_guilds"));
             await DistributedGateChecks.RunAsync(services, stop, config, uri => BrowserAsync(uri, guilds, legacy, stop));
