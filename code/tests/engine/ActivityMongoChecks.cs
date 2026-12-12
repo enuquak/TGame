@@ -14,7 +14,8 @@ using YamlDotNet.Serialization;
 
 internal static partial class ActivityMongoChecks
 {
-    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop, ushort? zkPort = null, bool fairOnly = false)
+    internal static async Task RunAsync(TestServices services, string mongod, CancellationToken stop, ushort? zkPort = null,
+        bool fairOnly = false, Func<int, Task>? isolatedCheck = null)
     {
         var temp = Directory.CreateTempSubdirectory("tgame-rank-");
         using var port = new TcpListener(IPAddress.Loopback, 0);
@@ -34,6 +35,12 @@ internal static partial class ActivityMongoChecks
         {
             var endpoint = "127.0.0.1:" + number;
             using var bootstrap = new MongoClient("mongodb://" + endpoint + "/?serverSelectionTimeoutMS=5000");
+            if (isolatedCheck != null)
+            {
+                await bootstrap.GetDatabase("admin").RunCommandAsync<BsonDocument>(new BsonDocument("ping", 1), cancellationToken: stop);
+                await isolatedCheck(number);
+                return;
+            }
             var db = bootstrap.GetDatabase("rank_check");
             var password = Guid.NewGuid().ToString("N");
             await db.RunCommandAsync<BsonDocument>(new BsonDocument

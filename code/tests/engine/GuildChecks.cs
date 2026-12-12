@@ -12,8 +12,9 @@ internal static class GuildChecks
         using var client = new MongoClient($"mongodb://127.0.0.1:{port}/?serverSelectionTimeoutMS=2000");
         var database = client.GetDatabase($"guild_check_{Guid.NewGuid():N}");
         var collection = database.GetCollection<BsonDocument>(new TGame.Server.Engine.EntityStorageOptions().GuildCollectionName);
-        var store = new GuildStore(collection);
-        var second = new GuildStore(collection);
+        var goal = TestNodes.LoadConfiguration().Farm!.GuildHallBuilders;
+        var store = new GuildStore(collection, goal);
+        var second = new GuildStore(collection, goal);
         try
         {
             var create = Command(GuildOperation.Create, name: "River");

@@ -11,7 +11,7 @@ internal interface IGuildCommands
     Task<GuildResult> GuildAsync(StoredGuildRequest request, CancellationToken stop);
 }
 
-internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuildCommands
+internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds, int hallGoal = 0) : IGuildCommands
 {
     public Task<GuildResult> GuildAsync(StoredGuildRequest request, CancellationToken stop) =>
         ExecuteAsync(request.Actor, request.Command, stop);
@@ -123,7 +123,9 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
     private async Task<GuildResult> ChangeAsync(string actor, GuildCommand cmd, string key, CancellationToken stop)
     {
         var id = cmd.GuildId;
-        var fingerprint = $"{cmd.Operation}/{cmd.Target}";
+        var fingerprint = cmd.Operation == GuildOperation.PostNotice
+            ? $"{cmd.Operation}/{cmd.Notice}"
+            : $"{cmd.Operation}/{cmd.Target}";
         while (true)
         {
             var row = await guilds.Find(new BsonDocument("_id", id)).FirstOrDefaultAsync(stop);
@@ -165,7 +167,7 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
         }
     }
 
-    private static void Apply(BsonDocument row, string actor, GuildCommand cmd)
+    private void Apply(BsonDocument row, string actor, GuildCommand cmd)
     {
         var members = row["members"].AsBsonArray;
         if (cmd.Operation == GuildOperation.Join)
@@ -182,6 +184,11 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
             throw Error(StatusCode.PermissionDenied, "Current guild membership required.");
         }
         bool leader = row["leader"] == actor;
+        if (cmd.Operation is GuildOperation.BuildHall or GuildOperation.PostNotice)
+        {
+            ChangeHall(row, actor, cmd, leader);
+            return;
+        }
         if (cmd.Operation == GuildOperation.Leave)
         {
             if (leader && members.Count > 1)
@@ -217,7 +224,41 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
         members.Remove(cmd.Target);
     }
 
-    private static GuildResult View(BsonDocument? row, string actor)
+    private void ChangeHall(BsonDocument row, string actor, GuildCommand cmd, bool leader)
+    {
+        var builders = row.GetValue("builders", new BsonArray()).AsBsonArray;
+        if (hallGoal == 0)
+        {
+            throw Error(StatusCode.FailedPrecondition, "本服未开放村庄会馆。");
+        }
+        if (cmd.Operation == GuildOperation.BuildHall)
+        {
+            if (builders.Count >= hallGoal || builders.Contains(actor))
+            {
+                throw Error(StatusCode.FailedPrecondition, "每人只能参与一次，完工后停止施工。");
+            }
+            // 与公会成员、版本及请求回执同文档保存，离会不撤销历史贡献。
+            builders.Add(actor);
+            row["builders"] = builders;
+            return;
+        }
+        if (!leader)
+        {
+            throw Error(StatusCode.PermissionDenied, "只有会长可以更新公告。");
+        }
+        if (builders.Count < hallGoal)
+        {
+            throw Error(StatusCode.FailedPrecondition, "请先建成会馆。");
+        }
+        var notice = cmd.Notice.Trim();
+        if (notice.Length > 160 || notice.Any(char.IsControl))
+        {
+            throw Error(StatusCode.InvalidArgument, "公告限 160 字，不能包含控制字符。");
+        }
+        row["notice"] = notice;
+    }
+
+    private GuildResult View(BsonDocument? row, string actor)
     {
         if (row == null)
         {
@@ -229,6 +270,15 @@ internal sealed class GuildStore(IMongoCollection<BsonDocument> guilds) : IGuild
         {
             result.Leader = row["leader"].AsString;
             result.Members.Add(members.Select(value => value.AsString));
+            if (hallGoal > 0)
+            {
+                var builders = row.GetValue("builders", new BsonArray()).AsBsonArray;
+                result.Hall = new GuildHall
+                {
+                    Goal = hallGoal, Builders = builders.Count, Contributed = builders.Contains(actor),
+                    Notice = row.GetValue("notice", "").AsString
+                };
+            }
         }
         return result;
     }

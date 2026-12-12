@@ -45,7 +45,7 @@ internal sealed partial class MongoAccountStore(ServerConfiguration config, Enti
                 .WithReadConcern(ReadConcern.Majority);
             return new Collections(client, database.GetCollection<BsonDocument>(options.AccountCollectionName),
                 database.GetCollection<BsonDocument>(options.CharacterCollectionName),
-                new GuildStore(database.GetCollection<BsonDocument>(options.GuildCollectionName)));
+                new GuildStore(database.GetCollection<BsonDocument>(options.GuildCollectionName), config.Farm?.GuildHallBuilders ?? 0));
         }
         catch (Exception ex) when (ex is ArgumentException or FormatException or MongoException)
         {

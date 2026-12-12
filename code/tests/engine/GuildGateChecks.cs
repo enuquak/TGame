@@ -53,6 +53,20 @@ internal static class GuildGateChecks
         await Guild(second, "join", id);
         await Reject(outsider, new { action = "mine", actor = a }, "InvalidArgument");
         await Reject(outsider, new { action = "remove", guildId = id, target = b, requestId = Guid.NewGuid().ToString("N") }, "PermissionDenied");
+        var build = new { action = "buildHall", guildId = id, requestId = Guid.NewGuid().ToString("N") };
+        var post = new { action = "postNotice", guildId = id, notice = "周末来收菜", requestId = Guid.NewGuid().ToString("N") };
+        await Reject(outsider, build, "PermissionDenied");
+        await Call(first, "guild", build);
+        await Call(first, "guild", build);
+        await Reject(first, post, "FailedPrecondition");
+        await Guild(second, "buildHall", id);
+        await Reject(second, post, "PermissionDenied");
+        await Call(first, "guild", post);
+        var found = await Guild(outsider, "find", name: "Harbor");
+        if (found.TryGetProperty("hall", out var hall) && hall.ValueKind != JsonValueKind.Null)
+        {
+            throw new Exception("非成员不应看到内部公告。");
+        }
         await Guild(first, "transfer", id, b);
         await Guild(second, "remove", id, a);
         await Reject(first, new { action = "remove", guildId = id, target = b, requestId = Guid.NewGuid().ToString("N") }, "PermissionDenied");
@@ -69,6 +83,11 @@ internal static class GuildGateChecks
         if (mine.GetProperty("leader").GetString() != b || mine.GetProperty("members").GetArrayLength() != 1)
         {
             throw new Exception("Relogin lost authoritative guild state.");
+        }
+        var restoredHall = mine.GetProperty("hall");
+        if (restoredHall.GetProperty("builders").GetInt32() != 2 || restoredHall.GetProperty("notice").GetString() != post.notice)
+        {
+            throw new Exception("重登或离会丢失了会馆建设进度。");
         }
         await Guild(restored, "leave", id);
         await restored.CloseAsync(WebSocketCloseStatus.NormalClosure, null, stop);

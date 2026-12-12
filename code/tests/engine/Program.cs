@@ -116,6 +116,13 @@ try
 
     await using var services = new TestServices();
 
+    if (args is ["--guild-hall", var guildMongo])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await ActivityMongoChecks.RunAsync(services, guildMongo, timeout.Token, isolatedCheck: GuildChecks.RunAsync);
+        return 0;
+    }
+
     if (args is ["--harvest-fair-mail", var fairMongo])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(ExternalTimeoutSeconds));

@@ -20,6 +20,7 @@ public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotC
     IReadOnlyDictionary<string, FarmCropOptions> Crops)
 {
     public int MemberLimit { get; init; }
+    public int GuildHallBuilders { get; init; }
     public const int DefaultSeasonDays = 7;
     public int SeasonDays { get; init; } = DefaultSeasonDays;
     public FarmWeatherCycle? Weather { get; init; }
@@ -40,6 +41,7 @@ public sealed partial class ServerConfiguration
         public GridCell? Point { get; init; }
         public int PlotCount { get; init; }
         public int MemberLimit { get; init; } = 1;
+        public int GuildHallBuilders { get; init; }
         public int? SeasonDays { get; init; }
         public int DaySeconds { get; init; }
         public string[]? WeatherCycle { get; init; }
@@ -70,6 +72,10 @@ public sealed partial class ServerConfiguration
         if (document.SeasonDays is <= 0)
         {
             throw new InvalidDataException("farm.seasonDays 必须大于零。");
+        }
+        if (document.GuildHallBuilders < 0)
+        {
+            throw new InvalidDataException("farm.guildHallBuilders 不能为负，零表示关闭会馆。");
         }
         if (document.MemberLimit < 1)
         {
@@ -111,6 +117,7 @@ public sealed partial class ServerConfiguration
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
             MemberLimit = document.MemberLimit,
+            GuildHallBuilders = document.GuildHallBuilders,
             SeasonDays = document.SeasonDays ?? FarmOptions.DefaultSeasonDays,
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
             Furnace = ParseFurnace(document.Furnace),

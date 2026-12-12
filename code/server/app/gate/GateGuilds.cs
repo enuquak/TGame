@@ -19,7 +19,7 @@ public sealed partial class ServerGatePlayerBackend : IGateGuilds
 internal sealed partial class GateMainSession
 {
     private sealed record GuildInput(string Action, string? GuildId = null, string? Name = null,
-        string? Target = null, string? RequestId = null);
+        string? Target = null, string? RequestId = null, string Notice = "");
 
     private Task<GuildResult> GuildAsync(GateWire.Request request, CancellationToken stop)
     {
@@ -37,12 +37,14 @@ internal sealed partial class GateMainSession
             "leave" => GuildOperation.Leave,
             "transfer" => GuildOperation.Transfer,
             "remove" => GuildOperation.Remove,
+            "buildHall" => GuildOperation.BuildHall,
+            "postNotice" => GuildOperation.PostNotice,
             _ => throw GateWire.Invalid()
         };
         return guilds.GuildAsync(login.SessionId, player, new GuildCommand
         {
             Operation = operation, GuildId = input.GuildId ?? "", Name = input.Name ?? "",
-            Target = input.Target ?? "", RequestId = input.RequestId ?? ""
+            Target = input.Target ?? "", RequestId = input.RequestId ?? "", Notice = input.Notice
         }, stop);
     }
 }

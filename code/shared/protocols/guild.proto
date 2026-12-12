@@ -11,6 +11,8 @@ enum GuildOperation {
   GUILD_OPERATION_TRANSFER = 4;
   GUILD_OPERATION_REMOVE = 5;
   GUILD_OPERATION_LEAVE = 6;
+  GUILD_OPERATION_BUILD_HALL = 7;
+  GUILD_OPERATION_POST_NOTICE = 8;
 }
 
 message GuildCommand {
@@ -19,6 +21,7 @@ message GuildCommand {
   string name = 3;
   string target = 4;
   string request_id = 5;
+  string notice = 6;
 }
 message GateGuild { PlayerControl control = 1; GuildCommand command = 2; }
 message StoredGuildRequest { string actor = 1; GuildCommand command = 2; }
@@ -27,4 +30,11 @@ message GuildResult {
   string name = 2;
   string leader = 3;
   repeated string members = 4;
+  GuildHall hall = 5;
+}
+message GuildHall {
+  int32 builders = 1;
+  int32 goal = 2;
+  bool contributed = 3;
+  string notice = 4;
 }
