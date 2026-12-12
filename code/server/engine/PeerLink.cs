@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Google.Protobuf;
 using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
@@ -9,10 +10,9 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
 {
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
 
-    private bool closed;
-    private readonly object pendingChanges = new();
-    private readonly Dictionary<string, TaskCompletionSource<RpcReply>> waiting = new();
     private readonly SemaphoreSlim writer = new(1);
+    private readonly CancellationTokenSource closed = new();
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<RpcReply>> waiting = new();
 
     public string Peer => peer;
 
@@ -43,21 +43,14 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
     {
         ValidateEnvelope(request.RequestId, request.Payload);
         stop.ThrowIfCancellationRequested();
-        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        // 断线同时中断等待写锁、正在写入和等待响应的调用。
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stop, closed.Token);
         deadline.CancelAfter(timeout ?? RequestTimeout);
         var requestId = request.RequestId;
         var reply = new TaskCompletionSource<RpcReply>(TaskCreationOptions.RunContinuationsAsynchronously);
-        lock (pendingChanges)
+        if (!waiting.TryAdd(requestId, reply))
         {
-            if (closed)
-            {
-                throw new IOException($"Link {role}-{peer} closed.");
-            }
-
-            if (!waiting.TryAdd(requestId, reply))
-            {
-                throw new InvalidDataException("Duplicate request ID.");
-            }
+            throw new InvalidDataException("Duplicate request ID.");
         }
 
         try
@@ -68,14 +61,16 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         }
         catch (OperationCanceledException) when (!stop.IsCancellationRequested && deadline.IsCancellationRequested)
         {
+            if (closed.IsCancellationRequested)
+            {
+                throw new IOException($"Link {role}-{peer} closed.");
+            }
+
             throw new TimeoutException("The RPC request timed out.");
         }
         finally
         {
-            lock (pendingChanges)
-            {
-                waiting.Remove(requestId);
-            }
+            waiting.TryRemove(requestId, out _);
         }
     }
 
@@ -119,13 +114,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
             ValidateEnvelope(reply.RequestId, reply.Payload);
         }
 
-        TaskCompletionSource<RpcReply>? request;
-        lock (pendingChanges)
-        {
-            waiting.TryGetValue(reply.RequestId, out request);
-        }
-
-        if (request is null)
+        if (!waiting.TryGetValue(reply.RequestId, out var request))
         {
             // A timed-out call has already relinquished its slot on this shared stream.
             log.Error(ServerLogEvents.UnmatchedReply, role, peer, reply.RequestId, link: id);
@@ -135,15 +124,5 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         request.TrySetResult(reply);
     }
 
-    public void Close()
-    {
-        lock (pendingChanges)
-        {
-            closed = true;
-            foreach (var pending in waiting.Values)
-            {
-                pending.TrySetException(new IOException($"Link {role}-{peer} closed."));
-            }
-        }
-    }
+    public void Close() => closed.Cancel();
 }

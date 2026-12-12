@@ -44,6 +44,7 @@ internal sealed class RpcChecks(TestServices services)
         await CheckReplyCorrelationAsync(stop);
         await CheckInvalidMessagesAsync(stop);
         await CheckCancellationAndCloseAsync(stop);
+        await CheckCloseDuringWriteAsync(stop);
         await CheckTimeoutAsync(stop);
         await CheckBlockedWriteTimeoutAsync(stop);
         Console.WriteLine("PASS RPC correlation, invalid envelopes, cancellation, timeout and disconnect.");
@@ -131,6 +132,24 @@ internal sealed class RpcChecks(TestServices services)
         link.Close();
         await ThrowsAsync<IOException>(() => next);
         await ThrowsAsync<IOException>(() => link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop));
+    }
+
+    private async Task CheckCloseDuringWriteAsync(CancellationToken stop)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var stream = new FrameStream { BeforeWrite = release.Task };
+        var link = CreateLink(stream);
+        var writing = link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop);
+        var queued = link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop);
+
+        link.Close();
+        await ThrowsAsync<IOException>(() => writing);
+        await ThrowsAsync<IOException>(() => queued);
+        release.SetResult();
+        if (stream.Output.Reader.TryPeek(out _))
+        {
+            throw new Exception("A blocked RPC was written after disconnect.");
+        }
     }
 
     private async Task CheckTimeoutAsync(CancellationToken stop)
