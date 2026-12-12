@@ -254,7 +254,7 @@ public partial class Main
         }
         if (game.Entry.IsYard)
         {
-            return ("打理面前的地块", Farm);
+            return ("打理面前的地块", Inspect);
         }
         if (game.InWorld && game.Near(game.Entry.FarmPoint))
         {
