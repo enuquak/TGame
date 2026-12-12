@@ -326,8 +326,16 @@ public partial class Main
 
     private void Bag() => Run(async () =>
     {
-        var inventory = await game.InventoryAsync();
+        var bag = await game.InventoryAsync();
         OpenSheet("随身背包");
-        Line(inventory);
+        if (bag.Inventory.Items.Count == 0)
+        {
+            Line("背包还是空的");
+        }
+        foreach (var item in bag.Inventory.Items)
+        {
+            var name = bag.Catalog.Names.GetValueOrDefault(item.ItemId, item.ItemId);
+            Line($"{name}    ×  {item.Quantity}");
+        }
     });
 }

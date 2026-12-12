@@ -10,4 +10,7 @@ namespace TGame.Client;
 [JsonSerializable(typeof(LandView))]
 [JsonSerializable(typeof(FriendResult))]
 [JsonSerializable(typeof(ChatPage))]
+[JsonSerializable(typeof(PlayerInventoryView))]
+[JsonSerializable(typeof(QuestSnapshot))]
+[JsonSerializable(typeof(StoryFrame))]
 internal partial class GameJson : JsonSerializerContext;

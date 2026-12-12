@@ -34,24 +34,6 @@ public sealed partial class GameSession
         return dx * dx + dy * dy;
     }
 
-    public async Task<string> InventoryAsync()
-    {
-        var data = await main.CallAsync(GateOperation.Inventory, new(), stop);
-        var inventory = data["inventory"];
-        if (Wire.Text(inventory, "baseId") != Entry.BaseId)
-        {
-            throw Wire.Missing("baseId");
-        }
-        var names = data["catalog"]?["names"]?.AsObject() ?? throw Wire.Missing("names");
-        var items = inventory!["items"]?.AsArray() ?? throw Wire.Missing("items");
-        var lines = new List<string>();
-        foreach (var item in items)
-        {
-            var id = Wire.Text(item, "itemId");
-            lines.Add($"{names[id] ?? id}  ×  {item!["quantity"]}");
-        }
-        return lines.Count == 0 ? "背包还是空的" : string.Join('\n', lines);
-    }
 
     public async Task<string> InteractAsync(SceneEntity target)
     {

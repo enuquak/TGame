@@ -72,7 +72,16 @@ internal static class ClientSessionChecks
 
         var guide = host.View.Entities.First(actor => actor.Kind == ActorKind.Npc);
         await host.InteractAsync(guide);
-        await host.InventoryAsync();
+        var bag = await host.InventoryAsync();
+        var quests = await host.QuestsAsync();
+        if (!host.IsGuide(guide) || bag.Catalog.Names.Count == 0 || quests.Quests.Count == 0)
+        {
+            throw new Exception("守桥人、物品目录或任务进度缺失。");
+        }
+        if (await host.StoryAsync() is { } story)
+        {
+            await host.StoryAsync(story, skip: true);
+        }
 
         var config = TestNodes.LoadConfiguration();
         var world = config.Scenes[host.Entry.Name];
