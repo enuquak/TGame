@@ -25,6 +25,13 @@ public partial class Main
         {
             Choice("继续剧情", () => Run(() => ReadStoryAsync(reportEmpty: true)));
         }
+        if (IsDemo)
+        {
+            Line("内存试玩不保存账号。邮箱、活动、交易所和公会需要带数据库的 Gate。");
+            return;
+        }
+        Choice("角色邮箱", () => Mailbox());
+        Choice("公会与会馆", () => Guild());
     }
 
     private void Journal() => Run(async () =>
