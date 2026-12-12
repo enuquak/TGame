@@ -17,6 +17,13 @@
             {
                 <button @onclick='() => SendAsync("PlaceJar")'>放置腌菜缸</button>
             }
+            @if (tower is not null)
+            {
+                <button disabled="@(tower.Material.Stock < tower.Cost)" @onclick='() => SendAsync("BuildTower")'>
+                    建水塔 · @tower.Material.Name × @tower.Cost
+                </button>
+                <small>自动灌溉周围 @tower.Radius 格，按横纵格数之和计算。</small>
+            }
         }
         else if (canWork && Target is { } target)
         {
@@ -69,7 +76,9 @@
                 }
                 @if (!Entry.IsYardGuest)
                 {
-                    <button @onclick='() => SendAsync("Clear")'>清理</button>
+                    <button @onclick='() => SendAsync("Clear")'>
+                        @(target.Ground == "Tower" ? "拆除水塔（不返还材料）" : "清理")
+                    </button>
                 }
             }
         }

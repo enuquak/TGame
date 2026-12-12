@@ -14,11 +14,14 @@ public partial class YardLand
     [Parameter] public bool Open { get; set; }
 
     private sealed record Tile(int X, int Y, string Ground, string Crop, int Growth, bool Watered, long? ReadyAt);
-    private sealed record Recipe(string Crop, string Name, int Days, long Stock);
+    private sealed record Recipe(string Crop, string Product, string Name, int Days, long Stock);
+    private sealed record Stock(string Id, string Name, int Days, long Seeds, long Produce);
+    private sealed record Tower(Recipe Material, int Cost, int Radius);
+
     private Recipe[] recipes = [];
+    private Tower? tower;
     private long now;
     private string calendar = "";
-    private sealed record Stock(string Id, string Name, int Days, long Seeds, long Produce);
     private Stock[] crops = [];
     private string[] helpers = [];
     private string friend = "";
@@ -70,8 +73,15 @@ public partial class YardLand
                 t["jar"]?["readyAt"]?.GetValue<long>())).ToArray();
             now = data["now"]!.GetValue<long>();
             calendar = Wire.Text(data, "calendar");
-            recipes = data["recipes"]!.AsArray().Select(r => new Recipe(Wire.Text(r, "crop"), Wire.Text(r, "productName"),
+            recipes = data["recipes"]!.AsArray().Select(r => new Recipe(
+                Wire.Text(r, "crop"), Wire.Text(r, "productItem"), Wire.Text(r, "productName"),
                 r!["days"]!.GetValue<int>(), r["stock"]!.GetValue<long>())).ToArray();
+            tower = null;
+            if (data["tower"] is { } plan)
+            {
+                var material = recipes.Single(r => r.Product == Wire.Text(plan, "material"));
+                tower = new Tower(material, plan["cost"]!.GetValue<int>(), plan["radius"]!.GetValue<int>());
+            }
             crops = data["crops"]!.AsArray().Select(c => new Stock(Wire.Text(c, "crop"), Wire.Text(c, "name"),
                 c!["days"]!.GetValue<int>(), c["seeds"]!.GetValue<long>(), c["produce"]!.GetValue<long>())).ToArray();
             helpers = data["helpers"]!.AsArray().Select(id => id!.GetValue<string>()).ToArray();
