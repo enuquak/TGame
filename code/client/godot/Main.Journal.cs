@@ -30,6 +30,7 @@ public partial class Main
             Line("内存试玩不保存账号。邮箱、活动、交易所和公会需要带数据库的 Gate。");
             return;
         }
+        Choice("交易所", () => Market());
         Choice("角色邮箱", () => Mailbox());
         Choice("活动排行榜", () => Activities());
         Choice("公会与会馆", () => Guild());
