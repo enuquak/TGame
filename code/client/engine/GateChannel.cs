@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Web;
 
-namespace TGame.Client;
+namespace TGame.Client.Engine;
 
 public sealed class GateChannel(Uri address) : IDisposable
 {
@@ -114,7 +114,7 @@ public sealed class GateChannel(Uri address) : IDisposable
     public void Dispose() => socket.Dispose();
 }
 
-internal sealed class GateRejectedException(string message) : Exception(message);
+public sealed class GateRejectedException(string message) : Exception(message);
 
 [System.Text.Json.Serialization.JsonSerializable(typeof(JsonObject))]
 internal partial class WireJson : System.Text.Json.Serialization.JsonSerializerContext;
