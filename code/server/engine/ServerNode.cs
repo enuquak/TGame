@@ -98,17 +98,18 @@ public partial class ServerNode
             try
             {
                 await ConnectAsync(peer.Process.Name, peer.Address, stop);
-                throw new IOException($"Link to {peer.Process.Name} closed.");
             }
             catch (Exception error) when (!stop.IsCancellationRequested &&
                 (error is IOException or OperationCanceledException or TimeoutException || error is RpcException
                 {
                     StatusCode: StatusCode.Unavailable or StatusCode.Cancelled
-                    or StatusCode.Internal or StatusCode.AlreadyExists
+                    or StatusCode.Internal or StatusCode.AlreadyExists or StatusCode.ResourceExhausted
                 }))
             {
-                await Task.Delay(ReconnectDelayMilliseconds, stop);
+                // 短暂故障和对端正常关闭都在下方等待重连。
             }
+
+            await Task.Delay(ReconnectDelayMilliseconds, stop);
         }
     }
 
