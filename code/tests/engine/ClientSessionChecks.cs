@@ -26,6 +26,10 @@ internal static class ClientSessionChecks
             throw new Exception("增量帧没有同步附近角色。");
         }
 
+        var guide = host.View.Entities.First(actor => actor.Kind == ActorKind.Npc);
+        await host.InteractAsync(guide);
+        await host.InventoryAsync();
+
         var farm = host.Entry.FarmPoint!;
         var config = TestNodes.LoadConfiguration();
         var world = config.Scenes[host.Entry.Name];
@@ -66,6 +70,15 @@ internal static class ClientSessionChecks
         if (!host.InWorld || host.Yard != null || host.Farm != null || host.View.Version == first.Version)
         {
             throw new Exception("离院后仍保留旧场景。");
+        }
+
+        await host.TravelAsync();
+        var invitation = host.View.Combat!.PartyCode!;
+        await other.TravelAsync(partyCode: invitation);
+        await host.StepAsync(0, 0);
+        if (host.View.Combat!.PartySize != 2 || host.View.SceneId != other.View.SceneId)
+        {
+            throw new Exception("组队邀请未进入同一副本。");
         }
     }
 }

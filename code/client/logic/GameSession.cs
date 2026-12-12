@@ -111,6 +111,7 @@ public sealed partial class GameSession : IDisposable
         {
             throw new InvalidDataException("切场回执与目标不匹配。");
         }
+        pending.Clear();
         Farm = null;
         Yard = null;
         sequence = 0;
