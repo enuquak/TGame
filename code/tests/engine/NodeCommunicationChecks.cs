@@ -36,7 +36,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     private async Task CheckPeerCallsAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
+        var node = services.CreateNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration);
         var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
         var stream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -153,7 +153,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     private async Task CheckRejectedHandshakeAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
+        var node = services.CreateNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration);
         var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
         var stream = new FrameStream();
         stream.Input.Writer.TryWrite(TestNodes.Hello(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2)));

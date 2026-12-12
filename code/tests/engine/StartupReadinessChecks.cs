@@ -77,7 +77,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
     {
         var counts = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
         counts[ProcessType.RouterSvr] = 0;
-        var node = new ServerNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration(),
+        var node = new ServerNode(new ServerProcess(ProcessType.SceneSvr, 1), TestNodes.LoadConfiguration(),
             new ServerGroup(counts), services.ZooKeeper, services.Ids, services.Log);
         Check(node.Ready && node.FirstLinks.IsCompletedSuccessfully, "A zero minimum blocked startup.");
         var stream = new FrameStream();
@@ -108,7 +108,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
     private async Task CheckDelayedHelloAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
+        var node = services.CreateNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var peer = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1);
         var unreadyStream = new FrameStream();
@@ -129,13 +129,13 @@ internal sealed class StartupReadinessChecks(TestServices services)
         try
         {
             await node.FirstLinks.WaitAsync(stop);
-            Check(node.Ready, "LoginSvr did not become ready before the incoming handshake.");
+            Check(node.Ready, "SceneSvr did not become ready before the incoming handshake.");
 
             var stream = new FrameStream();
             incoming = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, lifetime.Token, replyToHello: true);
             routerStream.Input.Writer.Complete();
             await router.WaitAsync(stop);
-            Check(node.Ready, "Losing RouterSvr revoked LoginSvr startup readiness.");
+            Check(node.Ready, "Losing RouterSvr revoked SceneSvr startup readiness.");
 
             stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
             var hello = await stream.Output.Reader.ReadAsync(stop);
