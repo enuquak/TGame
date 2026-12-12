@@ -115,7 +115,10 @@ public sealed partial class GameSession
             var phase = Wire.Text(reply, "fishingPhase").ToLowerInvariant();
             var rod = new RodFloat(target.Id, id, phase);
             View = View with { Fishing = rod };
-            return new(rod.Caption, phase == "caught");
+            if (phase != "caught")
+            {
+                return new(rod.Caption);
+            }
         }
         if (target.Kind == ActorKind.Npc)
         {
@@ -123,7 +126,11 @@ public sealed partial class GameSession
         }
         if (reply["harvest"] is { } harvest)
         {
-            return new($"{target.Name}  ·  获得 {harvest["quantity"]} 份，已放入背包", true);
+            var item = Wire.Text(harvest, "itemId");
+            var items = catalog ?? (await InventoryAsync()).Catalog;
+            var name = items.Names.GetValueOrDefault(item, item);
+            var verb = fishing == FishingAction.Reel ? "钓到" : "获得";
+            return new($"{verb}{name} × {harvest["quantity"]}    背包共 {harvest["balanceAfter"]}", true);
         }
         return new($"已抵达矿洞第 {reply["mineFloor"]} 层");
     }

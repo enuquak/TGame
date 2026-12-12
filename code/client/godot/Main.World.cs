@@ -16,6 +16,7 @@ public partial class Main
     private long nextSample;
     private long nextYardRead;
     private long nextBlockRead;
+    private long nextQuestRead;
     private long nextRefresh;
     private Func<Task>? refreshSheet;
     private Vector2I tap;
@@ -217,8 +218,11 @@ public partial class Main
         {
             var completed = game.View.EncounterCompleted;
             await game.StepAsync(direction.X, direction.Y);
-            if (!completed && game.View.EncounterCompleted)
+            // 队友也能击败守卫，通关事件可能晚于战斗快照写入任务。
+            bool waiting = game.Chapter?.Target == "boss" && Environment.TickCount64 >= nextQuestRead;
+            if (game.View.EncounterCompleted && (!completed || waiting))
             {
+                nextQuestRead = Environment.TickCount64 + 1500;
                 await game.QuestsAsync();
             }
             if (game.Entry.IsYard && Environment.TickCount64 >= nextYardRead && !sheet.Visible)
@@ -513,6 +517,7 @@ public partial class Main
     {
         var bag = await game.InventoryAsync();
         OpenSheet("随身背包");
+        Choice("刷新背包", Bag);
         if (game.View.Combat != null)
         {
             Choice("查看口粮与进食", Meals);

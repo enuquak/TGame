@@ -5,6 +5,7 @@ namespace TGame.Client;
 
 public sealed partial class GameSession
 {
+    private ItemCatalog? catalog;
     public BridgeChapter? Chapter { get; private set; }
 
     public async Task<PlayerInventoryView> InventoryAsync()
@@ -15,6 +16,7 @@ public sealed partial class GameSession
         {
             throw Wire.Missing("inventory");
         }
+        catalog = bag.Catalog;
         return bag;
     }
 
