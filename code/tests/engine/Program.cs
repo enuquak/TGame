@@ -291,6 +291,15 @@ try
         return 0;
     }
 
+    if (args is ["--client-session"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
+        await services.Ids.InitializeAsync(timeout.Token);
+        await ClientSessionChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS --client-session");
+        return 0;
+    }
+
     if (args is ["--farm-yard"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds * 2));
