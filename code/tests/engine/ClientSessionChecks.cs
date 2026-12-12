@@ -24,9 +24,9 @@ internal static class ClientSessionChecks
         await guest.ApplyAsync(ownerId);
         var request = (await host.FriendsAsync()).Entries.Single();
         await host.RespondAsync(request, FriendOperation.Accept);
-        var chat = await guest.ReadChatAsync(ownerId);
-        await guest.SendChatAsync(ownerId, chat.Scope, "去浇水");
-        var message = (await host.ReadChatAsync(guestId)).Messages.Single();
+        var chat = await guest.ReadChatAsync(ChatChannel.Private, ownerId);
+        await guest.SendChatAsync(ChatChannel.Private, ownerId, chat.Scope, "去浇水");
+        var message = (await host.ReadChatAsync(ChatChannel.Private, guestId)).Messages.Single();
         if (message.Text != "去浇水" || message.Sender != guestId)
         {
             throw new Exception("私聊回执不符。");

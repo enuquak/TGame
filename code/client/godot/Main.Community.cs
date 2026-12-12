@@ -40,7 +40,10 @@ public partial class Main
             return;
         }
         Choice("好友与小院", () => Friends());
-        Choice("场景聊天", () => Chat());
+        Choice("场景聊天", () => Chat(ChatChannel.Scene));
+        var friend = new LineEdit { PlaceholderText = "私聊对象的角色编号" };
+        content.AddChild(friend);
+        Choice("打开私聊", () => Chat(ChatChannel.Private, friend.Text.Trim()));
     }
 
     private void Friends(string cursor = "") => Run(async () =>
@@ -74,7 +77,9 @@ public partial class Main
                 {
                     Choice("邀请共耕", () => Member(LandAction.AddMember, row.OtherId));
                 }
-                Choice("私聊", () => Chat(row.OtherId));
+                Choice("私聊", () => Chat(ChatChannel.Private, row.OtherId));
+                Choice("解除好友关系", () => Confirm($"与 {row.OtherName} 解除好友关系？",
+                    () => Respond(row, FriendOperation.Remove), () => ShowFriends(page)));
             }
             else if (row.Incoming)
             {
@@ -98,18 +103,31 @@ public partial class Main
         ShowFriends(await game.FriendsAsync());
     });
 
-    private void Chat(string recipient = "") => Run(async () =>
+    private void Confirm(string text, Action accept, Action cancel)
     {
-        var page = await game.ReadChatAsync(recipient);
+        OpenSheet("请确认");
+        Line(text);
+        Choice("确认", accept);
+        Choice("取消", cancel);
+    }
+
+    private void Chat(ChatChannel channel, string recipient = "") => Run(async () =>
+    {
+        var page = await game.ReadChatAsync(channel, recipient);
         OpenSheet(page.Label);
         var draft = new LineEdit { PlaceholderText = "写一条消息", MaxLength = 500 };
         content.AddChild(draft);
 
         var history = new Label { AutowrapMode = TextServer.AutowrapMode.WordSmart };
+        var messages = new List<string>();
         void ShowMessages()
         {
-            var lines = page.Messages.Select(message => $"{message.SenderName}    {message.Text}");
-            history.Text = string.Join("\n", lines);
+            messages.AddRange(page.Messages.Select(message => $"{message.SenderName}    {message.Text}"));
+            if (messages.Count > 100)
+            {
+                messages.RemoveRange(0, messages.Count - 100);
+            }
+            history.Text = string.Join("\n", messages.AsEnumerable().Reverse());
         }
 
         void Send() => Run(async () =>
@@ -119,8 +137,8 @@ public partial class Main
             {
                 return;
             }
-            await game.SendChatAsync(recipient, page.Scope, text);
-            if (GodotObject.IsInstanceValid(draft))
+            await game.SendChatAsync(channel, recipient, page.Scope, text);
+            if (GodotObject.IsInstanceValid(draft) && draft.Text.Trim() == text)
             {
                 draft.Clear();
             }
@@ -129,7 +147,7 @@ public partial class Main
 
         async Task RefreshAsync()
         {
-            var next = await game.ReadChatAsync(recipient, page);
+            var next = await game.ReadChatAsync(channel, recipient, page);
             if (next.Messages.Count > 0 && GodotObject.IsInstanceValid(history))
             {
                 page = next;
@@ -143,5 +161,6 @@ public partial class Main
         content.AddChild(history);
         ShowMessages();
         draft.GrabFocus();
+        Watch(2000, RefreshAsync);
     });
 }
