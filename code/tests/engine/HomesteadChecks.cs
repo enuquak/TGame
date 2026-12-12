@@ -9,6 +9,7 @@ internal static class HomesteadChecks
     {
         var config = TestNodes.LoadConfiguration();
         var memory = new MemoryArchiveCommands();
+        var clock = new Clock();
         var owner = "101";
         Task<LandView> Use(LandCommand command, string actor = "101") => SendAsync(new ChangeLand
         {
@@ -18,7 +19,7 @@ internal static class HomesteadChecks
         {
             // 每个命令都重开存储，避免由内存状态伪造恢复。
             using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName, memory.ExecuteAsync);
-            return await store.LandAsync(request, config, stop);
+            return await store.LandAsync(request, config, clock, stop);
         }
         var till = new LandCommand { X = 1, Action = LandAction.Till, RequestId = "till" };
         await Reject(StatusCode.PermissionDenied, () => Use(till, "102"));
@@ -29,11 +30,34 @@ internal static class HomesteadChecks
             throw new Exception("开垦重放修改了同一格或未保存。");
         }
         await Reject(StatusCode.Aborted, () => Use(new LandCommand { X = 1, Action = LandAction.Clear, RequestId = "old" }));
-        var clear = new LandCommand { X = 1, Action = LandAction.Clear, RequestId = "clear", Revision = land.Revision };
+        LandCommand Act(LandAction action) => new()
+        {
+            Action = action, X = 1, RequestId = action.ToString(), Revision = land.Revision
+        };
+        var plant = Act(LandAction.Plant);
+        plant.Crop = "river_radish";
+        land = await Use(plant);
+        await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.Clear)));
+        land = await Use(Act(LandAction.Water));
+        await Reject(StatusCode.FailedPrecondition, () => Use(Act(LandAction.Harvest)));
+        clock.Now = clock.Now.AddSeconds(config.Farm!.DaySeconds);
+        var harvest = Act(LandAction.Harvest);
+        land = await Use(harvest);
+        if (land.Crops.Single(c => c.Crop == plant.Crop).Produce != 1 || !land.Equals(await Use(harvest)))
+        {
+            throw new Exception("离线成长或重投收获未按公仓结算。");
+        }
+        var clear = Act(LandAction.Clear);
         if ((await Use(clear)).Tiles.Count != 0)
         {
             throw new Exception("清除地块应恢复静态底图。");
         }
+    }
+
+    private sealed class Clock : TimeProvider
+    {
+        internal DateTimeOffset Now = DateTimeOffset.UnixEpoch;
+        public override DateTimeOffset GetUtcNow() => Now;
     }
 
     private static async Task Reject(StatusCode status, Func<Task> action)

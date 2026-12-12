@@ -20,7 +20,7 @@ public sealed partial class ServerGatePlayerBackend : IGateLand
 internal sealed partial class GateMainSession
 {
     private sealed record LandInput(string Version, LandAction Action, int X = 0, int Y = 0,
-        long Revision = 0, string RequestId = "");
+        long Revision = 0, string RequestId = "", string Crop = "");
 
     private Task<LandView> LandAsync(GateWire.Request request, GateSceneCall scene, CancellationToken stop)
     {
@@ -31,7 +31,7 @@ internal sealed partial class GateMainSession
         }
         return land.UseLandAsync(scene, new LandCommand
         {
-            Action = input.Action, X = input.X, Y = input.Y, Revision = input.Revision, RequestId = input.RequestId
+            Action = input.Action, X = input.X, Y = input.Y, Revision = input.Revision, RequestId = input.RequestId, Crop = input.Crop
         }, stop);
     }
 }

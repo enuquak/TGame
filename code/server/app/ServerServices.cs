@@ -84,10 +84,11 @@ internal static class ServerServices
             if (configuration.FarmYard != null)
             {
                 var store = services.GetRequiredService<MongoEntityArchiveStore>();
+                var clock = services.GetRequiredService<TimeProvider>();
                 node.Methods.Bind<ChangeLand, LandView>((peer, request, stop) =>
                 {
                     LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
-                    return store.LandAsync(request, configuration, stop);
+                    return store.LandAsync(request, configuration, clock, stop);
                 });
             }
             if (configuration.Farm?.Fair != null)

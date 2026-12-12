@@ -1,0 +1,172 @@
+using Grpc.Core;
+using TGame.Business;
+using static TGame.Server.Logic.AccountDirectory;
+
+namespace TGame.Server.Logic;
+
+internal sealed partial class Homestead(string owner, ServerConfiguration config, HomesteadState state)
+{
+    private FarmOptions Farm => config.Farm!;
+    private long day;
+
+    internal static HomesteadState Create(FarmOptions options)
+    {
+        var farm = new HomesteadState();
+        foreach (var crop in options.Crops.Values)
+        {
+            farm.Stock[crop.SeedItem] = crop.StarterSeeds;
+        }
+        return farm;
+    }
+
+    internal void Advance(DateTimeOffset now)
+    {
+        day = Farm.GameDayAt(now.ToUnixTimeMilliseconds());
+        foreach (var tile in state.Tiles)
+        {
+            if (tile.Crop.Length == 0 || day <= tile.Day)
+            {
+                continue;
+            }
+
+            // 上次操作日的手动浇水和降雨只算一次，离线时按区间统计雨天。
+            long wet = Farm.Weather?.CountRain(tile.Day, day) ?? 0;
+            if (tile.Watered && !Farm.RainsOn(tile.Day))
+            {
+                wet++;
+            }
+            tile.Growth = (int)Math.Min(Farm.Crops[tile.Crop].GrowthDays, tile.Growth + wet);
+            tile.Day = day;
+            tile.Watered = false;
+        }
+    }
+
+    internal LandView View(long revision)
+    {
+        var view = new LandView { Owner = owner, Revision = revision, Day = day };
+        foreach (var tile in state.Tiles)
+        {
+            var display = tile.Clone();
+            display.Watered |= tile.Crop.Length > 0 && Farm.RainsOn(day);
+            view.Tiles.Add(display);
+        }
+        foreach (var (key, crop) in Farm.Crops)
+        {
+            view.Crops.Add(new FarmStock
+            {
+                Crop = key, Name = config.Items[crop.ProduceItem], Days = crop.GrowthDays,
+                Seeds = Balance(crop.SeedItem), Produce = Balance(crop.ProduceItem)
+            });
+        }
+        return view;
+    }
+
+    private long Balance(string item) => state.Stock.GetValueOrDefault(item);
+
+    internal bool Apply(ChangeLand request, long revision)
+    {
+        var cmd = request.Command ?? throw Error(StatusCode.InvalidArgument, "缺少土地指令。");
+        if (cmd.Action == LandAction.Inspect)
+        {
+            return false;
+        }
+        if (string.IsNullOrWhiteSpace(cmd.RequestId) || cmd.RequestId.Length > 128)
+        {
+            throw Error(StatusCode.InvalidArgument, "需要有效的请求号。");
+        }
+        if (state.Last?.Actor == request.Actor && state.Last.Command.RequestId == cmd.RequestId)
+        {
+            if (!state.Last.Equals(request))
+            {
+                throw Error(StatusCode.AlreadyExists, "请求号已经用于其他操作。");
+            }
+            return false;
+        }
+        if (cmd.Revision != revision)
+        {
+            throw Error(StatusCode.Aborted, "土地已变化，请刷新。");
+        }
+
+        if (cmd.Action is LandAction.Plant or LandAction.Water or LandAction.Harvest)
+        {
+            Grow(cmd);
+        }
+        else
+        {
+            ChangeTile(cmd);
+        }
+        state.Last = request;
+        return true;
+    }
+
+    private void Grow(LandCommand cmd)
+    {
+        var tile = state.Tiles.SingleOrDefault(t => t.X == cmd.X && t.Y == cmd.Y);
+        if (tile?.Ground != Ground.Soil)
+        {
+            throw Error(StatusCode.FailedPrecondition, "请先开垦耕地。");
+        }
+        if (cmd.Action == LandAction.Plant)
+        {
+            if (tile.Crop.Length != 0 || !Farm.Crops.TryGetValue(cmd.Crop, out var seed) || Balance(seed.SeedItem) == 0)
+            {
+                throw Error(StatusCode.FailedPrecondition, "播种需要空田和公仓种子。");
+            }
+            state.Stock[seed.SeedItem]--;
+            tile.Crop = cmd.Crop;
+            tile.Day = day;
+            return;
+        }
+        if (!Farm.Crops.TryGetValue(tile.Crop, out var crop))
+        {
+            throw Error(StatusCode.FailedPrecondition, "地块没有作物。");
+        }
+        if (cmd.Action == LandAction.Water)
+        {
+            if (tile.Watered || Farm.RainsOn(day) || tile.Growth >= crop.GrowthDays)
+            {
+                throw Error(StatusCode.FailedPrecondition, "今天无需浇水。");
+            }
+            tile.Watered = true;
+            return;
+        }
+        if (tile.Growth < crop.GrowthDays)
+        {
+            throw Error(StatusCode.FailedPrecondition, "作物未成熟。");
+        }
+
+        // 共耕地收获后留一颗种，不动任何成员的私人背包。
+        state.Stock[crop.ProduceItem] = checked(Balance(crop.ProduceItem) + crop.Yield);
+        state.Stock[crop.SeedItem]++;
+        tile.Crop = "";
+        tile.Growth = 0;
+        tile.Watered = false;
+    }
+
+    private void ChangeTile(LandCommand command)
+    {
+        var cell = new GridCell(command.X, command.Y);
+        var scene = config.FarmYard;
+        if (scene?.Yard is not { } yard ||
+            !yard.Contains(cell) ||
+            yard.Plots.Contains(cell) ||
+            scene.TravelPoint == cell ||
+            scene.BlockedCells.Contains(cell))
+        {
+            throw Error(StatusCode.FailedPrecondition, "院门、原有田地和院外不能改造。");
+        }
+
+        var previous = state.Tiles.SingleOrDefault(tile => tile.X == cell.X && tile.Y == cell.Y);
+        if (command.Action == LandAction.Clear && previous is { Crop.Length: 0 })
+        {
+            state.Tiles.Remove(previous);
+            return;
+        }
+        if (previous != null || command.Action is not (LandAction.Till or LandAction.Pave))
+        {
+            throw Error(StatusCode.FailedPrecondition, "只能开垦或铺设空地，清理已有地块。");
+        }
+        var ground = command.Action == LandAction.Till ? Ground.Soil : Ground.Path;
+        state.Tiles.Add(new LandTile { X = cell.X, Y = cell.Y, Ground = ground });
+    }
+}
