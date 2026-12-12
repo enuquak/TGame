@@ -43,7 +43,9 @@ dotnet publish code/client/app/TGame.Client.csproj -c Debug -p:PublishTrimmed=fa
 .\tools\scripts\KillAll.bat                  # 强制结束脚本管理的当前进程组
 ```
 
-每种类型都有独立入口：`StartGateSvr`、`StartLoginSvr`、`StartBaseSvr`、`StartSceneSvr`、`StartRouterSvr`、`StartDBMgrSvr`、`StartProfileSvr`、`StartGMSvr`。各 BAT 调用同名 PowerShell 脚本；`StartAll.ps1` 的共用实现读取 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes`，直接按数量调用共用启动函数。新运行组默认只编译服务器 App；`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失槽位，单类型入口每次新增一个实例。
+每种类型保留独立的 `Start<进程类型>.bat` 入口，由 `Run-ServerScript.bat` 从文件名提取类型，统一调用 `Manage-Servers.ps1`。自动化可直接运行 `pwsh -NoProfile -File tools/scripts/powershell/Manage-Servers.ps1 -Action Start -ProcessType SceneSvr`，加 `-Slot 2` 可指定启动槽位。
+
+`StartAll` 按 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes` 启动。新运行组默认只编译服务器 App，`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失槽位，单类型入口默认每次新增一个实例。
 
 进程类型统一以 `Svr` 结尾。脚本和控制台均按启动槽位生成 `LoginSvr1.exe` 这类可执行文件名；实际实例编号由 ZooKeeper 分配，可能与启动槽位不同。旧类型名和旧脚本入口不再支持，旧运行组的切换步骤见[服务器组配置](docs/服务器组配置.md#进程命名与旧运行组切换)。
 

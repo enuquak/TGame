@@ -58,16 +58,18 @@ internal static class ServerConfigurationChecks
             var independent = ServerConfiguration.Load(defaults);
             Check(!ReferenceEquals(configuration, independent), "Independent configurations share an instance.");
 
-            var invalid = new Dictionary<string, string[]>(baselineTargets);
-            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.BaseSvr)];
-            WriteConnections(invalid);
-            Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
-            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.RouterSvr)];
-            WriteConnections(invalid);
-            Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
-            invalid[nameof(ProcessType.RouterSvr)] = [nameof(ProcessType.GateSvr)];
-            WriteConnections(invalid);
-            Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
+            void RejectTargets(ProcessType source, params string[] targets)
+            {
+                var invalid = new Dictionary<string, string[]>(baselineTargets) { [source.ToString()] = targets };
+                WriteConnections(invalid);
+                Expect<InvalidDataException>(() => ServerConfiguration.Load(path));
+            }
+
+            RejectTargets(ProcessType.RouterSvr, nameof(ProcessType.BaseSvr));
+            RejectTargets(ProcessType.RouterSvr, nameof(ProcessType.RouterSvr));
+            RejectTargets(ProcessType.RouterSvr, nameof(ProcessType.GateSvr));
+            RejectTargets(ProcessType.LoginSvr, nameof(ProcessType.RouterSvr), nameof(ProcessType.RouterSvr));
+            RejectTargets(ProcessType.LoginSvr, "Unknown");
 
             var cycle = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => Array.Empty<ProcessType>());
             cycle[ProcessType.LoginSvr] = [ProcessType.BaseSvr];

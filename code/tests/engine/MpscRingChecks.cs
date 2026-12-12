@@ -6,7 +6,7 @@ internal static class MpscRingChecks
     {
         await Task.Run(() => CheckCloseAsync(timeout)).WaitAsync(timeout);
         await Task.Run(CheckWraparound).WaitAsync(timeout);
-        await Task.Run(CheckCounterRollover).WaitAsync(timeout);
+        CheckSequenceLimit();
         await Task.Run(CheckProducersAsync).WaitAsync(timeout);
     }
 
@@ -106,7 +106,7 @@ internal static class MpscRingChecks
             }
 
             ring.Publish(position, item);
-            return position.Sequence;
+            return position;
         }
 
         var left = ProduceAsync("left");
@@ -129,32 +129,23 @@ internal static class MpscRingChecks
         }
     }
 
-    private static void CheckCounterRollover()
+    private static void CheckSequenceLimit()
     {
         var ring = new MpscRing<string>(1);
-        if (!ring.TryGetWritePosition(out var initial))
+        long position = long.MaxValue;
+        try
         {
-            throw new Exception("The initial position must be available.");
+            ring.TryReserve(ref position);
+        }
+        catch (OverflowException)
+        {
+            return;
         }
 
-        // 旧周期在写序号 1 且未满时留下快照。快进到旧周期已排空，两端即将从 0 开始。
-        var stale = initial with { Sequence = 1 };
-        Volatile.Write(ref initial.Epoch.State, long.MaxValue);
-        ring.Publish(Reserve(ring), "new cycle");
-        // 现在写序号再次是 1，但唯一的槽位已满；只对比数字的 CAS 会错误成功。
-        if (ring.TryReserve(ref stale))
-        {
-            throw new Exception("An old observation overwrote a full slot in the next counter cycle.");
-        }
-
-        ring.Close();
-        if (ring.Take() != "new cycle" || ring.Take() is not null)
-        {
-            throw new Exception("Work in the new counter cycle must drain normally.");
-        }
+        throw new Exception("The write sequence must not overflow into the closed bit.");
     }
 
-    private static MpscRing<string>.WritePosition Reserve(MpscRing<string> ring)
+    private static long Reserve(MpscRing<string> ring)
     {
         if (!ring.TryGetWritePosition(out var position) || !ring.TryReserve(ref position))
         {

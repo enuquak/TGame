@@ -6,8 +6,7 @@ internal sealed class MpscRing<T> where T : class
     private const long Closed = long.MinValue;
 
     private readonly T?[] slots;
-    private readonly long sequenceLimit;
-    private WriteEpoch writer = new();
+    private long writePosition;
     private long readPosition;
     private TaskCompletionSource? readerWakeup;
 
@@ -15,47 +14,22 @@ internal sealed class MpscRing<T> where T : class
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(capacity);
         slots = new T?[capacity];
-        // 在容量的整数倍处回绕，非 2 的幂容量也能连续复用槽位。
-        sequenceLimit = long.MaxValue / capacity * capacity;
     }
 
-    internal bool TryGetWritePosition(out WritePosition position)
+    internal bool TryGetWritePosition(out long position)
     {
-        while (true)
-        {
-            var epoch = CurrentEpoch(out var write);
-            position = new WritePosition(epoch, write);
-            if (write < 0)
-            {
-                return false;
-            }
-
-            var pending = write - Volatile.Read(ref readPosition);
-            if (pending < 0)
-            {
-                pending += sequenceLimit;
-            }
-
-            if (pending < slots.Length)
-            {
-                return true;
-            }
-
-            // 两次采样间可能已有其他生产者和消费者推进，重新确认后才报告队满。
-            if (write == Volatile.Read(ref epoch.State))
-            {
-                return false;
-            }
-        }
+        position = Volatile.Read(ref writePosition);
+        return position >= 0 && position - Volatile.Read(ref readPosition) < slots.Length;
     }
 
     // position 来自 TryGetWritePosition；竞争失败时必须重新检查容量及关闭位。
-    internal bool TryReserve(ref WritePosition position)
+    internal bool TryReserve(ref long position)
     {
         do
         {
-            var sequence = position.Sequence;
-            if (Interlocked.CompareExchange(ref position.Epoch.State, sequence + 1, sequence) == sequence)
+            // 序号耗尽时在占位前失败，避免溢出占用关闭位。
+            long next = checked(position + 1);
+            if (Interlocked.CompareExchange(ref writePosition, next, position) == position)
             {
                 return true;
             }
@@ -65,31 +39,23 @@ internal sealed class MpscRing<T> where T : class
         return false;
     }
 
-    internal void Publish(WritePosition position, T item)
+    internal void Publish(long position, T item)
     {
         // 发布槽位和登记等待者用全栅栏配对，避免双方同时错过对方的写入。
-        Interlocked.Exchange(ref slots[position.Sequence % slots.Length], item);
+        Interlocked.Exchange(ref slots[position % slots.Length], item);
         WakeReader();
     }
 
     internal void Close()
     {
-        while (true)
-        {
-            var epoch = CurrentEpoch(out var write);
-            if (write < 0 || Interlocked.CompareExchange(ref epoch.State, Closed | write, write) == write)
-            {
-                break;
-            }
-        }
-
+        Interlocked.Or(ref writePosition, Closed);
         WakeReader();
     }
 
     internal void WakeReader() => Volatile.Read(ref readerWakeup)?.TrySetResult();
 
     // 以下读取操作只有一个消费者。占位但尚未发布的队首既不可读，也不算排空。
-    internal bool IsDrained => IsClosedAt(readPosition);
+    internal bool IsDrained => Volatile.Read(ref writePosition) == (Closed | readPosition);
 
     internal T? TryTake()
     {
@@ -99,8 +65,7 @@ internal sealed class MpscRing<T> where T : class
         if (item is not null)
         {
             slots[offset] = null;
-            var next = position + 1;
-            Volatile.Write(ref readPosition, next == sequenceLimit ? 0 : next);
+            Volatile.Write(ref readPosition, position + 1);
         }
 
         return item;
@@ -132,33 +97,4 @@ internal sealed class MpscRing<T> where T : class
             WaitForWork(() => IsDrained);
         }
     }
-
-    private bool IsClosedAt(long position)
-    {
-        var epoch = Volatile.Read(ref writer);
-        return Volatile.Read(ref epoch.State) == (Closed | position);
-    }
-
-    private WriteEpoch CurrentEpoch(out long write)
-    {
-        while (true)
-        {
-            var epoch = Volatile.Read(ref writer);
-            write = Volatile.Read(ref epoch.State);
-            if (write != sequenceLimit)
-            {
-                return epoch;
-            }
-
-            // 旧计数永久停在上限。即使生产者暂停了整整一个计数周期，旧 CAS 也不能成功。
-            Interlocked.CompareExchange(ref writer, new WriteEpoch(), epoch);
-        }
-    }
-
-    internal sealed class WriteEpoch
-    {
-        internal long State;
-    }
-
-    internal readonly record struct WritePosition(WriteEpoch Epoch, long Sequence);
 }

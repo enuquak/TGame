@@ -71,6 +71,20 @@ internal static class DynamicIdentityChecks
 
             child.StandardInput.Close();
             await stopping;
+            File.Delete(Path.Combine(root, marker));
+            foreach (var signal in new[] { ServerRunFiles.StopGroup, ServerRunFiles.StopRolePrefix + assignedName })
+            {
+                var path = Path.Combine(root, signal);
+                File.WriteAllText(path, "");
+                instance.Refresh();
+                if (instance.Status != ServerStatus.Stopped)
+                {
+                    throw new Exception($"Manual stop marker {signal} was reported as an unexpected exit.");
+                }
+
+                File.Delete(path);
+            }
+
             Console.WriteLine("PASS console identity, logs and stop protocol.");
         }
         finally

@@ -169,9 +169,10 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
             return;
         }
 
+        var processKey = ServerRunFiles.ProcessKey(Pid.Value, startedUtcTicks);
         if (!identityResolved)
         {
-            var identityPath = Path.Combine(runDir, ServerRunFiles.IdentityPrefix + ServerRunFiles.ProcessKey(Pid.Value, startedUtcTicks));
+            var identityPath = Path.Combine(runDir, ServerRunFiles.IdentityPrefix + processKey);
             if (File.Exists(identityPath))
             {
                 var assigned = ServerProcess.Parse(File.ReadAllText(identityPath));
@@ -202,8 +203,8 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
             lines.RemoveRange(0, lines.Count - MaxRetainedLines);
         }
 
-        var stopMarker = Path.Combine(runDir, ServerRunFiles.StopProcessPrefix + ServerRunFiles.ProcessKey(Pid.Value, startedUtcTicks));
-        bool stopping = File.Exists(stopMarker);
+        var instanceName = identityResolved ? Name : null;
+        bool stopping = ServerRunFiles.IsStopRequested(runDir, instanceName, processKey);
         if (failed)
         {
             Status = ServerStatus.Failed;

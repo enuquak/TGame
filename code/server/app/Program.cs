@@ -301,10 +301,7 @@ static async Task WatchZooKeeperSessionAsync(ZooKeeperProxy zooKeeper, Cancellat
 
 static async Task WatchStopAsync(string runDir, string processName, string identityKey, CancellationTokenSource lifetime)
 {
-    var stopGroup = Path.Combine(runDir, ServerRunFiles.StopGroup);
-    var stopRole = Path.Combine(runDir, ServerRunFiles.StopRolePrefix + processName);
-    var stopProcess = Path.Combine(runDir, ServerRunFiles.StopProcessPrefix + identityKey);
-    while (!File.Exists(stopGroup) && !File.Exists(stopRole) && !File.Exists(stopProcess))
+    while (!ServerRunFiles.IsStopRequested(runDir, processName, identityKey))
     {
         await Task.Delay(StopPollIntervalMilliseconds, lifetime.Token);
     }

@@ -93,7 +93,7 @@ public sealed partial class ServerConfiguration
         }
 
         Group = new ServerGroup(document.Processes);
-        targets = ValidateTargets(ParseTargets(document.Connections));
+        targets = ParseTargets(document.Connections);
         SceneSpace = document.SceneSpace ?? throw new InvalidDataException("sceneSpace cannot be null.");
         SceneSpace.Validate();
         Levels = ParseLevels(document.Levels, root.Children.ContainsKey("levels"), SceneSpace.AttackDamage);
@@ -467,29 +467,40 @@ public sealed partial class ServerConfiguration
         Redis.Validate();
     }
 
-    private static IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> ValidateTargets(
-        IReadOnlyDictionary<ProcessType, ProcessType[]> configured)
+    private static IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> ParseTargets(
+        IReadOnlyDictionary<string, string[]> configured)
     {
-        var types = Enum.GetValues<ProcessType>();
-        if (configured.Count != types.Length || types.Any(type => !configured.ContainsKey(type)))
+        if (configured is null)
         {
-            throw new InvalidDataException("Specify outgoing connections for every process type.");
+            throw new InvalidDataException("Missing connections configuration.");
         }
 
-        var validated = new Dictionary<ProcessType, IReadOnlyList<ProcessType>>();
-        foreach (var (type, peers) in configured)
+        var targets = new Dictionary<ProcessType, IReadOnlyList<ProcessType>>();
+        foreach (var (source, names) in configured)
         {
-            if (peers.Any(peer => !Enum.IsDefined(peer) || peer == type || peer == ProcessType.GateSvr) ||
+            if (names is null)
+            {
+                throw new InvalidDataException($"Invalid connection targets for {source}.");
+            }
+
+            var type = ServerProcess.ParseType(source);
+            var peers = Array.ConvertAll(names, ServerProcess.ParseType);
+            if (peers.Any(peer => peer == type || peer == ProcessType.GateSvr) ||
                 peers.Distinct().Count() != peers.Length)
             {
                 throw new InvalidDataException($"Invalid or repeated connection target for {type}.");
             }
 
-            validated.Add(type, Array.AsReadOnly(peers.ToArray()));
+            targets.Add(type, Array.AsReadOnly(peers));
         }
 
-        ValidateAcyclic(validated);
-        return new ReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>>(validated);
+        if (targets.Count != Enum.GetValues<ProcessType>().Length)
+        {
+            throw new InvalidDataException("Specify outgoing connections for every process type.");
+        }
+
+        ValidateAcyclic(targets);
+        return targets;
     }
 
     private static void ValidateAcyclic(IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> targets)
@@ -524,35 +535,9 @@ public sealed partial class ServerConfiguration
         }
     }
 
-    public IReadOnlyDictionary<ProcessType, IReadOnlyList<ProcessType>> DialTargets => targets;
-
     public IReadOnlyList<ProcessType> GetDialTargets(ProcessType type) => targets[type];
 
     public bool Dials(ProcessType source, ProcessType target) => GetDialTargets(source).Contains(target);
-
-    public bool ArePeers(ProcessType first, ProcessType second) => Dials(first, second) || Dials(second, first);
-
-    private static Dictionary<ProcessType, ProcessType[]> ParseTargets(IReadOnlyDictionary<string, string[]> configured)
-    {
-        if (configured is null)
-        {
-            throw new InvalidDataException("Missing connections configuration.");
-        }
-
-        var result = new Dictionary<ProcessType, ProcessType[]>();
-        foreach (var pair in configured)
-        {
-            if (pair.Value is null)
-            {
-                throw new InvalidDataException($"Invalid connection targets for {pair.Key}.");
-            }
-
-            var type = ServerProcess.ParseType(pair.Key);
-            result.Add(type, pair.Value.Select(ServerProcess.ParseType).ToArray());
-        }
-
-        return result;
-    }
 
     // 只用于一次性严格绑定 YAML，加载完成后仅保留经过校验的配置值与原始映射。
     private sealed class SceneDocument
