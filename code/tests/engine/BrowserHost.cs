@@ -13,13 +13,19 @@ internal static class BrowserHost
     internal static async Task RunAsync(string? webRoot, int seconds, bool checkClient = false)
     {
         var publishedRoot = Path.GetFullPath(webRoot ?? GateWebSockets.ClientPublishRoot);
-        if (seconds is < 1 or > 600 || !File.Exists(Path.Combine(publishedRoot, "_framework", "blazor.webassembly.js")))
+        bool desktop = webRoot == null && !checkClient;
+        if (!desktop && (seconds is < 1 or > 600 || !File.Exists(Path.Combine(publishedRoot, "_framework", "blazor.webassembly.js"))))
         {
             throw new ArgumentException("Expected the published Blazor wwwroot and a duration of 1–600 seconds.");
         }
 
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        using var deadline = new CancellationTokenSource(desktop ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(seconds));
         var config = TestNodes.LoadConfiguration();
+        if (desktop && config.Mongo?.PasswordVariables.Dbmgr is { Length: > 0 } variable)
+        {
+            // 本机试玩只用内存账号和存档，禁止沿用父进程的数据库凭据。
+            Environment.SetEnvironmentVariable(variable, null);
+        }
         await using var shared = new TestServices();
         await shared.Ids.InitializeAsync(deadline.Token);
         var directory = new ConfiguredSceneChecks.MemoryDirectory();
@@ -127,7 +133,8 @@ internal static class BrowserHost
             {
                 _ = Task.Run(() =>
                 {
-                    if (Console.ReadLine() == "stop")
+                    var command = Console.ReadLine();
+                    if (command == "stop" || desktop && command == null)
                     {
                         app.Lifetime.StopApplication();
                     }

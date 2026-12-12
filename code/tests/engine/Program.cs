@@ -20,6 +20,12 @@ try
         return 0;
     }
 
+    if (args is ["--client-host"])
+    {
+        await BrowserHost.RunAsync(null, Timeout.Infinite);
+        return 0;
+    }
+
     if (args is ["--browser-host", var webRoot, var duration] && int.TryParse(duration, out var seconds))
     {
         await BrowserHost.RunAsync(webRoot, seconds);
