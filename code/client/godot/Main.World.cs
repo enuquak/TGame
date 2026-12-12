@@ -259,6 +259,10 @@ public partial class Main
         if (game.View.Combat is { } combat)
         {
             info += $"\n生命 {combat.Hp}/{combat.MaxHp}    {game.View.Encounter}";
+            if (combat.Warning is { } warning)
+            {
+                info += $"\n重击倒计时    {warning.SecondsLeft:F1} 秒";
+            }
         }
         else if (game.Entry.IsYard)
         {
@@ -389,14 +393,21 @@ public partial class Main
     {
         var bag = await game.InventoryAsync();
         OpenSheet("随身背包");
+        if (game.View.Combat != null)
+        {
+            Choice("查看口粮与进食", Meals);
+        }
+        if (bag.Inventory.CopperPickaxe)
+        {
+            Line("已装备铜镐");
+        }
         if (bag.Inventory.Items.Count == 0)
         {
             Line("背包还是空的");
         }
         foreach (var item in bag.Inventory.Items)
         {
-            var name = bag.Catalog.Names.GetValueOrDefault(item.ItemId, item.ItemId);
-            Line($"{name}    ×  {item.Quantity}");
+            Line($"{bag.ItemName(item.ItemId)}    ×  {item.Quantity}");
         }
     });
 }

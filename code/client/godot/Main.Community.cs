@@ -16,6 +16,11 @@ public partial class Main
         if (game.View.Combat is { } combat)
         {
             Line($"挑战人数  {combat.PartySize}");
+            Choice("查看口粮与进食", Meals);
+            if (game.View.ChallengeId is { Length: > 0 })
+            {
+                Choice("重新开始挑战", () => Confirm("离开当前队伍，重新进入矿洞？", RestartChallenge, Team));
+            }
             if (combat.PartyCode is { Length: > 0 } invitation)
             {
                 Choice("复制组队邀请码", () => DisplayServer.ClipboardSet(invitation));

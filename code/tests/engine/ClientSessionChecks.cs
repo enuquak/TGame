@@ -193,6 +193,11 @@ internal static class ClientSessionChecks
         }
 
         await host.TravelAsync();
+        await host.FarmAsync(FarmOperation.ReadMeals);
+        if (host.Farm is not FarmView { Meals: not null })
+        {
+            throw new Exception("未能读取矿洞口粮。");
+        }
         var invitation = host.View.Combat!.PartyCode!;
         await other.TravelAsync(partyCode: invitation);
         await host.StepAsync(0, 0);

@@ -5,6 +5,42 @@ namespace TGame.Client.Desktop;
 
 public partial class Main
 {
+    private void Meals() => Run(async () =>
+    {
+        await game.FarmAsync(FarmOperation.ReadMeals);
+        OpenSheet("矿洞口粮");
+        var combat = game.View.Combat!;
+        Line($"生命    {combat.Hp}/{combat.MaxHp}");
+        if (game.Farm is not FarmView { Meals.Length: > 0 } farm)
+        {
+            Line("没有口粮，可回到农舍烹饪。");
+            return;
+        }
+        foreach (var meal in farm.Meals)
+        {
+            Line($"{meal.Name} × {meal.Stock}    恢复 {meal.Healing} 点生命");
+            if (meal.Stock > 0 && !combat.Down && combat.Hp < combat.MaxHp)
+            {
+                Choice($"吃一份{meal.Name}", () => Run(async () =>
+                {
+                    await game.FarmAsync(FarmOperation.Eat, crop: meal.Recipe);
+                    await game.StepAsync(0, 0);
+                    CloseSheet();
+                    Notice($"已食用{meal.Name}。");
+                }));
+            }
+        }
+        Choice("刷新口粮", Meals);
+    });
+
+    private void RestartChallenge() => Run(async () =>
+    {
+        await game.TravelAsync();
+        await EnterAsync();
+        await game.TravelAsync();
+        await EnterAsync();
+    });
+
     private void Farm() => Run(async () =>
     {
         if (!game.Entry.IsYard && !game.Near(game.Entry.FarmPoint))

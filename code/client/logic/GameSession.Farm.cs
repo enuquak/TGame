@@ -22,7 +22,8 @@ public sealed partial class GameSession
                 _ => JsonNamingPolicy.KebabCaseLower.ConvertName(action.ToString())
             }
         };
-        if (action != FarmOperation.Read)
+        bool read = action is FarmOperation.Read or FarmOperation.ReadMeals;
+        if (!read)
         {
             data["expectedRevision"] = Farm!.Revision;
             data["plot"] = plot;
@@ -33,7 +34,7 @@ public sealed partial class GameSession
             }
         }
 
-        var result = action == FarmOperation.Read
+        var result = read
             ? await scene!.CallAsync(GateOperation.Farm, data, stop)
             : await WriteAsync(scene!, GateOperation.Farm, data);
         FarmLand? farm = Entry.IsYardGuest
