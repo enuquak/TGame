@@ -225,7 +225,7 @@ public sealed partial class Player
         {
             BaseId = Id, Revision = FarmRevision, StarterClaimed = properties.StarterClaimed, Day = day,
             NextDayAt = nextDay, ServerNow = now, Coins = Balance(currency), CurrencyName = config.Items[currency],
-            RainingToday = raining, RainingTomorrow = farm.RainsOn(day + 1),
+            Calendar = farm.DateLabel(day), RainingToday = raining, RainingTomorrow = farm.RainsOn(day + 1),
             PendingCoins = properties.FarmShipments.Values.Sum()
         };
         for (int i = 1; i <= farm.PlotCount; i++)

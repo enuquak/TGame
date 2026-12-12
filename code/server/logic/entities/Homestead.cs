@@ -49,7 +49,10 @@ internal sealed partial class Homestead(string owner, ServerConfiguration config
     internal LandView View(long revision, string actor)
     {
         var day = Day;
-        var view = new LandView { Owner = owner, Revision = revision, Day = day, Now = nowMs };
+        var view = new LandView
+        {
+            Owner = owner, Revision = revision, Day = day, Now = nowMs, Calendar = Farm.DateLabel(day)
+        };
         foreach (var tile in state.Tiles)
         {
             var display = tile.Clone();

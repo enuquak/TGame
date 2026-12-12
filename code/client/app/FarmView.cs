@@ -22,6 +22,7 @@ internal sealed record ChickenCoop(bool Built, long ReadyAt, bool Ready, int Woo
 internal abstract record FarmLand(string BaseId, string SceneId, string Version, long Day, long NextDayAt,
     long ServerNow, long Revision, FarmPlot[] Plots, bool RainingToday, bool RainingTomorrow)
 {
+    public string Calendar { get; init; } = "";
     public bool HasNextDay => NextDayAt <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
     public abstract string? ProduceName(string id);
 }

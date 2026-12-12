@@ -86,7 +86,7 @@ internal sealed partial class GateMainSession
         return new
         {
             result.BaseId, result.SceneId, result.Version, result.Revision, result.Day, result.NextDayAt, result.ServerNow,
-            result.RainingToday, result.RainingTomorrow, result.Plots,
+            result.Calendar, result.RainingToday, result.RainingTomorrow, result.Plots,
             Crops = result.Crops.Select(crop => new { crop.Id, crop.ProduceName, crop.GrowthDays }),
             Sprinkler = sprinkler == null ? null : new { sprinkler.Active, sprinkler.Installed, sprinkler.StartsAt, sprinkler.Plots }
         };

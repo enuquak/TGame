@@ -6,6 +6,7 @@
 <span class="cursor" style="@Cell(X, Y)" aria-hidden="true"></span>
 <details class="tools">
     <summary>院子工具 · @X, @Y</summary>
+    <small>@calendar</small>
     <fieldset disabled="@(busy || !Open)">
         <button @onclick='() => SendAsync("Inspect")'>刷新</button>
         @if (canWork && Target == null)

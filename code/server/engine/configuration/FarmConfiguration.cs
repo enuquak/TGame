@@ -20,6 +20,8 @@ public sealed partial record FarmOptions(string Scene, GridCell Point, int PlotC
     IReadOnlyDictionary<string, FarmCropOptions> Crops)
 {
     public int MemberLimit { get; init; }
+    public const int DefaultSeasonDays = 7;
+    public int SeasonDays { get; init; } = DefaultSeasonDays;
     public FarmWeatherCycle? Weather { get; init; }
     public long DayMilliseconds => DaySeconds * 1000L;
 
@@ -38,6 +40,7 @@ public sealed partial class ServerConfiguration
         public GridCell? Point { get; init; }
         public int PlotCount { get; init; }
         public int MemberLimit { get; init; } = 1;
+        public int? SeasonDays { get; init; }
         public int DaySeconds { get; init; }
         public string[]? WeatherCycle { get; init; }
         public Dictionary<string, FarmCropOptions>? Crops { get; init; }
@@ -64,6 +67,10 @@ public sealed partial class ServerConfiguration
             throw new InvalidDataException("farm requires 1–16 plots, a positive day length and at least one crop.");
         }
 
+        if (document.SeasonDays is <= 0)
+        {
+            throw new InvalidDataException("farm.seasonDays 必须大于零。");
+        }
         if (document.MemberLimit < 1)
         {
             throw new InvalidDataException("farm.memberLimit 必须包含院主。");
@@ -104,6 +111,7 @@ public sealed partial class ServerConfiguration
             new ReadOnlyDictionary<string, FarmCropOptions>(crops))
         {
             MemberLimit = document.MemberLimit,
+            SeasonDays = document.SeasonDays ?? FarmOptions.DefaultSeasonDays,
             JarRecipes = ParseJarRecipes(document, crops, itemIds),
             Furnace = ParseFurnace(document.Furnace),
             Pickaxe = ParsePickaxe(document.Pickaxe),

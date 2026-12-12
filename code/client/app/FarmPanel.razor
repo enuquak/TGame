@@ -24,7 +24,7 @@
         {
             <p class="forecast" data-farm-weather data-today="@(farm.RainingToday ? "rain" : "sun")"
                data-tomorrow="@(farm.RainingTomorrow ? "rain" : "sun")">
-                今日@(farm.RainingToday ? "雨" : "晴") · 明日@(farm.RainingTomorrow ? "雨" : "晴")
+                @farm.Calendar · 今日@(farm.RainingToday ? "雨" : "晴") · 明日@(farm.RainingTomorrow ? "雨" : "晴")
                 @if (farm.RainingToday)
                 {
                     <strong>雨天免浇水</strong>

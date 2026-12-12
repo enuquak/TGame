@@ -34,7 +34,7 @@
         @if (land is { } field)
         {
             <span class="forecast" data-yard-weather="@(field.RainingToday ? "rain" : "sun")">
-                @(field.RainingToday ? "☂ 今日雨" : "☀ 今日晴") · 明日@(field.RainingTomorrow ? "雨" : "晴")
+                @field.Calendar · @(field.RainingToday ? "☂ 今日雨" : "☀ 今日晴") · 明日@(field.RainingTomorrow ? "雨" : "晴")
             </span>
             @if (view is { } farm)
             {

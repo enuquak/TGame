@@ -95,6 +95,7 @@ message FarmResult {
   ChickenCoopView coop = 40;
   bool raining_today = 20;
   bool raining_tomorrow = 21;
+  string calendar = 22;
   FurnaceView furnace = 30;
   SprinklerView sprinkler = 31;
   PickaxeView pickaxe = 160;

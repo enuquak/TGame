@@ -73,6 +73,7 @@ message LandView {
   int32 capacity = 8;
   repeated FarmJarRecipeView recipes = 9;
   int64 now = 10;
+  string calendar = 11;
 }
 message FarmStock {
   string crop = 1;

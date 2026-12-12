@@ -17,6 +17,7 @@ public partial class YardLand
     private sealed record Recipe(string Crop, string Name, int Days, long Stock);
     private Recipe[] recipes = [];
     private long now;
+    private string calendar = "";
     private sealed record Stock(string Id, string Name, int Days, long Seeds, long Produce);
     private Stock[] crops = [];
     private string[] helpers = [];
@@ -68,6 +69,7 @@ public partial class YardLand
                 t["crop"]!.GetValue<string>(), t["growth"]!.GetValue<int>(), t["watered"]!.GetValue<bool>(),
                 t["jar"]?["readyAt"]?.GetValue<long>())).ToArray();
             now = data["now"]!.GetValue<long>();
+            calendar = Wire.Text(data, "calendar");
             recipes = data["recipes"]!.AsArray().Select(r => new Recipe(Wire.Text(r, "crop"), Wire.Text(r, "productName"),
                 r!["days"]!.GetValue<int>(), r["stock"]!.GetValue<long>())).ToArray();
             crops = data["crops"]!.AsArray().Select(c => new Stock(Wire.Text(c, "crop"), Wire.Text(c, "name"),

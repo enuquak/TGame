@@ -86,6 +86,28 @@ internal static class HomesteadChecks
         {
             throw new Exception("跨日加工应只入仓一次，并释放设备。");
         }
+
+        var season = config.Farm.SeasonDays;
+        var plot = Act(LandAction.Till);
+        plot.X = 2;
+        land = await Use(plot);
+        plant = Act(LandAction.Plant);
+        plant.X = plot.X;
+        plant.Crop = "green_bean";
+        land = await Use(plant);
+        foreach (var (index, name) in new[] { (1, "夏"), (2, "秋"), (3, "冬"), (4000, "春") })
+        {
+            clock.Now = DateTimeOffset.UnixEpoch.AddSeconds(index * season * config.Farm.DaySeconds);
+            var view = await Use(inspect);
+            if (view.Calendar != $"{name}季 1 日" || view.Revision != land.Revision)
+            {
+                throw new Exception("只读跨季不应改变农场版本。");
+            }
+        }
+        if ((await Use(inspect)).Tiles.Single(t => t.X == plot.X).Growth != config.Farm.Crops[plant.Crop].GrowthDays)
+        {
+            throw new Exception("长期离线只补算到作物成熟。");
+        }
     }
 
     private sealed class Clock : TimeProvider

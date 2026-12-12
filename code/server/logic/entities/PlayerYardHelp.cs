@@ -54,7 +54,7 @@ public sealed partial class Player
         // 只复制田地画面所需的字段。主人的钱包、种子、收成、配方和工坊库存留在私有回执。
         var result = new FarmResult
         {
-            BaseId = Id, Day = state.Day, NextDayAt = state.NextDayAt, Revision = state.Revision,
+            BaseId = Id, Day = state.Day, NextDayAt = state.NextDayAt, Revision = state.Revision, Calendar = state.Calendar,
             ServerNow = state.ServerNow, RainingToday = state.RainingToday, RainingTomorrow = state.RainingTomorrow
         };
         result.Plots.Add(state.Plots);
