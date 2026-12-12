@@ -90,6 +90,10 @@ public partial class Main
         {
             await game.QuestsAsync();
         }
+        if (target.Kind == ActorKind.Npc && result.QuestChanged)
+        {
+            ShowGuide(target.Id, await game.GuideAsync(target.Id));
+        }
         if (result.Defeated)
         {
             await ReadStoryAsync();

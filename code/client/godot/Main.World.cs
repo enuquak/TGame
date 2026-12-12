@@ -15,6 +15,8 @@ public partial class Main
     private Task sampling = Task.CompletedTask;
     private long nextSample;
     private long nextYardRead;
+    private long nextRefresh;
+    private Func<Task>? refreshSheet;
     private Vector2I tap;
     private bool stopped;
     private const int YardReadMilliseconds = 2000;
@@ -202,6 +204,18 @@ public partial class Main
             {
                 await ReadYardAsync();
             }
+            if (!busy && refreshSheet != null && Environment.TickCount64 >= nextRefresh)
+            {
+                try
+                {
+                    await refreshSheet();
+                }
+                catch (GateRejectedException)
+                {
+                    refreshSheet = null;
+                    Notice("自动刷新暂停，请重新打开面板。");
+                }
+            }
             if (!lifetime.IsCancellationRequested)
             {
                 RefreshMap();
@@ -315,8 +329,19 @@ public partial class Main
         return (text, () => Interact(target));
     }
 
+    private void Watch(int milliseconds, Func<Task> refresh)
+    {
+        nextRefresh = Environment.TickCount64 + milliseconds;
+        refreshSheet = () =>
+        {
+            nextRefresh = Environment.TickCount64 + milliseconds;
+            return refresh();
+        };
+    }
+
     private void OpenSheet(string title)
     {
+        refreshSheet = null;
         map.Spotlight = false;
         ClearChildren(content);
         sheet.Visible = true;
@@ -328,6 +353,7 @@ public partial class Main
 
     private void CloseSheet()
     {
+        refreshSheet = null;
         map.Spotlight = false;
         sheet.Hide();
         ClearChildren(content);
