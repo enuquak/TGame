@@ -13,6 +13,62 @@ internal static class ClientSessionChecks
         await session.SelectAsync(role);
     }
 
+    internal static async Task TownAsync(Uri address, CancellationToken stop)
+    {
+        using var host = new GameSession(address.AbsoluteUri, stop);
+        using var guest = new GameSession(address.AbsoluteUri, stop);
+        await EnterAsync(host, "TownHost");
+        await EnterAsync(guest, "TownGuest");
+        await host.GuildAsync(GuildOperation.Create, name: "溪谷");
+        var guild = await host.GuildAsync();
+        var found = await guest.GuildAsync(GuildOperation.Find, name: guild.Name);
+        await guest.GuildAsync(GuildOperation.Join, found.GuildId);
+        await host.GuildAsync(GuildOperation.BuildHall, guild.GuildId);
+        await guest.GuildAsync(GuildOperation.BuildHall, guild.GuildId);
+        await host.GuildAsync(GuildOperation.PostNotice, guild.GuildId, notice: "来河边");
+        var channel = await guest.ReadChatAsync(ChatChannel.Guild);
+        await guest.SendChatAsync(ChatChannel.Guild, "", channel.Scope, "出发");
+        if ((await guest.GuildAsync()).Hall.Notice != "来河边" ||
+            (await host.ReadChatAsync(ChatChannel.Guild)).Messages.Single().Text != "出发")
+        {
+            throw new Exception("公会公告或频道消息未同步。");
+        }
+
+        await host.SendMailAsync(guest.Entry.BaseId, "农事", "种子备好了");
+        var letter = (await guest.MailAsync()).Letters.Single(row => row.Sender == host.Entry.BaseId);
+        await guest.MailAsync(MailOperation.Read, letter.Id);
+        await guest.MailAsync(MailOperation.Delete, letter.Id);
+        await guest.ClaimWelcomeAsync();
+        var activity = await guest.ActivitiesAsync();
+        if (activity.Seasons.Count == 0 || (await guest.MailAsync()).Letters.Any(row => row.Id == letter.Id))
+        {
+            throw new Exception("活动或信箱回执缺失。");
+        }
+
+        await GoToFarmAsync(host, stop);
+        await host.FarmAsync();
+        await host.FarmAsync(FarmOperation.Claim);
+        var market = await guest.MarketAsync();
+        var stock = (await host.InventoryAsync()).Inventory.Items.First(row => row.ItemId != market.Currency);
+        var sale = await host.MarketAsync(MarketAction.List, item: stock.ItemId, quantity: 1, price: 2);
+        var order = (await guest.MarketAsync()).Orders.Single(row => row.Id == sale.Orders.Single().Id);
+        var bought = await guest.MarketAsync(MarketAction.Buy, orderId: order.Id);
+        var wanted = await host.MarketAsync(MarketAction.Request, item: stock.ItemId, quantity: 1, price: 1);
+        var supplied = await guest.MarketAsync(MarketAction.Supply, orderId: wanted.Orders.Single().Id);
+        if (bought.Orders.Single().Stage != MarketStage.Sold || supplied.Orders.Single().Stage != MarketStage.Sold)
+        {
+            throw new Exception("出售或求购未完成结算。");
+        }
+
+        await host.GuildAsync(GuildOperation.Transfer, guild.GuildId, target: guest.Entry.BaseId);
+        await guest.GuildAsync(GuildOperation.Remove, guild.GuildId, target: host.Entry.BaseId);
+        await guest.GuildAsync(GuildOperation.Leave, guild.GuildId);
+        if ((await host.GuildAsync()).GuildId.Length > 0)
+        {
+            throw new Exception("被移除后仍有公会归属。");
+        }
+    }
+
     internal static async Task CommunityAsync(Uri address, CancellationToken stop)
     {
         using var host = new GameSession(address.AbsoluteUri, stop);

@@ -43,8 +43,10 @@ internal static class DistributedGateChecks
         var generations = new Dictionary<string, long>();
         var links = new Stack<MemoryPeerConnection>();
         var registrations = new ConcurrentQueue<string>();
-        var memory = new MemoryArchiveCommands();
-        using var archives = new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName, memory.ExecuteAsync);
+        var time = new PhysicalTimeSource();
+        using var archives = configuration == null
+            ? new MongoEntityArchiveStore(time, config.EntityStorage!.CollectionName, new MemoryArchiveCommands().ExecuteAsync)
+            : new MongoEntityArchiveStore(config, config.EntityStorage!, time);
         using var sceneStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var sceneHost = Task.CompletedTask;
         try
@@ -66,6 +68,8 @@ internal static class DistributedGateChecks
                 {
                     services.AddSingleton<IAccountStore>(new MemoryAccountStore());
                 }
+                // 本机进程组不连接 ZooKeeper。活动查询与采集存档必须使用同一时钟。
+                services.AddSingleton<IServerTimeSource>(time);
                 services.AddSingleton(archives);
                 if (guilds != null && type == ProcessType.DBMgrSvr)
                 {
