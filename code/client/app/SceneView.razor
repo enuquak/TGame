@@ -25,7 +25,7 @@
         @if (snapshot?.Combat is { } combat)
         {
             <div class="combat-health" data-player-hp="@combat.Hp" data-down="@(combat.Down ? "true" : "false")">
-                <label>角色生命 <strong>@combat.Hp / @combat.MaxHp</strong>
+                <label>@(combat.PartySize > 1 ? $"队伍生命 · {combat.PartySize} 人" : "角色生命") <strong>@combat.Hp / @combat.MaxHp</strong>
                     <progress value="@combat.Hp" max="@combat.MaxHp"></progress>
                 </label>
                 <CombatMeals @key="renderedEntry.Version" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
@@ -305,12 +305,26 @@
         <div class="scene-actions">
             @if (InWorld && snapshot is not null)
             {
+                <details class="party">
+                    <summary>加入队伍</summary>
+                    <input @bind="invitation" @bind:event="oninput" aria-label="副本邀请码" placeholder="粘贴队长的邀请码" />
+                    <button disabled="@(!CanTravel || string.IsNullOrWhiteSpace(invitation))"
+                            @onclick="() => TravelAsync(renderedEntry, partyCode: invitation.Trim())">加入副本</button>
+                </details>
                 <label class="world-overlay-toggle">
                     <input type="checkbox" checked="@showWorldBlocks" disabled="@(!CanTravel)"
                            @onchange="e => SetWorldOverlay(e.Value is true)" /> 显示分块
                 </label>
             }
-            @if (!Down && snapshot?.InLowerMine != true && !string.IsNullOrEmpty(snapshot?.ChallengeId))
+            @if (snapshot?.Combat?.PartyCode is { } code)
+            {
+                <details class="party">
+                    <summary>邀请队友</summary>
+                    <input readonly value="@(code)" aria-label="本次副本邀请码" />
+                    <small>仅分享给队友，队伍共用生命。</small>
+                </details>
+            }
+            @if (!Down && snapshot?.Combat?.PartySize is not > 1 && snapshot?.InLowerMine != true && !string.IsNullOrEmpty(snapshot?.ChallengeId))
             {
                 <button disabled="@(!CanTravel)" @onclick="() => RestartChallengeAsync(renderedEntry)">重新挑战</button>
             }

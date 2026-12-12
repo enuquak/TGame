@@ -23,7 +23,8 @@ public partial class SceneView
     private Task polling = Task.CompletedTask;
     private string? sceneError;
     private string? travelError;
-    private (string Op, string Id, string? Owner)? pendingTravel;
+    private string invitation = "";
+    private (string Op, string Id, string? Owner, string? PartyCode)? pendingTravel;
     private YardGarden? yardGarden;
     private (int X, int Y) facing = (0, 1);
     private bool transferring;
@@ -120,7 +121,7 @@ public partial class SceneView
         return TravelAsync(source, "enterYard", owner);
     }
 
-    private async Task TravelAsync(Admission source, string? operation = null, string? owner = null)
+    private async Task TravelAsync(Admission source, string? operation = null, string? owner = null, string? partyCode = null)
     {
         if (transferring ||
             source != activeEntry ||
@@ -138,8 +139,8 @@ public partial class SceneView
         }
         transferring = true;
         travelError = null;
-        pendingTravel ??= (operation ?? (InWorld ? "enterDungeon" : "exitDungeon"), Guid.NewGuid().ToString("N"), owner);
-        var (op, id, targetOwner) = pendingTravel.Value;
+        pendingTravel ??= (operation ?? (InWorld ? "enterDungeon" : "exitDungeon"), Guid.NewGuid().ToString("N"), owner, partyCode);
+        var (op, id, targetOwner, code) = pendingTravel.Value;
         StopInput();
         await polling;
         try
@@ -148,6 +149,10 @@ public partial class SceneView
             if (targetOwner is not null)
             {
                 body["owner"] = targetOwner;
+            }
+            if (code != null)
+            {
+                body["partyCode"] = code;
             }
             var reply = await Main.CallAsync(op, body, lifetime.Token);
             var next = Admission.Read(reply);
@@ -165,6 +170,7 @@ public partial class SceneView
 
             chapter = null;
             activeEntry = next;
+            invitation = "";
             ClearActions();
             facing = (0, 1);
             pendingTravel = null;
@@ -173,8 +179,15 @@ public partial class SceneView
         catch (GateRejectedException ex) when (ex.Message is "InvalidArgument" or "FailedPrecondition" or "PermissionDenied")
         {
             // Gate 仅在这三种拒绝下解除待确认切场，其余状态仍须按原目标和请求号重试。
-            travelError = targetOwner is not null && ex.Message == "PermissionDenied"
-                ? "无法拜访这座小院，请刷新好友列表确认关系。" : ex.Message;
+            travelError = ex.Message;
+            if (code != null)
+            {
+                travelError = "无法加入，请确认邀请码有效、队长在场且队伍未满。";
+            }
+            else if (targetOwner is not null && ex.Message == "PermissionDenied")
+            {
+                travelError = "无法拜访这座小院，请刷新好友列表确认关系。";
+            }
             pendingTravel = null;
             await ConnectAsync(renewTicket: true);
             return;
