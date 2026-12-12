@@ -31,6 +31,7 @@ public partial class Main
             return;
         }
         Choice("角色邮箱", () => Mailbox());
+        Choice("活动排行榜", () => Activities());
         Choice("公会与会馆", () => Guild());
     }
 
