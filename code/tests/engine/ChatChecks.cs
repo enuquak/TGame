@@ -13,30 +13,8 @@ internal static class ChatChecks
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var stop = timeout.Token;
-        var name = "chat_check_" + Guid.NewGuid().ToString("N");
-        var password = Guid.NewGuid().ToString("N");
-        var variable = "TGAME_" + name;
-        using var client = new MongoClient($"mongodb://127.0.0.1:{port}/?serverSelectionTimeoutMS=2000");
-        var database = client.GetDatabase(name);
-        var folder = Directory.CreateTempSubdirectory("tgame-chat-");
-        bool created = false;
-        try
+        await LocalGateDatabase.UseAsync(port, stop, async (config, database) =>
         {
-            await database.RunCommandAsync<BsonDocument>(new BsonDocument
-            {
-                { "createUser", name }, { "pwd", password }, { "roles", new BsonArray { "readWrite" } }
-            }, cancellationToken: stop);
-            created = true;
-            Environment.SetEnvironmentVariable(variable, password);
-            foreach (var file in Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "config"), "*.yaml"))
-            {
-                File.Copy(file, Path.Combine(folder.FullName, Path.GetFileName(file)));
-            }
-            var ops = Path.Combine(folder.FullName, "ops.yaml");
-            File.WriteAllText(ops, File.ReadAllText(ops).Replace("127.0.0.1:37017", $"127.0.0.1:{port}")
-                .Replace("guildCollectionName: guilds", "guildCollectionName: chat_check_guilds")
-                .Replace("tgame_test", name).Replace("TGAME_DBMGR_MONGO_PASSWORD", variable));
-            var config = ServerConfiguration.Load(Path.Combine(folder.FullName, "server.yaml"));
             await using var services = new TestServices();
             await services.Ids.InitializeAsync(stop);
             if (scenario != null)
@@ -48,17 +26,7 @@ internal static class ChatChecks
             var guilds = new GuildStore(database.GetCollection<BsonDocument>("chat_check_guilds"));
             await DistributedGateChecks.RunAsync(services, stop, config, uri => BrowserAsync(uri, guilds, legacy, stop));
             Console.WriteLine("PASS three authenticated roles, offline private history, scene admission, guild removal, Mongo cursor and idempotent sends.");
-        }
-        finally
-        {
-            Environment.SetEnvironmentVariable(variable, null);
-            if (created)
-            {
-                await database.RunCommandAsync<BsonDocument>(new BsonDocument("dropAllUsersFromDatabase", 1));
-                await client.DropDatabaseAsync(name);
-            }
-            folder.Delete(true);
-        }
+        });
     }
 
     private static async Task BrowserAsync(Uri address, GuildStore guilds, MongoAccountStore legacy, CancellationToken stop)

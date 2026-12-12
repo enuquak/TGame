@@ -10,7 +10,8 @@ using TGame.Server.Logic;
 
 internal static class BrowserHost
 {
-    internal static async Task RunAsync(string? webRoot, int seconds, bool checkClient = false)
+    internal static async Task RunAsync(string? webRoot, int seconds, bool checkClient = false,
+        ServerConfiguration? database = null)
     {
         var publishedRoot = Path.GetFullPath(webRoot ?? GateWebSockets.ClientPublishRoot);
         bool desktop = webRoot == null && !checkClient;
@@ -20,8 +21,8 @@ internal static class BrowserHost
         }
 
         using var deadline = new CancellationTokenSource(desktop ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(seconds));
-        var config = TestNodes.LoadConfiguration();
-        if (desktop && config.Mongo?.PasswordVariables.Dbmgr is { Length: > 0 } variable)
+        var config = database ?? TestNodes.LoadConfiguration();
+        if (desktop && database == null && config.Mongo?.PasswordVariables.Dbmgr is { Length: > 0 } variable)
         {
             // 本机试玩只用内存账号和存档，禁止沿用父进程的数据库凭据。
             Environment.SetEnvironmentVariable(variable, null);
@@ -53,7 +54,8 @@ internal static class BrowserHost
                 services.AddSingleton<ISceneDirectory>(directory);
                 services.AddSingleton<IWorldCheckpointStore>(directory.Checkpoints);
                 services.AddSingleton(new RouterOwnership((name, _) => Task.FromResult(generations.GetValueOrDefault(name))));
-                if (type == ProcessType.DBMgrSvr)
+                services.AddSingleton<IServerTimeSource, PhysicalTimeSource>();
+                if (type == ProcessType.DBMgrSvr && database == null)
                 {
                     services.AddSingleton<IAccountStore, MemoryAccountStore>();
                     services.AddSingleton(_ => new MongoEntityArchiveStore(new PhysicalTimeSource(), config.EntityStorage!.CollectionName,
@@ -86,6 +88,16 @@ internal static class BrowserHost
             var sceneRoot = roots[ProcessType.SceneSvr];
             var gateRoot = roots[ProcessType.GateSvr];
             var stop = serving.Token;
+            if (database != null)
+            {
+                var storage = roots[ProcessType.DBMgrSvr];
+                if (config.MarketCurrency != null)
+                {
+                    workers.Add(storage.GetRequiredService<MarketService>().RecoverAsync(stop));
+                }
+                workers.Add(ActivityMaintenance.RunAsync(storage.GetRequiredService<MongoAccountStore>(), shared.Log,
+                    processes[ProcessType.DBMgrSvr].Role, storage.GetRequiredService<ServerClock>(), stop));
+            }
             if (config.Farm?.Fair != null)
             {
                 var db = roots[ProcessType.DBMgrSvr];

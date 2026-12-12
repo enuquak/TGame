@@ -20,6 +20,15 @@ try
         return 0;
     }
 
+    if (args is ["--client-host", var localMongo])
+    {
+        await using var local = new TestServices();
+        await ActivityMongoChecks.RunAsync(local, localMongo, CancellationToken.None, isolatedCheck: port =>
+            LocalGateDatabase.UseAsync(port, CancellationToken.None, (config, _) =>
+                BrowserHost.RunAsync(null, Timeout.Infinite, database: config)));
+        return 0;
+    }
+
     if (args is ["--client-host"])
     {
         await BrowserHost.RunAsync(null, Timeout.Infinite);
