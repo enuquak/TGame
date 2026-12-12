@@ -3,6 +3,7 @@
 [ext_resource type="Texture2D" path="res://art/riverbend.png" id="1_river"]
 
 [ext_resource type="Script" path="res://Main.cs" id="2_main"]
+[ext_resource type="Theme" path="res://River.tres" id="3_theme"]
 
 [node name="Main" type="Control"]
 anchors_preset = 15
@@ -10,6 +11,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
+theme = ExtResource("3_theme")
 script = ExtResource("2_main")
 
 [node name="Cover" type="TextureRect" parent="."]
@@ -22,3 +24,103 @@ grow_vertical = 2
 texture = ExtResource("1_river")
 expand_mode = 1
 stretch_mode = 6
+
+[node name="Lobby" type="CenterContainer" parent="."]
+layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 78.0
+offset_right = 458.0
+grow_vertical = 2
+
+[node name="Card" type="PanelContainer" parent="Lobby"]
+custom_minimum_size = Vector2(380, 0)
+layout_mode = 2
+
+[node name="Form" type="VBoxContainer" parent="Lobby/Card"]
+layout_mode = 2
+
+[node name="Brand" type="Label" parent="Lobby/Card/Form"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.97, 0.8, 0.46, 1)
+theme_override_font_sizes/font_size = 14
+text = "T G A M E     /     R I V E R B E N D"
+
+[node name="Title" type="Label" parent="Lobby/Card/Form"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 39
+text = "河湾小镇"
+
+[node name="Account" type="VBoxContainer" parent="Lobby/Card/Form"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Server" type="Label" parent="Lobby/Card/Form/Account"]
+layout_mode = 2
+theme_override_font_sizes/font_size = 15
+text = "服务器地址"
+
+[node name="Address" type="LineEdit" parent="Lobby/Card/Form/Account"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "粘贴 Gate 的 BROWSER_LISTEN 地址"
+theme_override_font_sizes/font_size = 15
+clear_button_enabled = true
+
+[node name="User" type="LineEdit" parent="Lobby/Card/Form/Account"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "账号"
+
+[node name="Password" type="LineEdit" parent="Lobby/Card/Form/Account"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "密码"
+secret = true
+
+[node name="Login" type="Button" parent="Lobby/Card/Form/Account"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 50)
+layout_mode = 2
+text = "登 录"
+
+[node name="Register" type="LinkButton" parent="Lobby/Card/Form/Account"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+theme_override_font_sizes/font_size = 15
+text = "注册新账号并登录"
+underline = 1
+
+[node name="Characters" type="VBoxContainer" parent="Lobby/Card/Form"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+
+[node name="Roles" type="VBoxContainer" parent="Lobby/Card/Form/Characters"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="NewName" type="LineEdit" parent="Lobby/Card/Form/Characters"]
+unique_name_in_owner = true
+layout_mode = 2
+placeholder_text = "新角色名"
+
+[node name="CreateRole" type="Button" parent="Lobby/Card/Form/Characters"]
+unique_name_in_owner = true
+layout_mode = 2
+text = "创建角色"
+
+[node name="Switch" type="LinkButton" parent="Lobby/Card/Form/Characters"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 4
+text = "切换账号"
+
+[node name="Notice" type="Label" parent="Lobby/Card/Form"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(1, 0.82, 0.5, 1)
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3

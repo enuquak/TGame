@@ -1,0 +1,95 @@
+[gd_resource type="Theme" format=3]
+
+[sub_resource type="SystemFont" id="CJK"]
+font_names = PackedStringArray("Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC")
+font_weight = 600
+
+[sub_resource type="StyleBoxFlat" id="Card"]
+content_margin_left = 24.0
+content_margin_top = 20.0
+content_margin_right = 24.0
+content_margin_bottom = 20.0
+bg_color = Color(0.055, 0.19, 0.18, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 3
+border_color = Color(0.84, 0.73, 0.45, 1)
+corner_radius_top_left = 14
+corner_radius_top_right = 14
+corner_radius_bottom_right = 14
+corner_radius_bottom_left = 14
+shadow_color = Color(0.04, 0.11, 0.13, 0.33)
+shadow_size = 8
+shadow_offset = Vector2(0, 5)
+
+[sub_resource type="StyleBoxFlat" id="Button"]
+content_margin_left = 15.0
+content_margin_top = 9.0
+content_margin_right = 15.0
+content_margin_bottom = 9.0
+bg_color = Color(0.99, 0.78, 0.38, 1)
+border_width_bottom = 3
+border_color = Color(0.65, 0.4, 0.19, 0.95)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="Hover"]
+content_margin_left = 15.0
+content_margin_top = 9.0
+content_margin_right = 15.0
+content_margin_bottom = 9.0
+bg_color = Color(1, 0.87, 0.52, 1)
+border_width_bottom = 3
+border_color = Color(0.65, 0.4, 0.19, 0.95)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="Press"]
+content_margin_left = 15.0
+content_margin_top = 9.0
+content_margin_right = 15.0
+content_margin_bottom = 9.0
+bg_color = Color(0.88, 0.63, 0.26, 1)
+border_width_bottom = 0
+border_color = Color(0.65, 0.4, 0.19, 0.95)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[sub_resource type="StyleBoxFlat" id="Field"]
+content_margin_left = 15.0
+content_margin_top = 9.0
+content_margin_right = 15.0
+content_margin_bottom = 9.0
+bg_color = Color(0.98, 0.96, 0.86, 1)
+border_width_bottom = 3
+border_color = Color(0.65, 0.4, 0.19, 0.95)
+corner_radius_top_left = 7
+corner_radius_top_right = 7
+corner_radius_bottom_right = 7
+corner_radius_bottom_left = 7
+
+[resource]
+default_font = SubResource("CJK")
+default_font_size = 17
+PanelContainer/styles/panel = SubResource("Card")
+Button/styles/normal = SubResource("Button")
+Button/styles/hover = SubResource("Hover")
+Button/styles/pressed = SubResource("Press")
+Button/colors/font_color = Color(0.18, 0.15, 0.085, 1)
+Button/colors/font_hover_color = Color(0.13, 0.13, 0.08, 1)
+Button/colors/font_pressed_color = Color(0.18, 0.15, 0.085, 1)
+Button/colors/font_focus_color = Color(0.18, 0.15, 0.085, 1)
+Label/colors/font_color = Color(1, 0.95, 0.81, 1)
+LineEdit/styles/normal = SubResource("Field")
+LineEdit/colors/font_color = Color(0.1, 0.19, 0.17, 1)
+LineEdit/colors/font_placeholder_color = Color(0.32, 0.4, 0.33, 1)
+LineEdit/colors/caret_color = Color(0.08, 0.28, 0.2, 1)
+VBoxContainer/constants/separation = 12
+HBoxContainer/constants/separation = 10

@@ -1,7 +1,168 @@
+using System.Net.WebSockets;
+using System.Text.Json;
 using Godot;
+using TGame.Client.Engine;
 
 namespace TGame.Client.Desktop;
 
 public partial class Main : Control
 {
+    private readonly CancellationTokenSource lifetime = new();
+    private GameSession game = null!;
+    private bool busy;
+    private LineEdit address = null!;
+    private LineEdit user = null!;
+    private LineEdit password = null!;
+    private LineEdit newName = null!;
+    private VBoxContainer roles = null!;
+
+    public override void _Ready()
+    {
+        address = GetNode<LineEdit>("%Address");
+        user = GetNode<LineEdit>("%User");
+        password = GetNode<LineEdit>("%Password");
+        newName = GetNode<LineEdit>("%NewName");
+        roles = GetNode<VBoxContainer>("%Roles");
+
+        address.Text = OS.GetEnvironment("TGAME_GATE");
+        GetNode<Button>("%Login").Pressed += () => Login(false);
+        GetNode<LinkButton>("%Register").Pressed += () => Login(true);
+        password.TextSubmitted += _ => Login(false);
+        newName.TextSubmitted += _ => CreateRole();
+        GetNode<Button>("%CreateRole").Pressed += CreateRole;
+        GetNode<LinkButton>("%Switch").Pressed += SignOut;
+        (address.Text.Length > 0 ? user : address).GrabFocus();
+    }
+
+    private void Login(bool register) => Run(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(user.Text) || password.Text.Length == 0)
+        {
+            Notice("请先填写账号和密码。");
+            return;
+        }
+
+        game?.Dispose();
+        game = new GameSession(address.Text.Trim(), lifetime.Token);
+        var list = await game.LoginAsync(user.Text.Trim(), password.Text, register);
+        password.Clear();
+        ShowRoles(true);
+        foreach (var role in list)
+        {
+            AddRole(role);
+        }
+
+        if (list.Length == 0)
+        {
+            Notice("欢迎来到河湾。先给角色起个名字吧。");
+            newName.GrabFocus();
+        }
+    });
+
+    private void CreateRole() => Run(async () =>
+    {
+        var name = newName.Text.Trim();
+        if (name.Length == 0)
+        {
+            Notice("请输入角色名。");
+            return;
+        }
+        AddRole(await game.CreateAsync(name));
+        newName.Clear();
+    });
+
+    private void AddRole(Role role)
+    {
+        var button = new Button { Text = $"进入小镇     ·     {role.Name}" };
+        button.Pressed += () => Run(async () =>
+        {
+            await game.SelectAsync(role);
+            Notice($"已进入 {game.View.Name} · {game.View.Self.Name}");
+        });
+        roles.AddChild(button);
+    }
+
+    private void ShowRoles(bool show)
+    {
+        GetNode<Control>("%Account").Visible = !show;
+        GetNode<Control>("%Characters").Visible = show;
+    }
+
+    private void SignOut()
+    {
+        if (busy)
+        {
+            return;
+        }
+        game?.Dispose();
+        game = null!;
+        ClearChildren(roles);
+        password.Clear();
+        newName.Clear();
+        ShowRoles(false);
+        Notice("");
+    }
+
+    private static void ClearChildren(Node parent)
+    {
+        foreach (var node in parent.GetChildren())
+        {
+            parent.RemoveChild(node);
+            node.QueueFree();
+        }
+    }
+
+    private void Notice(string text)
+    {
+        var label = GetNode<Label>("%Notice");
+        label.Text = text;
+        label.Visible = text.Length > 0;
+    }
+
+    private async void Run(Func<Task> action)
+    {
+        if (busy)
+        {
+            return;
+        }
+        busy = true;
+        Notice("");
+        try
+        {
+            await action();
+        }
+        catch (Exception) when (lifetime.IsCancellationRequested)
+        {
+        }
+        catch (GateRejectedException error)
+        {
+            Notice(error.Message switch
+            {
+                "AlreadyExists" => "账号或角色名已存在。",
+                "Unauthenticated" => "账号或密码不正确。",
+                "InvalidArgument" => "请检查输入内容。",
+                "PermissionDenied" => "当前操作没有权限。",
+                "OutOfRange" => "请再靠近一点。",
+                "ResourceExhausted" => "当前资源不足，请稍后再试。",
+                "FailedPrecondition" => "暂时无法执行，请检查位置和材料。",
+                "Aborted" => "状态有变化，请刷新后再试。",
+                _ => $"请求未完成（{error.Message}）"
+            });
+        }
+        catch (Exception error) when (error is WebSocketException or IOException or InvalidDataException or JsonException)
+        {
+            Notice($"连接或回执异常，{error.Message}");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    public override void _ExitTree()
+    {
+        lifetime.Cancel();
+        game?.Dispose();
+        lifetime.Dispose();
+    }
 }
