@@ -19,6 +19,7 @@ internal static class GateOperation
     internal const string HarvestFair = "harvestFair";
     internal const string Guide = "guide";
     internal const string Farm = "farm";
+    internal const string Land = "land";
     internal const string Dock = "dock";
     internal const string WorldBlocks = "worldBlocks";
     internal const string RetryWave = "retryWave";

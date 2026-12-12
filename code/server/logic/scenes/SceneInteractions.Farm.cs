@@ -9,6 +9,12 @@ public sealed partial class SceneInteractions
 {
     private void BindFarm(PeerRpcMethods methods)
     {
+        methods.Bind<UseLand, LandView>((peer, request, stop) =>
+        {
+            PlayerControlIdentity.Validate(peer, request.Control);
+            return PeerRpcMethods.InvokeOnLogicAsync(logic, () => UseLandAsync(peer, request, stop), stop);
+        });
+
         methods.Bind<UseSceneFarm, FarmResult>((peer, request, stop) =>
         {
             PlayerControlIdentity.Validate(peer, request.Control);
@@ -18,6 +24,32 @@ public sealed partial class SceneInteractions
             }
             return PeerRpcMethods.InvokeOnLogicAsync(logic, () => UseFarmAsync(peer, request, stop), stop);
         });
+    }
+
+    private async Task<LandView> UseLandAsync(PeerIdentity peer, UseLand request, CancellationToken stop)
+    {
+        var (actor, point) = RequireVisit(peer, request.Control, request.SceneId, request.Version);
+        var cmd = request.Command;
+        if (point.Yard == null || cmd == null)
+        {
+            throw AccountDirectory.Error(StatusCode.FailedPrecondition, "请先进入小院。");
+        }
+        if (cmd.Action != LandAction.Inspect)
+        {
+            RequireReach(actor, new GridCell(cmd.X, cmd.Y), point.Scene.Space.InteractionRadius);
+        }
+
+        var owner = point.Properties.ChallengeOwner;
+        var result = await routes.CallAsync<LandView>(actor.BaseId, new ChangeLand
+        {
+            Actor = actor.BaseId, Owner = owner, Command = cmd
+        }, stop);
+        RequireVisit(peer, request.Control, request.SceneId, request.Version);
+        if (result.Owner != owner)
+        {
+            throw AccountDirectory.Error(StatusCode.DataLoss, "土地回执不属于当前小院。");
+        }
+        return result;
     }
 
     private async Task<FarmResult> UseFarmAsync(PeerIdentity peer, UseSceneFarm request, CancellationToken stop)

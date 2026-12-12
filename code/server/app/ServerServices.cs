@@ -56,6 +56,18 @@ internal static class ServerServices
         if (node.Type == ProcessType.BaseSvr && configuration.EntityStorage is not null)
         {
             services.GetRequiredService<BaseEntityService>().Bind(node);
+            if (configuration.FarmYard != null)
+            {
+                var storage = configuration.EntityStorage;
+                entityMethods.BindRequest<Player, ChangeLand, LandView>((player, request, stop) =>
+                {
+                    if (request.Actor != player.Id)
+                    {
+                        throw AccountDirectory.Error(Grpc.Core.StatusCode.PermissionDenied, "操作人不匹配。");
+                    }
+                    return node.CallPeerAsync<LandView>(storage.Select(request.Owner), request, stop);
+                });
+            }
             if (configuration.Farm?.Fair != null)
             {
                 var clock = services.GetRequiredService<TimeProvider>();
@@ -69,6 +81,15 @@ internal static class ServerServices
         if (node.Type == ProcessType.DBMgrSvr && configuration.EntityStorage is not null)
         {
             services.GetRequiredService<EntityArchiveEndpoint>().Bind();
+            if (configuration.FarmYard != null)
+            {
+                var store = services.GetRequiredService<MongoEntityArchiveStore>();
+                node.Methods.Bind<ChangeLand, LandView>((peer, request, stop) =>
+                {
+                    LoginAccounts.RequirePeer(peer, ProcessType.BaseSvr);
+                    return store.LandAsync(request, configuration, stop);
+                });
+            }
             if (configuration.Farm?.Fair != null)
             {
                 var store = services.GetRequiredService<MongoEntityArchiveStore>();

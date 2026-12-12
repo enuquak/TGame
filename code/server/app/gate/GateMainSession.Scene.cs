@@ -189,6 +189,8 @@ internal sealed partial class GateMainSession
                     return await GuideAsync(request, scene, stop.Token);
                 case GateOperation.Farm:
                     return await FarmAsync(request, scene, stop.Token);
+                case GateOperation.Land:
+                    return await LandAsync(request, scene, stop.Token);
                 case GateOperation.Dock:
                     return await DockAsync(request, scene, stop.Token);
                 case GateOperation.WorldBlocks:

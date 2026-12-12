@@ -85,6 +85,17 @@ internal static class YardChecks
             throw new Exception("原存档的萝卜应出现在小院里，小院不能带战斗状态或暗泉楼层。");
         }
 
+        var pave = new { version, action = "Pave", x = 1, requestId = "path" };
+        await Call(garden, "land", pave);
+        var changed = await Call(garden, "land", pave);
+        var remote = await GateWebSocketChecks.CallAsync(garden, "land",
+            new { version, action = "Till", x = 5, revision = 1, requestId = "far" }, stop);
+        if (changed.GetProperty("tiles")[0].GetProperty("ground").GetString() != "Path" ||
+            changed.GetProperty("revision").GetInt64() != 1 ||
+            remote.GetProperty("error").GetString() != "OutOfRange")
+        {
+            throw new Exception("小院铺路、重放或距离校验异常。");
+        }
         var tooFar = await GateWebSocketChecks.CallAsync(garden, "farm", new { version, action = "water", plot = 1,
             expectedRevision = state.GetProperty("revision").GetInt64(), requestId = "far" }, stop);
         if (tooFar.GetProperty("ok").GetBoolean() || tooFar.GetProperty("error").GetString() != "OutOfRange")
