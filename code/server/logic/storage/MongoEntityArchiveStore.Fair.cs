@@ -74,14 +74,20 @@ internal sealed partial class MongoEntityArchiveStore
         return WriteRevisionAsync(key, revision, fields, stop);
     }
 
-    private async Task<bool> WriteRevisionAsync(string key, long revision, BsonDocument fields, CancellationToken stop)
+    private async Task<bool> WriteRevisionAsync(string key, long revision, BsonDocument fields, CancellationToken stop,
+        BsonDocument? unset = null)
     {
         fields.Add("revision", checked(revision + 1));
+        var update = new BsonDocument("$set", fields);
+        if (unset != null)
+        {
+            update.Add("$unset", unset);
+        }
         var write = new BsonDocument
         {
             { "findAndModify", collection },
             { "query", new BsonDocument { { "_id", key }, { "revision", revision } } },
-            { "update", new BsonDocument("$set", fields) },
+            { "update", update },
             { "upsert", revision == 0 }, { "new", true }, { "writeConcern", MajorityWriteConcern }
         };
         try

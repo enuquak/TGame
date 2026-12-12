@@ -1,4 +1,6 @@
+using Google.Protobuf;
 using Grpc.Core;
+using MongoDB.Bson;
 using TGame;
 using TGame.Business;
 using TGame.Server.Logic;
@@ -10,6 +12,7 @@ internal static class HomesteadChecks
         var config = TestNodes.LoadConfiguration();
         var memory = new MemoryArchiveCommands();
         var clock = new Clock();
+        await CheckMigrationAsync(config, memory, stop);
         var owner = "101";
         Task<LandView> Use(LandCommand command, string actor = "101") => SendAsync(new ChangeLand
         {
@@ -107,6 +110,44 @@ internal static class HomesteadChecks
         if ((await Use(inspect)).Tiles.Single(t => t.X == plot.X).Growth != config.Farm.Crops[plant.Crop].GrowthDays)
         {
             throw new Exception("长期离线只补算到作物成熟。");
+        }
+    }
+
+    private static async Task CheckMigrationAsync(ServerConfiguration config, MemoryArchiveCommands memory, CancellationToken stop)
+    {
+        const string owner = "207";
+        var collection = config.EntityStorage!.CollectionName;
+        var tile = new LandTile { X = 1, Ground = Ground.Path };
+        var command = new LandCommand { X = 1, Action = LandAction.Pave, RequestId = "legacy" };
+        var old = new BsonDocument
+        {
+            { "revision", 1L }, { "request", command.RequestId }, { "command", command.ToByteArray() },
+            { "tiles", new BsonArray { new BsonBinaryData(tile.ToByteArray()) } }
+        };
+        await memory.ExecuteAsync(new BsonDocument
+        {
+            { "findAndModify", collection }, { "query", new BsonDocument("_id", $"homestead/{owner}") },
+            { "upsert", true }, { "update", new BsonDocument("$set", old) }, { "new", true }
+        }, stop);
+        using var store = new MongoEntityArchiveStore(new PhysicalTimeSource(), collection, memory.ExecuteAsync);
+        Task<MongoEntityArchiveStore.FarmReport> Inspect(long? revision) =>
+            store.InspectFarmAsync(owner, config.Farm!, revision, stop);
+        var preview = await Inspect(null);
+        if (!preview.NeedsMigration || preview.Revision != 1 || preview.Tiles != 1)
+        {
+            throw new Exception("未识别旧地表。");
+        }
+        await Reject(StatusCode.Aborted, () => Inspect(2));
+        var saved = await Inspect(preview.Revision);
+        var replay = await Inspect(preview.Revision);
+        var view = await store.LandAsync(new ChangeLand { Owner = owner, Actor = owner, Command = command }, config, new Clock(), stop);
+        if (!saved.Migrated ||
+            replay.Migrated ||
+            replay.Revision != 2 ||
+            view.Revision != 2 ||
+            !tile.Equals(view.Tiles.Single()))
+        {
+            throw new Exception("升级没有保留地表和原始回执，或重复写入了存档。");
         }
     }
 
