@@ -12,10 +12,25 @@
         {
             <button @onclick='() => SendAsync("Till")'>开垦</button>
             <button @onclick='() => SendAsync("Pave")'>铺路</button>
+            @if (recipes.Length > 0)
+            {
+                <button @onclick='() => SendAsync("PlaceJar")'>放置腌菜缸</button>
+            }
         }
         else if (canWork && Target is { } target)
         {
-            @if (target.Crop.Length > 0)
+            @if (target.ReadyAt is long ready)
+            {
+                @if (ready <= now)
+                {
+                    <button @onclick='() => SendAsync("CollectJar")'>成品入仓</button>
+                }
+                else
+                {
+                    <span>腌制中 · 约 @((ready - now + 999) / 1000) 秒</span>
+                }
+            }
+            else if (target.Crop.Length > 0)
             {
                 var crop = crops.Single(c => c.Id == target.Crop);
                 <span>@crop.Name @target.Growth/@crop.Days</span>
@@ -42,6 +57,15 @@
                                 @onclick='() => SendAsync("Plant", crop.Id)'>种@crop.Name</button>
                     }
                 }
+                else if (target.Ground == "Jar")
+                {
+                    @foreach (var recipe in recipes)
+                    {
+                        var raw = crops.Single(c => c.Id == recipe.Crop);
+                        <button @key="recipe.Crop" disabled="@(raw.Produce == 0)"
+                                @onclick='() => SendAsync("StartJar", recipe.Crop)'>@recipe.Name · @recipe.Days 天</button>
+                    }
+                }
                 @if (!Entry.IsYardGuest)
                 {
                     <button @onclick='() => SendAsync("Clear")'>清理</button>
@@ -55,6 +79,10 @@
         @foreach (var crop in crops)
         {
             <div @key="crop.Id">@crop.Name　种子 @crop.Seeds　收成 @crop.Produce</div>
+        }
+        @foreach (var product in recipes)
+        {
+            <div @key="product">@product.Name × @product.Stock</div>
         }
         @if (!Entry.IsYardGuest)
         {

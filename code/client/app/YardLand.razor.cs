@@ -13,7 +13,10 @@ public partial class YardLand
     [Parameter] public CancellationToken Stop { get; set; }
     [Parameter] public bool Open { get; set; }
 
-    private sealed record Tile(int X, int Y, string Ground, string Crop, int Growth, bool Watered);
+    private sealed record Tile(int X, int Y, string Ground, string Crop, int Growth, bool Watered, long? ReadyAt);
+    private sealed record Recipe(string Crop, string Name, int Days, long Stock);
+    private Recipe[] recipes = [];
+    private long now;
     private sealed record Stock(string Id, string Name, int Days, long Seeds, long Produce);
     private Stock[] crops = [];
     private string[] helpers = [];
@@ -62,7 +65,11 @@ public partial class YardLand
             }
             tiles = data["tiles"]!.AsArray().Select(t => new Tile(
                 t!["x"]!.GetValue<int>(), t["y"]!.GetValue<int>(), Wire.Text(t, "ground"),
-                t["crop"]!.GetValue<string>(), t["growth"]!.GetValue<int>(), t["watered"]!.GetValue<bool>())).ToArray();
+                t["crop"]!.GetValue<string>(), t["growth"]!.GetValue<int>(), t["watered"]!.GetValue<bool>(),
+                t["jar"]?["readyAt"]?.GetValue<long>())).ToArray();
+            now = data["now"]!.GetValue<long>();
+            recipes = data["recipes"]!.AsArray().Select(r => new Recipe(Wire.Text(r, "crop"), Wire.Text(r, "productName"),
+                r!["days"]!.GetValue<int>(), r["stock"]!.GetValue<long>())).ToArray();
             crops = data["crops"]!.AsArray().Select(c => new Stock(Wire.Text(c, "crop"), Wire.Text(c, "name"),
                 c!["days"]!.GetValue<int>(), c["seeds"]!.GetValue<long>(), c["produce"]!.GetValue<long>())).ToArray();
             helpers = data["helpers"]!.AsArray().Select(id => id!.GetValue<string>()).ToArray();
@@ -86,7 +93,7 @@ public partial class YardLand
                 "InvalidArgument" => "请检查好友角色编号。",
                 "ResourceExhausted" => "共耕成员已满。",
                 "Aborted" => "其他人刚刚改动了院子，请刷新。",
-                "FailedPrecondition" => "请换一块院内空地。",
+                "FailedPrecondition" => "请检查地块、材料和加工进度。",
                 "OutOfRange" => "走近一点再试。",
                 _ => "操作未确认，请刷新院子。"
             };
