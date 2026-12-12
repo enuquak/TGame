@@ -14,7 +14,8 @@ const int ShutdownTimeoutSeconds = 3;
 const int StopPollIntervalMilliseconds = 100;
 const string Usage = "Usage: TGame.Server <process-type> | " +
     $"{nameof(ProcessType.GMSvr)} coordinator <world> [<entryId> <expectedEpoch> <SceneSvrN>] | " +
-    $"{nameof(ProcessType.GMSvr)} time [set <ISO-8601 time with Z or UTC offset>]";
+    $"{nameof(ProcessType.GMSvr)} time [set <ISO-8601 time with Z or UTC offset>] | " +
+    $"{nameof(ProcessType.GMSvr)} farm <ownerId> [migrate <expectedRevision>]";
 
 if (args is ["--help"])
 {
@@ -24,7 +25,8 @@ if (args is ["--help"])
 
 bool coordinatorCommand = args.Length is 3 or 6 && args[0] == nameof(ProcessType.GMSvr) && args[1] == "coordinator";
 bool timeCommand = args is [nameof(ProcessType.GMSvr), "time"] or [nameof(ProcessType.GMSvr), "time", "set", _];
-if (args.Length != ProcessArgumentCount && !coordinatorCommand && !timeCommand)
+bool farmCommand = args is [nameof(ProcessType.GMSvr), "farm", _] or [nameof(ProcessType.GMSvr), "farm", _, "migrate", _];
+if (args.Length != ProcessArgumentCount && !coordinatorCommand && !timeCommand && !farmCommand)
 {
     throw new ArgumentException(Usage);
 }
@@ -59,6 +61,28 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
     var role = processType.ToString();
     var configuration = ServerConfiguration.LoadSelected();
     log.SetMinimumLevel(configuration.LoggingMinimumLevel);
+
+    // 本机运维命令使用已配置的存档库，不占用进程编号、不发布服务或开放远程写入口。
+    await using var app = CreateApplication(configuration, log);
+    if (farmCommand)
+    {
+        var farm = configuration.Farm ?? throw new InvalidDataException("当前配置未启用农场。");
+        long? expected = null;
+        if (args.Length == 5)
+        {
+            if (!long.TryParse(args[4], NumberStyles.None, CultureInfo.InvariantCulture, out var revision) || revision < 1)
+            {
+                throw new ArgumentException("迁移需要预览中显示的正版本号。");
+            }
+            expected = revision;
+        }
+        var store = app.Services.GetRequiredService<MongoEntityArchiveStore>();
+        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
+        var report = await store.InspectFarmAsync(args[2], farm, expected, deadline.Token);
+        Console.WriteLine(JsonSerializer.Serialize(report));
+        return;
+    }
+
     var runDirectory = Environment.GetEnvironmentVariable(EngineEnvironment.RunDirectory);
     if (string.IsNullOrWhiteSpace(runDirectory))
     {
@@ -73,7 +97,6 @@ async Task RunServerAsync(ProcessType processType, GameLog log, DateTimeOffset? 
 
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "配置加载完成");
 
-    await using var app = CreateApplication(configuration, log);
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "app 服务注册及构建完成");
     var zooKeeper = app.Services.GetRequiredService<ZooKeeperProxy>();
     var process = await InitializeZooKeeperAsync(zooKeeper, processType);
