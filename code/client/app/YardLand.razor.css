@@ -14,6 +14,15 @@
     box-shadow: inset 0 0 0 2px #736c5c, inset 0 4px #d7cbb1;
 }
 .cursor { outline: 2px dashed #fff0a0; z-index: 2; }
+.land[data-wet] { filter: brightness(.78); }
+.land[data-planted]::after {
+    content: ""; position: absolute; inset: 0;
+    background: radial-gradient(ellipse 22% 12% at 35% 46%, #acc944 90%, transparent),
+                radial-gradient(ellipse 18% 20% at 63% 36%, #5fba56 90%, transparent),
+                linear-gradient(#87b642,#528733) center 75% / 9% 46% no-repeat;
+}
+input { width: 11rem; min-width: 0; padding: .3rem; }
+legend { color: #ead5a6; }
 .tools {
     position: absolute; right: 8px; top: 8px; z-index: 4;
     max-width: min(19rem, 85%); max-height: 70%; overflow: auto;

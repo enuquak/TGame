@@ -51,7 +51,7 @@
                 <YardGarden @key="renderedEntry.Version" @ref="yardGarden" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
                             Self="snapshot?.Self" Facing="facing" Open="@(CanTravel && snapshot is not null)"
                             InventoryChanged="RefreshFarmInventoryAsync" />
-                @if (scene is not null && snapshot is not null && !activeEntry.IsYardGuest)
+                @if (scene is not null && snapshot is not null)
                 {
                     <YardLand @key="scene" Entry="renderedEntry" Channel="scene" Stop="lifetime.Token"
                               Self="snapshot.Self" Facing="facing" Open="@CanTravel" />

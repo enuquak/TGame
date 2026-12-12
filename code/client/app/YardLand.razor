@@ -1,21 +1,76 @@
 @foreach (var tile in tiles)
 {
-    <span @key="(tile.X, tile.Y)" class="land" data-ground="@tile.Ground" style="@Cell(tile.X, tile.Y)"></span>
+    <span @key="(tile.X, tile.Y)" class="land" data-ground="@tile.Ground" style="@Cell(tile.X, tile.Y)"
+          data-wet="@tile.Watered" data-planted="@(tile.Crop.Length > 0)"></span>
 }
 <span class="cursor" style="@Cell(X, Y)" aria-hidden="true"></span>
 <details class="tools">
     <summary>院子工具 · @X, @Y</summary>
     <fieldset disabled="@(busy || !Open)">
         <button @onclick='() => SendAsync("Inspect")'>刷新</button>
-        @if (ready && Target == null)
+        @if (canWork && Target == null)
         {
             <button @onclick='() => SendAsync("Till")'>开垦</button>
             <button @onclick='() => SendAsync("Pave")'>铺路</button>
         }
-        else if (Target != null)
+        else if (canWork && Target is { } target)
         {
-            <button @onclick='() => SendAsync("Clear")'>清理</button>
+            @if (target.Crop.Length > 0)
+            {
+                var crop = crops.Single(c => c.Id == target.Crop);
+                <span>@crop.Name @target.Growth/@crop.Days</span>
+                @if (target.Growth >= crop.Days)
+                {
+                    <button @onclick='() => SendAsync("Harvest")'>收进公仓</button>
+                }
+                else if (!target.Watered)
+                {
+                    <button @onclick='() => SendAsync("Water")'>浇水</button>
+                }
+                else
+                {
+                    <span>已浇水</span>
+                }
+            }
+            else
+            {
+                @if (target.Ground == "Soil")
+                {
+                    @foreach (var crop in crops)
+                    {
+                        <button @key="crop.Id" disabled="@(crop.Seeds == 0)"
+                                @onclick='() => SendAsync("Plant", crop.Id)'>种@crop.Name</button>
+                    }
+                }
+                @if (!Entry.IsYardGuest)
+                {
+                    <button @onclick='() => SendAsync("Clear")'>清理</button>
+                }
+            }
         }
     </fieldset>
+    @if (canWork)
+    {
+        <strong>公仓 · 收获留种</strong>
+        @foreach (var crop in crops)
+        {
+            <div @key="crop.Id">@crop.Name　种子 @crop.Seeds　收成 @crop.Produce</div>
+        }
+        @if (!Entry.IsYardGuest)
+        {
+            <fieldset disabled="@(busy || !Open)">
+                <legend>共耕 @(helpers.Length + 1)/@capacity</legend>
+                @foreach (var id in helpers)
+                {
+                    <button @key="id" @onclick='() => SendAsync("RemoveMember", member: id)'>移除 @id</button>
+                }
+                @if (helpers.Length + 1 < capacity)
+                {
+                    <input @bind="friend" aria-label="好友角色编号" placeholder="好友角色编号" inputmode="numeric" />
+                    <button @onclick='() => SendAsync("AddMember", member: friend.Trim())'>授权共耕</button>
+                }
+            </fieldset>
+        }
+    }
     <small role="status">@(message ?? "面朝院内空地操作，院门和原有田地保留。")</small>
 </details>
