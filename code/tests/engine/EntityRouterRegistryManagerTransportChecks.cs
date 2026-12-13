@@ -3,7 +3,7 @@ using TGame;
 using TGame.Server.Engine;
 using TGame.Transport;
 
-internal static class EntityRegistryTransportChecks
+internal static class EntityRouterRegistryManagerTransportChecks
 {
     internal static async Task RunAsync(TestServices services, CancellationToken stop)
     {
@@ -11,7 +11,7 @@ internal static class EntityRegistryTransportChecks
         var host = new ServerProcess(ProcessType.BaseSvr, 1);
         var node = services.CreateNode(router, TestNodes.LoadConfiguration());
         const long zkNodeCreationId = 23;
-        var registry = new EntityRegistry((process, _) => Task.FromResult<long?>(process == host ? zkNodeCreationId : null));
+        var registry = new EntityRouterRegistryManager((process, _) => Task.FromResult<long?>(process == host ? zkNodeCreationId : null));
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();

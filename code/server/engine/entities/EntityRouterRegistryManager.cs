@@ -6,18 +6,18 @@ namespace TGame.Server.Engine;
 
 internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string RegistrationId);
 
-public sealed class EntityRegistry
+public sealed class EntityRouterRegistryManager
 {
     private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
     private readonly Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId;
 
-    public EntityRegistry(ZooKeeperProxy zooKeeper)
+    public EntityRouterRegistryManager(ZooKeeperProxy zooKeeper)
     {
         ArgumentNullException.ThrowIfNull(zooKeeper);
         getZkNodeCreationId = zooKeeper.GetZkNodeCreationIdAsync;
     }
 
-    internal EntityRegistry(Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId)
+    internal EntityRouterRegistryManager(Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId)
     {
         ArgumentNullException.ThrowIfNull(getZkNodeCreationId);
         this.getZkNodeCreationId = getZkNodeCreationId;

@@ -70,7 +70,7 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     var node = app.Services.GetRequiredService<ServerNode>();
     if (process.Type == ProcessType.RouterSvr)
     {
-        app.Services.GetRequiredService<EntityRegistry>().Bind(node.Methods);
+        app.Services.GetRequiredService<EntityRouterRegistryManager>().Bind(node.Methods);
     }
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");

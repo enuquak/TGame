@@ -3,7 +3,7 @@ using TGame;
 using TGame.Server.Engine;
 using TGame.Transport;
 
-internal static class EntityRegistryChecks
+internal static class EntityRouterRegistryManagerChecks
 {
     internal static async Task RunAsync(CancellationToken stop)
     {
@@ -17,7 +17,7 @@ internal static class EntityRegistryChecks
         };
         var reads = 0;
         using var cancelRead = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var registry = new EntityRegistry((process, token) =>
+        var registry = new EntityRouterRegistryManager((process, token) =>
         {
             if (token == cancelRead.Token)
             {
@@ -84,7 +84,7 @@ internal static class EntityRegistryChecks
         EntityRegistration registration, CancellationToken stop)
     {
         var answer = Task.FromResult<long?>(host.ZkNodeCreationId);
-        var registry = new EntityRegistry((_, token) => answer.WaitAsync(token));
+        var registry = new EntityRouterRegistryManager((_, token) => answer.WaitAsync(token));
         await registry.RegisterAsync(host, registration, stop);
 
         // 新进程登记成功后，才交付旧请求的认证结果和旧归属的失效结果。
