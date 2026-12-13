@@ -39,7 +39,7 @@ public sealed partial class EntityManager(LogicThread logicThread, IdGenerator i
         pendingEntities.Remove(entity.Id);
     }
 
-    internal void Abort(EntityBase entity)
+    internal void StopCreation(EntityBase entity)
     {
         logicThread.VerifyAccess();
         if (ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))

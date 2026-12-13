@@ -79,7 +79,7 @@ internal static class EntityManagerChecks
 
         // 仅持有相同 ID 不能替代创建请求中的原始实例。
         CheckActivationRejected(manager, new ProbeEntity(pending.Id));
-        manager.Abort(aborted);
+        manager.StopCreation(aborted);
         if (manager.Find(aborted.Id) is not null)
         {
             throw new Exception("Rolling back a creation published its entity.");
@@ -133,7 +133,7 @@ internal static class EntityManagerChecks
         foreach (var method in manager.GetMethods(instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
         {
             var changesCreation = method.Name is nameof(EntityManager.BeginCreation)
-                or nameof(EntityManager.Activate) or nameof(EntityManager.Abort);
+                or nameof(EntityManager.Activate) or nameof(EntityManager.StopCreation);
             if (changesCreation && !method.IsAssembly)
             {
                 throw new Exception($"EntityManager.{method.Name} must be internal.");
