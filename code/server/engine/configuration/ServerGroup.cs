@@ -73,14 +73,12 @@ public sealed record ServerProcess(ProcessType Type, int ChannelId)
 
 public sealed class ServerGroup
 {
-    public const string FileName = ServerConfiguration.FileName;
     public const string SectionName = "processes";
-    public static string ConfigurationPath => ServerConfiguration.ConfigurationPath;
 
-    private readonly Dictionary<string, int> configuredCounts = new(StringComparer.Ordinal);
+    private readonly Dictionary<ProcessType, int> configuredCounts = new();
     public IReadOnlyList<ServerProcess> Processes { get; }
 
-    public int GetStartupMinimum(ProcessType type) => configuredCounts[type.ToString()];
+    public int GetStartupMinimum(ProcessType type) => configuredCounts[type];
 
     public ServerGroup(IReadOnlyDictionary<ProcessType, int> counts)
     {
@@ -98,7 +96,7 @@ public sealed class ServerGroup
                 throw new InvalidDataException($"Invalid or missing process count for {type}.");
             }
 
-            configuredCounts.Add(type.ToString(), count);
+            configuredCounts.Add(type, count);
             for (int index = 0; index < count; index++)
             {
                 var process = new ServerProcess(type, index + 1);
@@ -120,7 +118,5 @@ public sealed class ServerGroup
     {
     }
 
-    public static ServerGroup Read(ServerConfiguration configuration) => configuration.Group;
-
-    public static ServerGroup Load(string path) => Read(new ServerConfiguration(path));
+    public static ServerGroup Load(string path) => new ServerConfiguration(path).Group;
 }

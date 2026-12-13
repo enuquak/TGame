@@ -14,8 +14,8 @@ function Assert-True([bool]$Condition, [string]$Message)
     }
 }
 
-$entryNames = @('StartAll', 'StopAll', 'KillAll')
-$entryNames += [Enum]::GetNames([TGame.ProcessType]) | ForEach-Object { 'Start' + $_ }
+$groupEntries = @('StartAll', 'StopAll', 'KillAll')
+$entryNames = $groupEntries + ([Enum]::GetNames([TGame.ProcessType]) | ForEach-Object { 'Start' + $_ })
 foreach ($name in $entryNames)
 {
     Assert-True (Test-Path -LiteralPath "$root/tools/scripts/$name.bat") "缺少独立入口：$name.bat"
@@ -30,7 +30,7 @@ Set-Content -LiteralPath "$output/config/server.yaml" -Value 'unused: build-outp
 Copy-Item -LiteralPath "$root/code/Directory.Build.props" -Destination "$checkout/code/Directory.Build.props"
 
 $implementationFiles = @('Manage-Servers.ps1', 'Server-ProcessFunctions.ps1', 'Import-ServerTypes.ps1', 'New-ServerRunDirectory.ps1')
-$implementationFiles += $entryNames | ForEach-Object { $_ + '.ps1' }
+$implementationFiles += $groupEntries | ForEach-Object { $_ + '.ps1' }
 foreach ($file in $implementationFiles)
 {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $file) -Destination "$scripts/powershell/$file"
@@ -205,12 +205,14 @@ try
     Assert-True ($restored.Count -eq 2 -and $restored.Id -contains $first[1].Id) '补起不应重启存活进程。'
     Assert-True ((Split-Path ((Get-Content -LiteralPath $currentFile -Raw).Trim()) -Leaf) -eq $current) '补起必须复用当前运行目录。'
 
-    Invoke-Entry ('Start' + [TGame.ProcessType]::RouterSvr.ToString()) @('-NoBuild')
-    Assert-True (@(Get-TestProcesses).Count -eq 3) '单类型脚本应额外启动一个实例。'
+    $routerType = [TGame.ProcessType]::RouterSvr.ToString()
+    Invoke-Entry ('Start' + $routerType) @('-NoBuild', '-Slot', '5')
+    $running = @(Get-TestProcesses)
+    Assert-True ($running.Count -eq 3 -and $running.ProcessName -contains [TGame.ServerProcess]::FormatName($routerType, 5)) '单类型入口应按指定槽位启动。'
 
     if ($StartupOnly)
     {
-        Invoke-Entry ('Start' + [TGame.ProcessType]::RouterSvr.ToString()) @('-Slot', '-1') 1
+        Invoke-Entry ('Start' + $routerType) @('-Slot', '-1') 1
         Invoke-Entry 'StopAll'
         Assert-True (@(Get-TestProcesses).Count -eq 0) '正常停止后仍有进程。'
         Write-Output 'PASS：BAT 启动/补起、源配置路径、运行目录、正常停止及参数错误退出码。'

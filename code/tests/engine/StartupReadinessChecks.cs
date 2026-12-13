@@ -26,8 +26,8 @@ internal sealed class StartupReadinessChecks(TestServices services)
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var router1 = Open(node, ProcessType.RouterSvr, router1Stream, lifetime.Token);
         var database = Open(node, ProcessType.DBMgrSvr, databaseStream, lifetime.Token);
-        var router2Name = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2);
-        var router2 = node.RunLinkAsync(router2Name, services.Ids.GenId(), router2Stream, router2Stream, lifetime.Token);
+        var secondRouter = new ServerProcess(ProcessType.RouterSvr, 2);
+        var router2 = node.RunLinkAsync(secondRouter, services.Ids.GenId(), router2Stream, router2Stream, lifetime.Token);
         Task recovered = Task.CompletedTask;
         try
         {
@@ -47,7 +47,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
                 }
             }
 
-            router2Stream.Input.Writer.TryWrite(TestNodes.Hello(router2Name));
+            router2Stream.Input.Writer.TryWrite(TestNodes.Hello(secondRouter));
             await node.FirstLinks.WaitAsync(stop);
             Check(node.Ready, "Two RouterSvr instances and one DBMgrSvr did not satisfy startup.");
             router1Stream.Input.Writer.Complete();
@@ -110,12 +110,12 @@ internal sealed class StartupReadinessChecks(TestServices services)
         var configuration = TestNodes.LoadConfiguration();
         var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1);
+        var peer = new ServerProcess(ProcessType.GateSvr, 1);
         var unreadyStream = new FrameStream();
         unreadyStream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         try
         {
-            await node.AcceptConnectAsync(peer, services.Ids.GenId(), unreadyStream, unreadyStream, stop);
+            await node.AcceptConnectAsync(peer.Name, services.Ids.GenId(), unreadyStream, unreadyStream, stop);
             throw new Exception("An initializing receiver accepted an incoming Hello.");
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable)
@@ -158,7 +158,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
 
     private Task Open(ServerNode node, ProcessType type, FrameStream stream, CancellationToken stop)
     {
-        var peer = ServerProcess.FormatName(type.ToString(), 1);
+        var peer = new ServerProcess(type, 1);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         return node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);
     }

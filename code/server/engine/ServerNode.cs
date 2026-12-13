@@ -14,9 +14,9 @@ public partial class ServerNode
 
     private readonly ServerProcess process;
     private readonly object linkChanges = new();
-    private readonly HashSet<string> sessions = [];
+    private readonly HashSet<ServerProcess> sessions = [];
     private readonly TaskCompletionSource firstLinks = new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private readonly ConcurrentDictionary<string, PeerLink> links = new();
+    private readonly ConcurrentDictionary<ServerProcess, PeerLink> links = new();
 
     private readonly GameLog log;
     private readonly IdGenerator ids;
@@ -49,14 +49,28 @@ public partial class ServerNode
     {
         ArgumentNullException.ThrowIfNull(request);
         stop.ThrowIfCancellationRequested();
-        if (!ServerProcess.TryParse(peer, out _))
+        if (!ServerProcess.TryParse(peer, out var target))
         {
             throw new ArgumentException("A process instance name is required.", nameof(peer));
         }
 
+        return CallPeerAsync<TReply>(target, request, stop);
+    }
+
+    public Task<TReply> CallPeerAsync<TReply>(ServerProcess peer, IMessage request, CancellationToken stop)
+        where TReply : IMessage<TReply>, new()
+    {
+        ArgumentNullException.ThrowIfNull(peer);
+        ArgumentNullException.ThrowIfNull(request);
+        stop.ThrowIfCancellationRequested();
+        if (peer.ChannelId < 1 || !Enum.IsDefined(peer.Type))
+        {
+            throw new ArgumentException("A valid process instance is required.", nameof(peer));
+        }
+
         if (!links.TryGetValue(peer, out var link))
         {
-            throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to {peer}."));
+            throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to {peer.Name}."));
         }
 
         return link.CallAsync<TReply>(request, ids.GenId(), stop);
@@ -85,10 +99,7 @@ public partial class ServerNode
         }
     }
 
-    internal bool AcceptsIncoming(string peer)
-    {
-        return ServerProcess.TryParse(peer, out var peerProcess) && configuration.Dials(peerProcess.Type, process.Type);
-    }
+    internal bool AcceptsIncoming(ServerProcess peer) => configuration.Dials(peer.Type, process.Type);
 
     private async Task MaintainLinkAsync(DiscoveredProcess peer, CancellationToken stop)
     {
@@ -97,36 +108,39 @@ public partial class ServerNode
             stop.ThrowIfCancellationRequested();
             try
             {
-                await ConnectAsync(peer.Process.Name, peer.Address, stop);
-                throw new IOException($"Link to {peer.Process.Name} closed.");
+                await ConnectAsync(peer, stop);
             }
             catch (Exception error) when (!stop.IsCancellationRequested &&
                 (error is IOException or OperationCanceledException or TimeoutException || error is RpcException
                 {
                     StatusCode: StatusCode.Unavailable or StatusCode.Cancelled
-                    or StatusCode.Internal or StatusCode.AlreadyExists
+                    or StatusCode.Internal or StatusCode.AlreadyExists or StatusCode.ResourceExhausted
                 }))
             {
-                await Task.Delay(ReconnectDelayMilliseconds, stop);
+                // 短暂故障和对端正常关闭都在下方等待重连。
             }
+
+            await Task.Delay(ReconnectDelayMilliseconds, stop);
         }
     }
 
-    private async Task ConnectAsync(string peer, string address, CancellationToken stop)
+    private async Task ConnectAsync(DiscoveredProcess peer, CancellationToken stop)
     {
         var id = ids.GenId();
-        using var channel = GrpcChannel.ForAddress(address);
+        using var channel = GrpcChannel.ForAddress(peer.Address);
         var headers = new Metadata { { TransportProtocol.PeerHeader, Name }, { TransportProtocol.LinkHeader, id } };
 
         using var call = new ServerLink.ServerLinkClient(channel).Connect(headers, cancellationToken: stop);
         await call.RequestStream.WriteAsync(CreateHello(), stop);
-        await RunLinkAsync(peer, id, call.ResponseStream, call.RequestStream, stop);
+        await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop);
     }
 
     public async Task AcceptConnectAsync(string peer, string id, IAsyncStreamReader<Frame> input,
         IAsyncStreamWriter<Frame> output, CancellationToken stop)
     {
-        if (!IdText.IsValid(id) || !AcceptsIncoming(peer))
+        if (!IdText.IsValid(id) ||
+            !ServerProcess.TryParse(peer, out var peerProcess) ||
+            !AcceptsIncoming(peerProcess))
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected link."));
         }
@@ -136,28 +150,29 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }
 
-        if (!await zooKeeper.IsProcessClaimedAsync(peer, stop))
+        if (!await zooKeeper.IsProcessClaimedAsync(peerProcess, stop))
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "Peer identity is not claimed."));
         }
 
-        await RunLinkAsync(peer, id, input, output, stop, replyToHello: true);
+        await RunLinkAsync(peerProcess, id, input, output, stop, replyToHello: true);
     }
 
-    internal async Task RunLinkAsync(string peer, string id, IAsyncStreamReader<Frame> input,
+    internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,
         IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false)
     {
-        var link = new PeerLink(Role, peer, id, output, log);
-        if (!await input.MoveNext(stop) || input.Current.Hello != peer)
+        var peerName = peer.Name;
+        if (!await input.MoveNext(stop) || input.Current.Hello != peerName)
         {
-            throw new IOException($"Link to {peer} closed before handshake.");
+            throw new IOException($"Link to {peerName} closed before handshake.");
         }
 
+        var link = new PeerLink(process, peer, id, output, log);
         lock (linkChanges)
         {
             if (!sessions.Add(peer))
             {
-                throw new RpcException(new Status(StatusCode.AlreadyExists, $"Duplicate link to {peer}."));
+                throw new RpcException(new Status(StatusCode.AlreadyExists, $"Duplicate link to {peerName}."));
             }
         }
 
@@ -171,7 +186,7 @@ public partial class ServerNode
             lock (linkChanges)
             {
                 links[peer] = link;
-                log.Info(ServerLogEvents.LinkUp, Role, peer, link: id);
+                log.Info(ServerLogEvents.LinkUp, Role, peerName, link: id);
                 TryCompleteFirstLinks();
             }
 
@@ -250,7 +265,7 @@ public partial class ServerNode
         foreach (var target in configuration.GetDialTargets(process.Type))
         {
             int minimum = startup.GetStartupMinimum(target);
-            int connected = links.Values.Count(link => ServerProcess.Parse(link.Peer).Type == target);
+            int connected = links.Values.Count(link => link.Peer.Type == target);
             if (connected < minimum)
             {
                 return;

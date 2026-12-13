@@ -234,12 +234,18 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
 
     public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop)
     {
-        session.CheckActive();
         if (!ServerProcess.TryParse(name, out var process))
         {
+            session.CheckActive();
             return false;
         }
 
+        return await IsProcessClaimedAsync(process, stop).ConfigureAwait(false);
+    }
+
+    internal async Task<bool> IsProcessClaimedAsync(ServerProcess process, CancellationToken stop)
+    {
+        session.CheckActive();
         var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);
         session.CheckActive();
         return stat is not null && stat.getEphemeralOwner() != 0;

@@ -37,7 +37,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     {
         var configuration = TestNodes.LoadConfiguration();
         var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
+        var peer = new ServerProcess(ProcessType.RouterSvr, 1);
         var stream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
@@ -45,15 +45,24 @@ internal sealed class NodeCommunicationChecks(TestServices services)
         try
         {
             await node.FirstLinks.WaitAsync(stop);
+
+            // 相同类型和编号即为同一实例，重新解析出的身份也必须拒绝重复连接。
+            var duplicate = ServerProcess.Parse(peer.Name);
+            var duplicateStream = new FrameStream();
+            duplicateStream.Input.Writer.TryWrite(TestNodes.Hello(duplicate));
+            duplicateStream.Input.Writer.Complete();
+            await ExpectStatusAsync(StatusCode.AlreadyExists,
+                () => node.RunLinkAsync(duplicate, services.Ids.GenId(), duplicateStream, duplicateStream, stop));
+
             var request = new StringValue { Value = "payload" };
-            var call = node.CallPeerAsync<StringValue>(peer, request, stop);
+            var call = node.CallPeerAsync<StringValue>(duplicate, request, stop);
             var frame = await stream.Output.Reader.ReadAsync(stop);
             Check(IdText.IsValid(frame.Request.RequestId) && frame.Request.Payload.Unpack<StringValue>().Equals(request),
                 "Direct RPC lost its request ID or changed its payload.");
             stream.Input.Writer.TryWrite(RpcFrames.Reply(new StringValue { Value = "reply" }, frame.Request.RequestId));
             Check((await call).Value == "reply", "The peer reply did not reach its caller.");
 
-            var failed = node.CallPeerAsync<Empty>(peer, new Empty(), stop);
+            var failed = node.CallPeerAsync<Empty>(peer.Name, new Empty(), stop);
             var failedFrame = await stream.Output.Reader.ReadAsync(stop);
             stream.Input.Writer.TryWrite(new Frame
             {
@@ -65,8 +74,19 @@ internal sealed class NodeCommunicationChecks(TestServices services)
             });
             await ExpectStatusAsync(StatusCode.Unimplemented, () => failed);
 
-            var missing = ServerProcess.FormatName(nameof(ProcessType.ProfileSvr), 1);
+            try
+            {
+                await node.CallPeerAsync<Empty>(peer with { ChannelId = 0 }, new Empty(), stop);
+                throw new Exception("Direct RPC accepted a process without a valid instance number.");
+            }
+            catch (ArgumentException error) when (error.ParamName == "peer")
+            {
+            }
+
+            var missing = new ServerProcess(ProcessType.ProfileSvr, 1);
             await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(missing, new Empty(), stop));
+            var otherRouter = peer with { ChannelId = peer.ChannelId + 1 };
+            await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(otherRouter, new Empty(), stop));
             Check(!stream.Output.Reader.TryPeek(out _), "A missing direct peer was routed through another process.");
 
             using (var cancelled = CancellationTokenSource.CreateLinkedTokenSource(stop))
@@ -96,7 +116,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
             }
 
             Check(node.Ready, "A disconnected dependency revoked completed startup readiness.");
-            await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(peer, new Empty(), stop));
+            await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(peer.Name, new Empty(), stop));
         }
         finally
         {
@@ -115,7 +135,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     {
         var configuration = TestNodes.LoadConfiguration();
         var node = services.CreateNode(new ServerProcess(ProcessType.RouterSvr, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1);
+        var peer = new ServerProcess(ProcessType.SceneSvr, 1);
         var stream = new FrameStream();
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         var running = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop, replyToHello: true);
@@ -154,9 +174,9 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     {
         var configuration = TestNodes.LoadConfiguration();
         var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration);
-        var peer = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
+        var peer = new ServerProcess(ProcessType.RouterSvr, 1);
         var stream = new FrameStream();
-        stream.Input.Writer.TryWrite(TestNodes.Hello(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2)));
+        stream.Input.Writer.TryWrite(TestNodes.Hello(new ServerProcess(ProcessType.RouterSvr, 2)));
         try
         {
             await node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);
