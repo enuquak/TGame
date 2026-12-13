@@ -38,11 +38,11 @@ public sealed class EntityRouterRegistryManager
 
         while (true)
         {
-            var observed = Find(id);
+            var lastRegistrationInfo = Find(id);
             var otherOwnerIsCurrent = false;
-            if (observed is not null && observed.Peer.Process != peer.Process)
+            if (lastRegistrationInfo is not null && lastRegistrationInfo.Peer.Process != peer.Process)
             {
-                otherOwnerIsCurrent = await IsCurrentAsync(observed.Peer, stop).ConfigureAwait(false);
+                otherOwnerIsCurrent = await IsCurrentAsync(lastRegistrationInfo.Peer, stop).ConfigureAwait(false);
             }
 
             // 最后核验请求方。同名进程只有一个当前代际，这次读取也判定了同名旧归属是否失效。
@@ -50,18 +50,18 @@ public sealed class EntityRouterRegistryManager
             lock (registrations)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(registrations.GetValueOrDefault(id), observed))
+                if (!ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
                 {
                     // 等待 ZooKeeper 期间登记已变，旧的代际结果不能用于新记录。
                     continue;
                 }
 
-                if (observed?.Peer == peer && observed.RegistrationId == registrationId)
+                if (lastRegistrationInfo?.Peer == peer && lastRegistrationInfo.RegistrationId == registrationId)
                 {
                     return new Empty();
                 }
 
-                if (observed?.Peer == peer || otherOwnerIsCurrent)
+                if (lastRegistrationInfo?.Peer == peer || otherOwnerIsCurrent)
                 {
                     throw new RpcException(new Status(StatusCode.AlreadyExists, $"Entity {id} already has a live registration."));
                 }
@@ -99,24 +99,24 @@ public sealed class EntityRouterRegistryManager
         while (true)
         {
             stop.ThrowIfCancellationRequested();
-            var observed = Find(id);
-            if (observed is null)
+            var lastRegistrationInfo = Find(id);
+            if (lastRegistrationInfo is null)
             {
                 return null;
             }
 
-            var isCurrent = await IsCurrentAsync(observed.Peer, stop).ConfigureAwait(false);
+            var isCurrent = await IsCurrentAsync(lastRegistrationInfo.Peer, stop).ConfigureAwait(false);
             lock (registrations)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(registrations.GetValueOrDefault(id), observed))
+                if (!ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
                 {
                     continue;
                 }
 
                 if (isCurrent)
                 {
-                    return observed;
+                    return lastRegistrationInfo;
                 }
 
                 registrations.Remove(id);
