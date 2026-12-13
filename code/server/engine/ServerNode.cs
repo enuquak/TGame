@@ -152,6 +152,12 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }
 
+        if (process.Type == ProcessType.RouterSvr)
+        {
+            await RunClaimedLinkAsync(zooKeeper.Claims, peerProcess, id, input, output, stop);
+            return;
+        }
+
         var zkNodeCreationId = await zooKeeper.GetZkNodeCreationIdAsync(peerProcess, stop);
         if (zkNodeCreationId is null)
         {
@@ -160,6 +166,49 @@ public partial class ServerNode
 
         await RunLinkAsync(peerProcess, id, input, output, stop,
             replyToHello: true, zkNodeCreationId: zkNodeCreationId.Value);
+    }
+
+    internal async Task RunClaimedLinkAsync(ZooKeeperProxy.ProcessClaims claims, ServerProcess peer, string id,
+        IAsyncStreamReader<Frame> input, IAsyncStreamWriter<Frame> output, CancellationToken stop)
+    {
+        // 只跟踪通过拓扑校验的入站进程。占号可以早于地址发布。
+        var claim = await claims.GetAsync(peer, refresh: true, stop);
+        if (claim?.ZkNodeCreationId is not long zkNodeCreationId)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "Peer identity is not claimed."));
+        }
+
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var link = RunLinkAsync(peer, id, input, output, lifetime.Token,
+            replyToHello: true, zkNodeCreationId: zkNodeCreationId);
+        try
+        {
+            while (await Task.WhenAny(link, claim.Changed, claims.SessionLost) == claim.Changed)
+            {
+                // 发布地址也会触发 Watch。同一次占号继续使用当前连接，重建后必须重新握手。
+                claim = await claims.GetAsync(peer, refresh: false, stop);
+                if (claim?.ZkNodeCreationId != zkNodeCreationId)
+                {
+                    break;
+                }
+            }
+        }
+        finally
+        {
+            if (!link.IsCompleted)
+            {
+                lifetime.Cancel();
+            }
+
+            try
+            {
+                await link;
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested && !stop.IsCancellationRequested)
+            {
+                // 仅占号失效引起的本地断开由这里收尾。
+            }
+        }
     }
 
     internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,
@@ -171,7 +220,7 @@ public partial class ServerNode
             throw new IOException($"Link to {peerName} closed before handshake.");
         }
 
-        var link = new PeerLink(process, peer, id, output, log);
+        var link = new PeerLink(process, peer, id, output, log, zkNodeCreationId);
         lock (linkChanges)
         {
             if (!sessions.Add(peer))
@@ -194,7 +243,7 @@ public partial class ServerNode
                 TryCompleteFirstLinks();
             }
 
-            await RunTransportAsync(new PeerIdentity(peer, zkNodeCreationId), link, input, stop);
+            await RunTransportAsync(link, input, stop);
         }
         finally
         {
@@ -208,7 +257,7 @@ public partial class ServerNode
         }
     }
 
-    private async Task RunTransportAsync(PeerIdentity peer, PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
+    private async Task RunTransportAsync(PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
     {
         // 请求输出与接收分开，写入回包时仍可接收当前连接上的响应。
         using var transport = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -241,7 +290,7 @@ public partial class ServerNode
         {
             await foreach (var frame in queue.Reader.ReadAllAsync(transport.Token))
             {
-                var reply = await Methods.DispatchAsync(peer, frame.Request, transport.Token);
+                var reply = await Methods.DispatchAsync(link.Identity, frame.Request, transport.Token);
                 await link.WriteAsync(new Frame { Reply = reply }, transport.Token);
             }
         }

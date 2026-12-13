@@ -9,18 +9,17 @@ internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string Registra
 public sealed class EntityRouterRegistryManager
 {
     private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
-    private readonly Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId;
+    private readonly ZooKeeperProxy.ProcessClaims claims;
 
     public EntityRouterRegistryManager(ZooKeeperProxy zooKeeper)
     {
         ArgumentNullException.ThrowIfNull(zooKeeper);
-        getZkNodeCreationId = zooKeeper.GetZkNodeCreationIdAsync;
+        claims = zooKeeper.Claims;
     }
 
-    internal EntityRouterRegistryManager(Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId)
+    internal EntityRouterRegistryManager(ZooKeeperProxy.ProcessClaims claims)
     {
-        ArgumentNullException.ThrowIfNull(getZkNodeCreationId);
-        this.getZkNodeCreationId = getZkNodeCreationId;
+        this.claims = claims;
     }
 
     public void Bind(PeerRpcMethods methods)
@@ -39,29 +38,39 @@ public sealed class EntityRouterRegistryManager
         while (true)
         {
             var lastRegistrationInfo = Find(id);
-            var otherOwnerIsCurrent = false;
-            if (lastRegistrationInfo is not null && lastRegistrationInfo.Peer.Process != peer.Process)
+            var previousPeer = lastRegistrationInfo?.Peer;
+            var takeover = previousPeer is not null && previousPeer != peer;
+            ZooKeeperProxy.ProcessClaim? previousClaim = null;
+            if (previousPeer is not null && previousPeer.Process != peer.Process)
             {
-                otherOwnerIsCurrent = await IsCurrentAsync(lastRegistrationInfo.Peer, stop).ConfigureAwait(false);
+                previousClaim = await claims.GetAsync(previousPeer.Process, refresh: true, stop);
             }
 
-            // 最后核验请求方。同名进程只有一个当前代际，这次读取也判定了同名旧归属是否失效。
-            await RequireCurrentAsync(peer, stop).ConfigureAwait(false);
-            lock (registrations)
+            // 发生接管时最后重查请求方。同名进程共用一次读取即可判定新旧身份。
+            var claim = await claims.GetAsync(peer.Process, refresh: takeover, stop);
+            lock (claims.SyncRoot)
             {
-                stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
+                claims.CheckActive(stop);
+                if (claim?.Changed.IsCompleted == true ||
+                    previousClaim?.Changed.IsCompleted == true ||
+                    !ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
                 {
-                    // 等待 ZooKeeper 期间登记已变，旧的代际结果不能用于新记录。
+                    // 等待核验期间，占号或实体登记已变。
                     continue;
                 }
 
+                RequireCurrent(peer, claim);
                 if (lastRegistrationInfo?.Peer == peer && lastRegistrationInfo.RegistrationId == registrationId)
                 {
                     return new Empty();
                 }
 
-                if (lastRegistrationInfo?.Peer == peer || otherOwnerIsCurrent)
+                if (previousPeer?.Process == peer.Process)
+                {
+                    previousClaim = claim;
+                }
+
+                if (previousPeer is not null && IsCurrent(previousPeer, previousClaim))
                 {
                     throw new RpcException(new Status(StatusCode.AlreadyExists, $"Entity {id} already has a live registration."));
                 }
@@ -79,18 +88,27 @@ public sealed class EntityRouterRegistryManager
         ValidateId(id, nameof(request.EntityId));
         ValidateId(registrationId, nameof(request.RegistrationId));
 
-        await RequireCurrentAsync(peer, stop).ConfigureAwait(false);
-        lock (registrations)
+        while (true)
         {
-            stop.ThrowIfCancellationRequested();
-            var current = registrations.GetValueOrDefault(id);
-            if (current?.Peer == peer && current.RegistrationId == registrationId)
+            var claim = await claims.GetAsync(peer.Process, refresh: false, stop);
+            lock (claims.SyncRoot)
             {
-                registrations.Remove(id);
+                claims.CheckActive(stop);
+                if (claim?.Changed.IsCompleted == true)
+                {
+                    continue;
+                }
+
+                RequireCurrent(peer, claim);
+                var current = registrations.GetValueOrDefault(id);
+                if (current?.Peer == peer && current.RegistrationId == registrationId)
+                {
+                    registrations.Remove(id);
+                }
+
+                return new Empty();
             }
         }
-
-        return new Empty();
     }
 
     internal async Task<EntityRegistrationInfo?> FindEntityRegistrationAsync(string id, CancellationToken stop)
@@ -105,16 +123,17 @@ public sealed class EntityRouterRegistryManager
                 return null;
             }
 
-            var isCurrent = await IsCurrentAsync(lastRegistrationInfo.Peer, stop).ConfigureAwait(false);
-            lock (registrations)
+            var claim = await claims.GetAsync(lastRegistrationInfo.Peer.Process, refresh: false, stop);
+            lock (claims.SyncRoot)
             {
-                stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
+                claims.CheckActive(stop);
+                if (claim?.Changed.IsCompleted == true ||
+                    !ReferenceEquals(registrations.GetValueOrDefault(id), lastRegistrationInfo))
                 {
                     continue;
                 }
 
-                if (isCurrent)
+                if (IsCurrent(lastRegistrationInfo.Peer, claim))
                 {
                     return lastRegistrationInfo;
                 }
@@ -127,26 +146,28 @@ public sealed class EntityRouterRegistryManager
 
     private EntityRegistrationInfo? Find(string id)
     {
-        lock (registrations)
+        lock (claims.SyncRoot)
         {
             return registrations.GetValueOrDefault(id);
         }
     }
 
-    private async Task RequireCurrentAsync(PeerIdentity peer, CancellationToken stop)
+    private static void RequireCurrent(PeerIdentity peer, ZooKeeperProxy.ProcessClaim? claim)
     {
-        if (!await IsCurrentAsync(peer, stop).ConfigureAwait(false))
+        if (!IsCurrent(peer, claim))
         {
             throw new RpcException(new Status(StatusCode.Unavailable, $"Process {peer.Name} no longer holds its claim."));
         }
     }
 
-    private async Task<bool> IsCurrentAsync(PeerIdentity peer, CancellationToken stop)
+    private static bool IsCurrent(PeerIdentity peer, ZooKeeperProxy.ProcessClaim? claim)
     {
-        stop.ThrowIfCancellationRequested();
-        var zkNodeCreationId = await getZkNodeCreationId(peer.Process, stop).ConfigureAwait(false);
-        stop.ThrowIfCancellationRequested();
-        return zkNodeCreationId == peer.ZkNodeCreationId;
+        if (claim?.ZkNodeCreationId < peer.ZkNodeCreationId)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, $"Cannot confirm the claim for {peer.Name}."));
+        }
+
+        return claim?.ZkNodeCreationId == peer.ZkNodeCreationId;
     }
 
     private static void ValidateId(string value, string field)

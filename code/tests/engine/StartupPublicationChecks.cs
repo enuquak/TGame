@@ -60,6 +60,19 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 await connection.RequestStream.WriteAsync(new Frame { Hello = scene.Name }, stop);
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
                     "A ready process rejected an unpublished caller with a valid reserved identity.");
+
+                var reserved = await proxy.Claims.GetAsync(scene, refresh: false, stop);
+                Check(reserved is not null, "Missing the unpublished caller's claim.");
+                await owner.setDataAsync(PathFor(scene), System.Text.Encoding.UTF8.GetBytes(app.Urls.Single()));
+                await reserved!.Changed.WaitAsync(stop);
+                var published = await proxy.Claims.GetAsync(scene, refresh: false, stop);
+                Check(published?.ZkNodeCreationId == reserved.ZkNodeCreationId,
+                    "Publishing the address replaced the caller's claim.");
+
+                await owner.deleteAsync(PathFor(scene));
+                await published!.Changed.WaitAsync(stop);
+                Check(await proxy.Claims.GetAsync(scene, refresh: false, stop) is null,
+                    "The second Watch missed the deleted claim.");
             }
 
             await ExpectUnavailableAsync(client, absent.Name, stop);

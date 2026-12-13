@@ -4,10 +4,11 @@ using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using org.apache.zookeeper;
+using org.apache.zookeeper.data;
 
 namespace TGame.Server.Engine;
 
-public sealed class ZooKeeperProxy : IAsyncDisposable
+public sealed partial class ZooKeeperProxy : IAsyncDisposable
 {
     private const string NodePrefix = "server-";
     private const int WorkerReuseWaitMilliseconds = 1;
@@ -27,6 +28,7 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         options.Validate();
         this.options = options;
         this.log = log;
+        Claims = new ProcessClaims(session, ReadProcessClaimAsync);
     }
 
     private ZooKeeper Client
@@ -246,10 +248,32 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         return await GetZkNodeCreationIdAsync(process, stop).ConfigureAwait(false);
     }
 
-    internal async Task<long?> GetZkNodeCreationIdAsync(ServerProcess process, CancellationToken stop)
+    internal Task<long?> GetZkNodeCreationIdAsync(ServerProcess process, CancellationToken stop) =>
+        ReadProcessClaimAsync(process, null, stop);
+
+    private async Task<long?> ReadProcessClaimAsync(ServerProcess process, ProcessClaim? watch, CancellationToken stop)
     {
         session.CheckActive();
-        var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);
+        var path = ProcessPath(process);
+        Stat? stat;
+        if (watch is null)
+        {
+            stat = await Client.existsAsync(path).WaitAsync(stop).ConfigureAwait(false);
+        }
+        else
+        {
+            // 读取和设置 Watch 必须是同一次操作。getData 对不存在的路径不会留下 Watch。
+            try
+            {
+                var data = await Client.getDataAsync(path, watch).WaitAsync(stop).ConfigureAwait(false);
+                stat = data.Stat;
+            }
+            catch (KeeperException.NoNodeException)
+            {
+                stat = null;
+            }
+        }
+
         session.CheckActive();
         return stat is not null && stat.getEphemeralOwner() != 0 ? stat.getCzxid() : null;
     }
