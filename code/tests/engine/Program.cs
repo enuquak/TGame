@@ -24,6 +24,12 @@ try
         return 0;
     }
 
+    if (args is ["--logic-async"])
+    {
+        await LogicAsyncChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        return 0;
+    }
+
     if (args is ["--logging"])
     {
         LogLevelChecks.Run();
@@ -125,6 +131,7 @@ try
     SettingsChecks.Run();
     GroupChecks.Run();
     await LogicThreadChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+    await LogicAsyncChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
     await IdGeneratorLifecycleChecks.RunAsync();
     await IdGeneratorChecks.RunAsync();
     new RpcChecks(services).CheckTransportBoundary();
