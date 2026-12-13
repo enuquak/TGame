@@ -19,7 +19,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
         counts[ProcessType.RouterSvr] = 2;
         var startup = new ServerGroup(counts);
         var node = new ServerNode(new ServerProcess(ProcessType.BaseSvr, 1), TestNodes.LoadConfiguration(),
-            startup, services.ZooKeeper, services.Ids, services.Log);
+            startup, services.ZooKeeper, services.IdGenerator, services.Log);
         var router1Stream = new FrameStream();
         var router2Stream = new FrameStream();
         var databaseStream = new FrameStream();
@@ -27,7 +27,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
         var router1 = Open(node, ProcessType.RouterSvr, router1Stream, lifetime.Token);
         var database = Open(node, ProcessType.DBMgrSvr, databaseStream, lifetime.Token);
         var secondRouter = new ServerProcess(ProcessType.RouterSvr, 2);
-        var router2 = node.RunLinkAsync(secondRouter, services.Ids.GenId(), router2Stream, router2Stream, lifetime.Token);
+        var router2 = node.RunLinkAsync(secondRouter, services.IdGenerator.GenId(), router2Stream, router2Stream, lifetime.Token);
         Task recovered = Task.CompletedTask;
         try
         {
@@ -78,7 +78,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
         var counts = Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
         counts[ProcessType.RouterSvr] = 0;
         var node = new ServerNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration(),
-            new ServerGroup(counts), services.ZooKeeper, services.Ids, services.Log);
+            new ServerGroup(counts), services.ZooKeeper, services.IdGenerator, services.Log);
         Check(node.Ready && node.FirstLinks.IsCompletedSuccessfully, "A zero minimum blocked startup.");
         var stream = new FrameStream();
         var connection = Open(node, ProcessType.RouterSvr, stream, stop);
@@ -115,7 +115,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
         unreadyStream.Input.Writer.TryWrite(TestNodes.Hello(peer));
         try
         {
-            await node.AcceptConnectAsync(peer.Name, services.Ids.GenId(), unreadyStream, unreadyStream, stop);
+            await node.AcceptConnectAsync(peer.Name, services.IdGenerator.GenId(), unreadyStream, unreadyStream, stop);
             throw new Exception("An initializing receiver accepted an incoming Hello.");
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable)
@@ -132,7 +132,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
             Check(node.Ready, "LoginSvr did not become ready before the incoming handshake.");
 
             var stream = new FrameStream();
-            incoming = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, lifetime.Token, replyToHello: true);
+            incoming = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, lifetime.Token, replyToHello: true);
             routerStream.Input.Writer.Complete();
             await router.WaitAsync(stop);
             Check(node.Ready, "Losing RouterSvr revoked LoginSvr startup readiness.");
@@ -145,7 +145,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
 
             var nextStream = new FrameStream();
             nextStream.Input.Writer.TryWrite(TestNodes.Hello(peer));
-            incoming = node.RunLinkAsync(peer, services.Ids.GenId(), nextStream, nextStream, lifetime.Token, replyToHello: true);
+            incoming = node.RunLinkAsync(peer, services.IdGenerator.GenId(), nextStream, nextStream, lifetime.Token, replyToHello: true);
             var nextHello = await nextStream.Output.Reader.ReadAsync(stop);
             Check(nextHello.Hello == node.Name, "A new incoming connection was rejected after all dependencies disconnected.");
         }
@@ -160,7 +160,7 @@ internal sealed class StartupReadinessChecks(TestServices services)
     {
         var peer = new ServerProcess(type, 1);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
-        return node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);
+        return node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, stop);
     }
 
     private static async Task StopAsync(params Task[] connections)

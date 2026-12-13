@@ -1,0 +1,45 @@
+using Google.Protobuf.WellKnownTypes;
+using TGame;
+using TGame.Server.Engine;
+using TGame.Transport;
+
+internal static class EntityRouterRegistryManagerTransportChecks
+{
+    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    {
+        var router = new ServerProcess(ProcessType.RouterSvr, 1);
+        var host = new ServerProcess(ProcessType.BaseSvr, 1);
+        var node = services.CreateNode(router, TestNodes.LoadConfiguration());
+        const long zkNodeCreationId = 23;
+        var registry = new EntityRouterRegistryManager((process, _) => Task.FromResult<long?>(process == host ? zkNodeCreationId : null));
+        registry.Bind(node.Methods);
+
+        var stream = new FrameStream();
+        stream.Input.Writer.TryWrite(TestNodes.Hello(host));
+        var link = node.RunLinkAsync(host, "1", stream, stream, stop, zkNodeCreationId: zkNodeCreationId);
+        try
+        {
+            var registration = new EntityRegistration { EntityId = "12", RegistrationId = "13" };
+            stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
+            var response = await stream.Output.Reader.ReadAsync(stop);
+            PeerLink.ReadReply<Empty>(response.Reply);
+            var expected = new EntityRegistrationInfo(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
+            if (response.Reply.RequestId != "2" || await registry.FindEntityRegistrationAsync("12", stop) != expected)
+            {
+                throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
+            }
+
+            stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = "12", RegistrationId = "13" }, "3"));
+            PeerLink.ReadReply<Empty>((await stream.Output.Reader.ReadAsync(stop)).Reply);
+            if (await registry.FindEntityRegistrationAsync("12", stop) is not null)
+            {
+                throw new Exception("The withdrawal did not reach the router.");
+            }
+        }
+        finally
+        {
+            stream.Input.Writer.TryComplete();
+            await link.WaitAsync(stop);
+        }
+    }
+}

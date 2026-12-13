@@ -63,11 +63,16 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     log.OpenServer(process);
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"ZK 实例身份 {process.Name} 已占用，类型连接配置已加载");
 
-    var ids = app.Services.GetRequiredService<IdGenerator>();
-    await ids.InitializeAsync();
+    var idGenerator = app.Services.GetRequiredService<IdGenerator>();
+    await idGenerator.InitializeAsync();
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
 
     var node = app.Services.GetRequiredService<ServerNode>();
+    if (process.Type == ProcessType.RouterSvr)
+    {
+        app.Services.GetRequiredService<EntityRouterRegistryManager>().Bind(node.Methods);
+    }
+
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
 
     var logicThread = app.Services.GetRequiredService<LogicThread>();

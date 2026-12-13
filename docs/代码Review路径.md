@@ -47,7 +47,7 @@
 - [x] [ServerConfiguration.cs](../code/server/engine/configuration/ServerConfiguration.cs) 通过 `GetDialTargets` 和 `Dials` 查询主动连接方向，用 `ValidateAcyclic` 检查启动依赖是否有环。
 - [x] [ZooKeeperProxy.cs](../code/server/engine/ZooKeeperProxy.cs)、[ZooKeeperSession.cs](../code/server/engine/ZooKeeperSession.cs)：空地址占号、地址发布、成员快照和 Watch、身份校验、`SessionLost` 与释放已随本轮计划基本读完。空地址节点不参与拨号，但可证明主动方持有实例身份。`EnsurePathAsync` 负责公共根目录，`TryCreateEphemeralAsync` 复用抢占步骤，`ReadDiscoveredProcessAsync` 处理单条发现记录；进程编号与 worker 编号仍各自管理申请范围和时序。
 - [x] [ServerNode.Discovery.cs](../code/server/engine/ServerNode.Discovery.cs)：用户于 2026-11-20 确认读完。成员新增、离开、地址变化和同名重建会取消旧任务并按快照收敛；首次达标后仍持续发现和维护全部匹配实例，门槛为 `0` 的目标也参与连接。
-- [x] [DiscoveredProcess.cs](../code/server/engine/DiscoveredProcess.cs)：值比较与 `Generation` 的来源，关联 ZooKeeper 节点 `czxid` 和发现层的任务替换。
+- [x] [DiscoveredProcess.cs](../code/server/engine/DiscoveredProcess.cs)：值比较与 `ZkNodeCreationId` 的来源，关联 ZooKeeper 占号临时节点的 `czxid` 和发现层的任务替换。
 - [x] [LinkService.cs](../code/server/engine/LinkService.cs)：只读取 `peer`、`link` 元数据并交接；静态方向、占号与就绪校验在 `AcceptConnectAsync`，主动入口在 `ConnectAsync`。
 - [x] [TransportProtocol.cs](../code/server/engine/TransportProtocol.cs)：辅助类型阶段基本读完，元数据键的统一声明按需回查。
 - [x] [ServerNode.cs](../code/server/engine/ServerNode.cs)：沿连接维护、拨号、握手和读循环看成功与失败分支；`RunLinkAsync` 管理握手与连接登记/注销，`RunTransportAsync` 管理收发与取消协调；断线时清理连接、结束等待项，首次完成的就绪状态保持不变；重新连接后恢复对应通信。

@@ -19,16 +19,16 @@ public partial class ServerNode
     private readonly ConcurrentDictionary<ServerProcess, PeerLink> links = new();
 
     private readonly GameLog log;
-    private readonly IdGenerator ids;
+    private readonly IdGenerator idGenerator;
     private readonly ServerGroup startup;
     private readonly ZooKeeperProxy zooKeeper;
     private readonly ServerConfiguration configuration;
 
     public ServerNode(ServerProcess process, ServerConfiguration configuration, ServerGroup startup, ZooKeeperProxy zooKeeper,
-        IdGenerator ids, GameLog log)
+        IdGenerator idGenerator, GameLog log)
     {
         this.log = log;
-        this.ids = ids;
+        this.idGenerator = idGenerator;
         this.zooKeeper = zooKeeper;
         this.configuration = configuration;
         this.startup = startup;
@@ -39,6 +39,7 @@ public partial class ServerNode
     }
 
     public string Name => process.Name;
+    public PeerRpcMethods Methods { get; } = new();
 
     public Task FirstLinks => firstLinks.Task;
     public string Role => process.Role;
@@ -73,7 +74,7 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to {peer.Name}."));
         }
 
-        return link.CallAsync<TReply>(request, ids.GenId(), stop);
+        return link.CallAsync<TReply>(request, idGenerator.GenId(), stop);
     }
 
     private Frame CreateHello() => new() { Hello = Name };
@@ -126,13 +127,14 @@ public partial class ServerNode
 
     private async Task ConnectAsync(DiscoveredProcess peer, CancellationToken stop)
     {
-        var id = ids.GenId();
+        var id = idGenerator.GenId();
         using var channel = GrpcChannel.ForAddress(peer.Address);
         var headers = new Metadata { { TransportProtocol.PeerHeader, Name }, { TransportProtocol.LinkHeader, id } };
 
         using var call = new ServerLink.ServerLinkClient(channel).Connect(headers, cancellationToken: stop);
         await call.RequestStream.WriteAsync(CreateHello(), stop);
-        await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop);
+        await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop,
+            zkNodeCreationId: peer.ZkNodeCreationId);
     }
 
     public async Task AcceptConnectAsync(string peer, string id, IAsyncStreamReader<Frame> input,
@@ -150,16 +152,18 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }
 
-        if (!await zooKeeper.IsProcessClaimedAsync(peerProcess, stop))
+        var zkNodeCreationId = await zooKeeper.GetZkNodeCreationIdAsync(peerProcess, stop);
+        if (zkNodeCreationId is null)
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "Peer identity is not claimed."));
         }
 
-        await RunLinkAsync(peerProcess, id, input, output, stop, replyToHello: true);
+        await RunLinkAsync(peerProcess, id, input, output, stop,
+            replyToHello: true, zkNodeCreationId: zkNodeCreationId.Value);
     }
 
     internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,
-        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false)
+        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long zkNodeCreationId = 0)
     {
         var peerName = peer.Name;
         if (!await input.MoveNext(stop) || input.Current.Hello != peerName)
@@ -190,7 +194,7 @@ public partial class ServerNode
                 TryCompleteFirstLinks();
             }
 
-            await RunTransportAsync(link, input, stop);
+            await RunTransportAsync(new PeerIdentity(peer, zkNodeCreationId), link, input, stop);
         }
         finally
         {
@@ -204,7 +208,7 @@ public partial class ServerNode
         }
     }
 
-    private static async Task RunTransportAsync(PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
+    private async Task RunTransportAsync(PeerIdentity peer, PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
     {
         // 请求输出与接收分开，写入回包时仍可接收当前连接上的响应。
         using var transport = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -237,17 +241,7 @@ public partial class ServerNode
         {
             await foreach (var frame in queue.Reader.ReadAllAsync(transport.Token))
             {
-                var request = frame.Request;
-                PeerLink.ValidateEnvelope(request.RequestId, request.Payload);
-                var reply = new RpcReply
-                {
-                    RequestId = request.RequestId,
-                    Error = new RpcError
-                    {
-                        StatusCode = (int)StatusCode.Unimplemented,
-                        Detail = "This process does not handle RPC requests."
-                    }
-                };
+                var reply = await Methods.DispatchAsync(peer, frame.Request, transport.Token);
                 await link.WriteAsync(new Frame { Reply = reply }, transport.Token);
             }
         }

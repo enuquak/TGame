@@ -16,9 +16,9 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
     public async Task RunAsync(CancellationToken stop)
     {
         var configuration = TestNodes.LoadConfiguration();
-        var first = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), services.Ids);
-        var second = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2), services.Ids);
-        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 3), services.Ids, rejectFirst: true);
+        var first = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), services.IdGenerator);
+        var second = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2), services.IdGenerator);
+        var third = new DiscoveryPeer(ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 3), services.IdGenerator, rejectFirst: true);
         await using var firstApp = await StartAsync(first, stop);
         await using var secondApp = await StartAsync(second, stop);
         await using var thirdApp = await StartAsync(third, stop);
@@ -30,7 +30,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
         var counts = System.Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
         counts[ProcessType.RouterSvr] = 2;
         var node = new ServerNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration, new ServerGroup(counts),
-            services.ZooKeeper, services.Ids, services.Log);
+            services.ZooKeeper, services.IdGenerator, services.Log);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var maintenance = node.MaintainConnectionsAsync(changes.Reader.ReadAllAsync(lifetime.Token), lifetime.Token);
         try
@@ -67,7 +67,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
                 throw new Exception("Removing a redundant RouterSvr revoked readiness.");
             }
 
-            changes.Writer.TryWrite([router2 with { Generation = 3 }]);
+            changes.Writer.TryWrite([router2 with { ZkNodeCreationId = 3 }]);
             await extra.Closed.Task.WaitAsync(stop);
             var replacement = await second.Connections.Reader.ReadAsync(stop);
             await replacement.Handshaken.Task.WaitAsync(stop);
@@ -138,7 +138,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
     }
 }
 
-internal sealed class DiscoveryPeer(string name, IdGenerator ids, bool rejectFirst = false) : ServerLink.ServerLinkBase
+internal sealed class DiscoveryPeer(string name, IdGenerator idGenerator, bool rejectFirst = false) : ServerLink.ServerLinkBase
 {
     internal sealed class Connection
     {
@@ -159,7 +159,7 @@ internal sealed class DiscoveryPeer(string name, IdGenerator ids, bool rejectFir
             }
 
             await output.WriteAsync(new Frame { Hello = name }, context.CancellationToken);
-            var requestId = ids.GenId();
+            var requestId = idGenerator.GenId();
             await output.WriteAsync(RpcFrames.Request(new Empty(), requestId), context.CancellationToken);
             Connections.Writer.TryWrite(connection);
             await foreach (var frame in input.ReadAllAsync(context.CancellationToken))

@@ -139,10 +139,11 @@ internal static class ZooKeeperProxyChecks
                 await Until(items => items.Count == 2);
                 await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
                 await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1"));
-                long generation = discovery.Current.Single(peer => peer.Process.Name == "SceneSvr1").Generation;
+                long zkNodeCreationId = discovery.Current.Single(peer => peer.Process.Name == "SceneSvr1").ZkNodeCreationId;
                 await owner.deleteAsync(scenePath).WaitAsync(stop);
                 await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1" && peer.Generation != generation));
+                await Until(items => items.Any(peer =>
+                    peer.Process.Name == "SceneSvr1" && peer.ZkNodeCreationId != zkNodeCreationId));
                 await owner.setDataAsync(scenePath, Encoding.UTF8.GetBytes(ReplacementAddress)).WaitAsync(stop);
                 await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1" && peer.Address == ReplacementAddress));
                 await owner.deleteAsync(scenePath).WaitAsync(stop);

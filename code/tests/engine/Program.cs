@@ -24,6 +24,18 @@ try
         return 0;
     }
 
+    if (args is ["--logic-async"])
+    {
+        await LogicAsyncChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        return 0;
+    }
+
+    if (args is ["--entity-manager"])
+    {
+        await EntityManagerChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        return 0;
+    }
+
     if (args is ["--logging"])
     {
         LogLevelChecks.Run();
@@ -31,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--router-ownership"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await EntityRouterRegistryManagerChecks.RunAsync(timeout.Token);
+        await EntityRouterRegistryManagerTransportChecks.RunAsync(services, timeout.Token);
+        return 0;
+    }
+
     if (args is ["--configuration"])
     {
         ServerConfigurationChecks.Run(services);
@@ -52,7 +72,7 @@ try
 
     if (args is ["--id-zookeeper", var idConfig])
     {
-        await services.Ids.InitializeAsync();
+        await services.IdGenerator.InitializeAsync();
         await IdGeneratorChecks.RunZooKeeperAsync(idConfig, services);
         return 0;
     }
@@ -79,7 +99,7 @@ try
     }
 
     // 内存检查共用一个进程内生成器，不向真实服务器组发布 ID。
-    await services.Ids.InitializeAsync();
+    await services.IdGenerator.InitializeAsync();
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(
         args is ["--startup-publication"] ? ExternalTimeoutSeconds : TestTimeoutSeconds));
     var stop = deadline.Token;
@@ -125,6 +145,7 @@ try
     SettingsChecks.Run();
     GroupChecks.Run();
     await LogicThreadChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+    await LogicAsyncChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
     await IdGeneratorLifecycleChecks.RunAsync();
     await IdGeneratorChecks.RunAsync();
     new RpcChecks(services).CheckTransportBoundary();

@@ -65,7 +65,7 @@ internal static class IdGeneratorChecks
     {
         var configured = IdGeneratorOptions.Load(configPath);
         var zooKeeperOptions = ZooKeeperProxyChecks.LoadOptions();
-        var root = configured.WorkerRootPath + "-checks/" + services.Ids.GenId();
+        var root = configured.WorkerRootPath + "-checks/" + services.IdGenerator.GenId();
         var options = new IdGeneratorOptions
         {
             WorkerRootPath = root

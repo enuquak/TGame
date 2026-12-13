@@ -24,13 +24,13 @@ internal static class IocChecks
         Check(ReferenceEquals(firstLog, firstLogLifetime), "The container replaced the startup logger.");
         Check(!ReferenceEquals(firstLog, secondLog), "Independent containers share a logger.");
 
-        var firstIds = first.GetRequiredService<IdGenerator>();
-        var secondIds = second.GetRequiredService<IdGenerator>();
-        await firstIds.InitializeAsync();
-        await secondIds.InitializeAsync();
-        Check(ReferenceEquals(firstIds, first.GetRequiredService<IdGenerator>()), "ID service is not shared within its container.");
-        Check(!ReferenceEquals(firstIds, secondIds), "Independent containers share an ID generator.");
-        Check(firstIds.GenId() != secondIds.GenId(), "Different worker instances generated the same ID.");
+        var firstIdGenerator = first.GetRequiredService<IdGenerator>();
+        var secondIdGenerator = second.GetRequiredService<IdGenerator>();
+        await firstIdGenerator.InitializeAsync();
+        await secondIdGenerator.InitializeAsync();
+        Check(ReferenceEquals(firstIdGenerator, first.GetRequiredService<IdGenerator>()), "ID service is not shared within its container.");
+        Check(!ReferenceEquals(firstIdGenerator, secondIdGenerator), "Independent containers share an ID generator.");
+        Check(firstIdGenerator.GenId() != secondIdGenerator.GenId(), "Different worker instances generated the same ID.");
 
         var firstZk = first.GetRequiredService<ZooKeeperProxy>();
         var secondZk = second.GetRequiredService<ZooKeeperProxy>();
@@ -43,14 +43,14 @@ internal static class IocChecks
         Check(ReferenceEquals(firstNode, first.GetRequiredService<ServerNode>()), "Node is not shared within its container.");
 
         await first.DisposeAsync();
-        Expect<ObjectDisposedException>(() => firstIds.GenId());
+        Expect<ObjectDisposedException>(() => firstIdGenerator.GenId());
         await ExpectAsync<ObjectDisposedException>(() => firstZk.InitializeAsync());
-        Check(IdText.IsValid(secondIds.GenId()), "Disposing one container invalidated another container's ID service.");
+        Check(IdText.IsValid(secondIdGenerator.GenId()), "Disposing one container invalidated another container's ID service.");
         using var cancelled = new CancellationTokenSource();
         cancelled.Cancel();
         await ExpectAsync<OperationCanceledException>(() => secondZk.InitializeAsync(cancelled.Token));
         await first.DisposeAsync();
-        Check(IdText.IsValid(secondIds.GenId()), "Repeated disposal invalidated another container.");
+        Check(IdText.IsValid(secondIdGenerator.GenId()), "Repeated disposal invalidated another container.");
 
         var originalError = Console.Error;
         using var error = new StringWriter();
@@ -85,7 +85,7 @@ internal static class IocChecks
         Console.WriteLine("PASS actual IoC registrations, shared instances, independent containers, asynchronous disposal and startup error logging.");
     }
 
-    private static ServiceProvider CreateProvider(GameLog log, int workerId)
+    internal static ServiceProvider CreateProvider(GameLog log, int workerId)
     {
         var services = ProcessRegistrations(log);
         services.AddSingleton(new ServerProcess(ProcessType.RouterSvr, workerId));
