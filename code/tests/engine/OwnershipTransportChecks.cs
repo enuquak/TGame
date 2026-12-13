@@ -23,14 +23,14 @@ internal static class OwnershipTransportChecks
             stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
             var response = await stream.Output.Reader.ReadAsync(stop);
             PeerLink.ReadReply<Empty>(response.Reply);
-            if (response.Reply.RequestId != "2" || await ownership.ResolveAsync("12", stop) != new PeerIdentity(owner, generation))
+            if (response.Reply.RequestId != "2" || await ownership.FindEntityOwnerAsync("12", stop) != new PeerIdentity(owner, generation))
             {
                 throw new Exception("The transport lost the registering peer or its ZooKeeper generation.");
             }
 
             stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = "12", RegistrationId = "13" }, "3"));
             PeerLink.ReadReply<Empty>((await stream.Output.Reader.ReadAsync(stop)).Reply);
-            if (await ownership.ResolveAsync("12", stop) is not null)
+            if (await ownership.FindEntityOwnerAsync("12", stop) is not null)
             {
                 throw new Exception("The withdrawal did not reach the router.");
             }

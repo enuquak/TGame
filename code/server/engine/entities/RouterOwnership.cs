@@ -93,7 +93,7 @@ public sealed class RouterOwnership
         return new Empty();
     }
 
-    internal async Task<PeerIdentity?> ResolveAsync(string id, CancellationToken stop)
+    internal async Task<PeerIdentity?> FindEntityOwnerAsync(string id, CancellationToken stop)
     {
         ValidateId(id, nameof(id));
         while (true)

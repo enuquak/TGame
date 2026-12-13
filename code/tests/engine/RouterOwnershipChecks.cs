@@ -32,7 +32,7 @@ internal static class RouterOwnershipChecks
         var next = new EntityRegistration { EntityId = first.EntityId, RegistrationId = "202" };
         var removeFirst = new EntityWithdrawal { EntityId = first.EntityId, RegistrationId = first.RegistrationId };
         var removeNext = new EntityWithdrawal { EntityId = next.EntityId, RegistrationId = next.RegistrationId };
-        Task<PeerIdentity?> Resolve() => router.ResolveAsync(first.EntityId, stop);
+        Task<PeerIdentity?> FindEntityOwnerAsync() => router.FindEntityOwnerAsync(first.EntityId, stop);
 
         await ExpectStatusAsync(StatusCode.InvalidArgument, router.RegisterAsync(owner, new EntityRegistration(), stop));
         await router.RegisterAsync(owner, first, stop);
@@ -49,28 +49,28 @@ internal static class RouterOwnershipChecks
         {
         }
 
-        await ExpectOwnerAsync(Resolve(), owner);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), owner);
         await router.WithdrawAsync(owner, removeFirst, stop);
         await router.WithdrawAsync(owner, removeFirst, stop);
-        await ExpectOwnerAsync(Resolve(), null);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), null);
         await router.RegisterAsync(owner, next, stop);
         await router.WithdrawAsync(owner, removeFirst, stop);
-        await ExpectOwnerAsync(Resolve(), owner);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), owner);
 
         generations[owner.Process] = restarted.Generation;
         await router.RegisterAsync(restarted, next, stop);
         await ExpectStatusAsync(StatusCode.Unavailable, router.RegisterAsync(owner, next, stop));
         await ExpectStatusAsync(StatusCode.Unavailable, router.WithdrawAsync(owner, removeNext, stop));
-        await ExpectOwnerAsync(Resolve(), restarted);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), restarted);
 
         generations.Remove(owner.Process);
         await ExpectStatusAsync(StatusCode.Unavailable, router.RegisterAsync(restarted, next, stop));
         await router.RegisterAsync(other, first, stop);
-        await ExpectOwnerAsync(Resolve(), other);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), other);
         generations.Remove(other.Process);
-        await ExpectOwnerAsync(Resolve(), null);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), null);
         var readsAfterExpiry = reads;
-        await ExpectOwnerAsync(Resolve(), null);
+        await ExpectOwnerAsync(FindEntityOwnerAsync(), null);
         if (reads != readsAfterExpiry)
         {
             throw new Exception("Resolving an expired entry left its registration in the router.");
@@ -93,7 +93,7 @@ internal static class RouterOwnershipChecks
         answer = oldSession.Task;
         var lateRegistration = router.RegisterAsync(owner, registration, stop);
         answer = expired.Task;
-        var lateLookup = router.ResolveAsync(registration.EntityId, stop);
+        var lateLookup = router.FindEntityOwnerAsync(registration.EntityId, stop);
         answer = Task.FromResult<long?>(restarted.Generation);
         try
         {
@@ -107,7 +107,7 @@ internal static class RouterOwnershipChecks
 
         await ExpectStatusAsync(StatusCode.Unavailable, lateRegistration);
         await ExpectOwnerAsync(lateLookup, restarted);
-        await ExpectOwnerAsync(router.ResolveAsync(registration.EntityId, stop), restarted);
+        await ExpectOwnerAsync(router.FindEntityOwnerAsync(registration.EntityId, stop), restarted);
     }
 
     private static async Task ExpectStatusAsync(StatusCode expected, Task operation)
