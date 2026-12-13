@@ -43,6 +43,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--router-ownership"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await RouterOwnershipChecks.RunAsync(timeout.Token);
+        await OwnershipTransportChecks.RunAsync(services, timeout.Token);
+        return 0;
+    }
+
     if (args is ["--configuration"])
     {
         ServerConfigurationChecks.Run(services);

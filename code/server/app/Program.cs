@@ -68,6 +68,11 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
 
     var node = app.Services.GetRequiredService<ServerNode>();
+    if (process.Type == ProcessType.RouterSvr)
+    {
+        app.Services.GetRequiredService<RouterOwnership>().Bind(node.Methods);
+    }
+
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
 
     var logicThread = app.Services.GetRequiredService<LogicThread>();

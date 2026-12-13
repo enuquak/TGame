@@ -232,23 +232,26 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop)
+    public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop) =>
+        await GetProcessGenerationAsync(name, stop).ConfigureAwait(false) is not null;
+
+    public async Task<long?> GetProcessGenerationAsync(string name, CancellationToken stop)
     {
         if (!ServerProcess.TryParse(name, out var process))
         {
             session.CheckActive();
-            return false;
+            return null;
         }
 
-        return await IsProcessClaimedAsync(process, stop).ConfigureAwait(false);
+        return await GetProcessGenerationAsync(process, stop).ConfigureAwait(false);
     }
 
-    internal async Task<bool> IsProcessClaimedAsync(ServerProcess process, CancellationToken stop)
+    internal async Task<long?> GetProcessGenerationAsync(ServerProcess process, CancellationToken stop)
     {
         session.CheckActive();
         var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);
         session.CheckActive();
-        return stat is not null && stat.getEphemeralOwner() != 0;
+        return stat is not null && stat.getEphemeralOwner() != 0 ? stat.getCzxid() : null;
     }
 
     private string ProcessPath(ServerProcess process) => $"{options.DiscoveryRoot}/{NodePrefix}{process.Name}";
