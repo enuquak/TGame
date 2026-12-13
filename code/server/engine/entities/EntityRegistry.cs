@@ -4,20 +4,20 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-public sealed class RouterOwnership
-{
-    private sealed record Registration(PeerIdentity Peer, string RegistrationId);
+internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string RegistrationId);
 
-    private readonly Dictionary<string, Registration> owners = new(StringComparer.Ordinal);
+public sealed class EntityRegistry
+{
+    private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
     private readonly Func<ServerProcess, CancellationToken, Task<long?>> getGeneration;
 
-    public RouterOwnership(ZooKeeperProxy zooKeeper)
+    public EntityRegistry(ZooKeeperProxy zooKeeper)
     {
         ArgumentNullException.ThrowIfNull(zooKeeper);
         getGeneration = zooKeeper.GetProcessGenerationAsync;
     }
 
-    internal RouterOwnership(Func<ServerProcess, CancellationToken, Task<long?>> getGeneration)
+    internal EntityRegistry(Func<ServerProcess, CancellationToken, Task<long?>> getGeneration)
     {
         ArgumentNullException.ThrowIfNull(getGeneration);
         this.getGeneration = getGeneration;
@@ -47,10 +47,10 @@ public sealed class RouterOwnership
 
             // 最后核验请求方。同名进程只有一个当前代际，这次读取也判定了同名旧归属是否失效。
             await RequireCurrentAsync(peer, stop).ConfigureAwait(false);
-            lock (owners)
+            lock (registrations)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(owners.GetValueOrDefault(id), observed))
+                if (!ReferenceEquals(registrations.GetValueOrDefault(id), observed))
                 {
                     // 等待 ZooKeeper 期间登记已变，旧的代际结果不能用于新记录。
                     continue;
@@ -66,7 +66,7 @@ public sealed class RouterOwnership
                     throw new RpcException(new Status(StatusCode.AlreadyExists, $"Entity {id} already has a live registration."));
                 }
 
-                owners[id] = new Registration(peer, registrationId);
+                registrations[id] = new EntityRegistrationInfo(peer, registrationId);
                 return new Empty();
             }
         }
@@ -80,20 +80,20 @@ public sealed class RouterOwnership
         ValidateId(registrationId, nameof(request.RegistrationId));
 
         await RequireCurrentAsync(peer, stop).ConfigureAwait(false);
-        lock (owners)
+        lock (registrations)
         {
             stop.ThrowIfCancellationRequested();
-            var current = owners.GetValueOrDefault(id);
+            var current = registrations.GetValueOrDefault(id);
             if (current?.Peer == peer && current.RegistrationId == registrationId)
             {
-                owners.Remove(id);
+                registrations.Remove(id);
             }
         }
 
         return new Empty();
     }
 
-    internal async Task<PeerIdentity?> FindEntityOwnerAsync(string id, CancellationToken stop)
+    internal async Task<EntityRegistrationInfo?> FindEntityRegistrationAsync(string id, CancellationToken stop)
     {
         ValidateId(id, nameof(id));
         while (true)
@@ -106,30 +106,30 @@ public sealed class RouterOwnership
             }
 
             var isCurrent = await IsCurrentAsync(observed.Peer, stop).ConfigureAwait(false);
-            lock (owners)
+            lock (registrations)
             {
                 stop.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(owners.GetValueOrDefault(id), observed))
+                if (!ReferenceEquals(registrations.GetValueOrDefault(id), observed))
                 {
                     continue;
                 }
 
                 if (isCurrent)
                 {
-                    return observed.Peer;
+                    return observed;
                 }
 
-                owners.Remove(id);
+                registrations.Remove(id);
                 return null;
             }
         }
     }
 
-    private Registration? Find(string id)
+    private EntityRegistrationInfo? Find(string id)
     {
-        lock (owners)
+        lock (registrations)
         {
-            return owners.GetValueOrDefault(id);
+            return registrations.GetValueOrDefault(id);
         }
     }
 
