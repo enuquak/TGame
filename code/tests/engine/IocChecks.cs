@@ -85,7 +85,7 @@ internal static class IocChecks
         Console.WriteLine("PASS actual IoC registrations, shared instances, independent containers, asynchronous disposal and startup error logging.");
     }
 
-    private static ServiceProvider CreateProvider(GameLog log, int workerId)
+    internal static ServiceProvider CreateProvider(GameLog log, int workerId)
     {
         var services = ProcessRegistrations(log);
         services.AddSingleton(new ServerProcess(ProcessType.RouterSvr, workerId));

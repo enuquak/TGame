@@ -30,6 +30,12 @@ try
         return 0;
     }
 
+    if (args is ["--entity-manager"])
+    {
+        await EntityManagerChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        return 0;
+    }
+
     if (args is ["--logging"])
     {
         LogLevelChecks.Run();
