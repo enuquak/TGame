@@ -9,18 +9,18 @@ internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string Registra
 public sealed class EntityRegistry
 {
     private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
-    private readonly Func<ServerProcess, CancellationToken, Task<long?>> getGeneration;
+    private readonly Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId;
 
     public EntityRegistry(ZooKeeperProxy zooKeeper)
     {
         ArgumentNullException.ThrowIfNull(zooKeeper);
-        getGeneration = zooKeeper.GetProcessGenerationAsync;
+        getZkNodeCreationId = zooKeeper.GetZkNodeCreationIdAsync;
     }
 
-    internal EntityRegistry(Func<ServerProcess, CancellationToken, Task<long?>> getGeneration)
+    internal EntityRegistry(Func<ServerProcess, CancellationToken, Task<long?>> getZkNodeCreationId)
     {
-        ArgumentNullException.ThrowIfNull(getGeneration);
-        this.getGeneration = getGeneration;
+        ArgumentNullException.ThrowIfNull(getZkNodeCreationId);
+        this.getZkNodeCreationId = getZkNodeCreationId;
     }
 
     public void Bind(PeerRpcMethods methods)
@@ -144,9 +144,9 @@ public sealed class EntityRegistry
     private async Task<bool> IsCurrentAsync(PeerIdentity peer, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        var generation = await getGeneration(peer.Process, stop).ConfigureAwait(false);
+        var zkNodeCreationId = await getZkNodeCreationId(peer.Process, stop).ConfigureAwait(false);
         stop.ThrowIfCancellationRequested();
-        return generation == peer.Generation;
+        return zkNodeCreationId == peer.ZkNodeCreationId;
     }
 
     private static void ValidateId(string value, string field)

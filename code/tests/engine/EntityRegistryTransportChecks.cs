@@ -10,23 +10,23 @@ internal static class EntityRegistryTransportChecks
         var router = new ServerProcess(ProcessType.RouterSvr, 1);
         var host = new ServerProcess(ProcessType.BaseSvr, 1);
         var node = services.CreateNode(router, TestNodes.LoadConfiguration());
-        const long generation = 23;
-        var registry = new EntityRegistry((process, _) => Task.FromResult<long?>(process == host ? generation : null));
+        const long zkNodeCreationId = 23;
+        var registry = new EntityRegistry((process, _) => Task.FromResult<long?>(process == host ? zkNodeCreationId : null));
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();
         stream.Input.Writer.TryWrite(TestNodes.Hello(host));
-        var link = node.RunLinkAsync(host, "1", stream, stream, stop, generation: generation);
+        var link = node.RunLinkAsync(host, "1", stream, stream, stop, zkNodeCreationId: zkNodeCreationId);
         try
         {
             var registration = new EntityRegistration { EntityId = "12", RegistrationId = "13" };
             stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
             var response = await stream.Output.Reader.ReadAsync(stop);
             PeerLink.ReadReply<Empty>(response.Reply);
-            var expected = new EntityRegistrationInfo(new PeerIdentity(host, generation), registration.RegistrationId);
+            var expected = new EntityRegistrationInfo(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
             if (response.Reply.RequestId != "2" || await registry.FindEntityRegistrationAsync("12", stop) != expected)
             {
-                throw new Exception("The transport lost the registering peer or its ZooKeeper generation.");
+                throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
             }
 
             stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = "12", RegistrationId = "13" }, "3"));

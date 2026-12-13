@@ -67,7 +67,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
                 throw new Exception("Removing a redundant RouterSvr revoked readiness.");
             }
 
-            changes.Writer.TryWrite([router2 with { Generation = 3 }]);
+            changes.Writer.TryWrite([router2 with { ZkNodeCreationId = 3 }]);
             await extra.Closed.Task.WaitAsync(stop);
             var replacement = await second.Connections.Reader.ReadAsync(stop);
             await replacement.Handshaken.Task.WaitAsync(stop);

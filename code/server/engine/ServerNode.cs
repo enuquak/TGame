@@ -133,7 +133,8 @@ public partial class ServerNode
 
         using var call = new ServerLink.ServerLinkClient(channel).Connect(headers, cancellationToken: stop);
         await call.RequestStream.WriteAsync(CreateHello(), stop);
-        await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop, generation: peer.Generation);
+        await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop,
+            zkNodeCreationId: peer.ZkNodeCreationId);
     }
 
     public async Task AcceptConnectAsync(string peer, string id, IAsyncStreamReader<Frame> input,
@@ -151,17 +152,18 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }
 
-        var generation = await zooKeeper.GetProcessGenerationAsync(peerProcess, stop);
-        if (generation is null)
+        var zkNodeCreationId = await zooKeeper.GetZkNodeCreationIdAsync(peerProcess, stop);
+        if (zkNodeCreationId is null)
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "Peer identity is not claimed."));
         }
 
-        await RunLinkAsync(peerProcess, id, input, output, stop, replyToHello: true, generation: generation.Value);
+        await RunLinkAsync(peerProcess, id, input, output, stop,
+            replyToHello: true, zkNodeCreationId: zkNodeCreationId.Value);
     }
 
     internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,
-        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long generation = 0)
+        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long zkNodeCreationId = 0)
     {
         var peerName = peer.Name;
         if (!await input.MoveNext(stop) || input.Current.Hello != peerName)
@@ -192,7 +194,7 @@ public partial class ServerNode
                 TryCompleteFirstLinks();
             }
 
-            await RunTransportAsync(new PeerIdentity(peer, generation), link, input, stop);
+            await RunTransportAsync(new PeerIdentity(peer, zkNodeCreationId), link, input, stop);
         }
         finally
         {

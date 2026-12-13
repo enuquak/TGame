@@ -233,9 +233,9 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
     }
 
     public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop) =>
-        await GetProcessGenerationAsync(name, stop).ConfigureAwait(false) is not null;
+        await GetZkNodeCreationIdAsync(name, stop).ConfigureAwait(false) is not null;
 
-    public async Task<long?> GetProcessGenerationAsync(string name, CancellationToken stop)
+    public async Task<long?> GetZkNodeCreationIdAsync(string name, CancellationToken stop)
     {
         if (!ServerProcess.TryParse(name, out var process))
         {
@@ -243,10 +243,10 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
             return null;
         }
 
-        return await GetProcessGenerationAsync(process, stop).ConfigureAwait(false);
+        return await GetZkNodeCreationIdAsync(process, stop).ConfigureAwait(false);
     }
 
-    internal async Task<long?> GetProcessGenerationAsync(ServerProcess process, CancellationToken stop)
+    internal async Task<long?> GetZkNodeCreationIdAsync(ServerProcess process, CancellationToken stop)
     {
         session.CheckActive();
         var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);

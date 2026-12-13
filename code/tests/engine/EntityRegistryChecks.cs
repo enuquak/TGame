@@ -9,11 +9,11 @@ internal static class EntityRegistryChecks
     {
         var host = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 1), 11);
         var other = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 2), 22);
-        var restarted = host with { Generation = host.Generation + 1 };
-        var generations = new Dictionary<ServerProcess, long?>
+        var restarted = host with { ZkNodeCreationId = host.ZkNodeCreationId + 1 };
+        var zkNodeCreationIds = new Dictionary<ServerProcess, long?>
         {
-            [host.Process] = host.Generation,
-            [other.Process] = other.Generation
+            [host.Process] = host.ZkNodeCreationId,
+            [other.Process] = other.ZkNodeCreationId
         };
         var reads = 0;
         using var cancelRead = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -25,7 +25,7 @@ internal static class EntityRegistryChecks
             }
 
             reads++;
-            return Task.FromResult(generations.GetValueOrDefault(process));
+            return Task.FromResult(zkNodeCreationIds.GetValueOrDefault(process));
         });
 
         var first = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
@@ -43,7 +43,7 @@ internal static class EntityRegistryChecks
         try
         {
             await registry.WithdrawAsync(host, removeFirst, cancelRead.Token);
-            throw new Exception("Withdrawal succeeded after its generation read was cancelled.");
+            throw new Exception("Withdrawal succeeded after its ZooKeeper node creation ID read was cancelled.");
         }
         catch (OperationCanceledException error) when (error.CancellationToken == cancelRead.Token)
         {
@@ -57,17 +57,17 @@ internal static class EntityRegistryChecks
         await registry.WithdrawAsync(host, removeFirst, stop);
         await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), host);
 
-        generations[host.Process] = restarted.Generation;
+        zkNodeCreationIds[host.Process] = restarted.ZkNodeCreationId;
         await registry.RegisterAsync(restarted, next, stop);
         await ExpectStatusAsync(StatusCode.Unavailable, registry.RegisterAsync(host, next, stop));
         await ExpectStatusAsync(StatusCode.Unavailable, registry.WithdrawAsync(host, removeNext, stop));
         await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), restarted);
 
-        generations.Remove(host.Process);
+        zkNodeCreationIds.Remove(host.Process);
         await ExpectStatusAsync(StatusCode.Unavailable, registry.RegisterAsync(restarted, next, stop));
         await registry.RegisterAsync(other, first, stop);
         await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), other);
-        generations.Remove(other.Process);
+        zkNodeCreationIds.Remove(other.Process);
         await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), null);
         var readsAfterExpiry = reads;
         await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), null);
@@ -83,7 +83,7 @@ internal static class EntityRegistryChecks
     private static async Task CheckDelayedReadsAsync(PeerIdentity host, PeerIdentity restarted,
         EntityRegistration registration, CancellationToken stop)
     {
-        var answer = Task.FromResult<long?>(host.Generation);
+        var answer = Task.FromResult<long?>(host.ZkNodeCreationId);
         var registry = new EntityRegistry((_, token) => answer.WaitAsync(token));
         await registry.RegisterAsync(host, registration, stop);
 
@@ -94,14 +94,14 @@ internal static class EntityRegistryChecks
         var lateRegistration = registry.RegisterAsync(host, registration, stop);
         answer = expired.Task;
         var lateLookup = registry.FindEntityRegistrationAsync(registration.EntityId, stop);
-        answer = Task.FromResult<long?>(restarted.Generation);
+        answer = Task.FromResult<long?>(restarted.ZkNodeCreationId);
         try
         {
             await registry.RegisterAsync(restarted, registration, stop);
         }
         finally
         {
-            oldSession.TrySetResult(host.Generation);
+            oldSession.TrySetResult(host.ZkNodeCreationId);
             expired.TrySetResult(null);
         }
 

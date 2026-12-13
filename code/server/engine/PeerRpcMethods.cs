@@ -6,7 +6,8 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-public sealed record PeerIdentity(ServerProcess Process, long Generation)
+// 占号临时节点的创建事务 ID（czxid）可区分同名进程的不同启动。
+public sealed record PeerIdentity(ServerProcess Process, long ZkNodeCreationId)
 {
     public string Name => Process.Name;
 }
