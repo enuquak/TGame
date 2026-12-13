@@ -29,20 +29,20 @@ internal static class EntityManagerChecks
 
         await first.GetRequiredService<IdGenerator>().InitializeAsync();
         await second.GetRequiredService<IdGenerator>().InitializeAsync();
-        var firstLogic = first.GetRequiredService<LogicThread>();
-        var secondLogic = second.GetRequiredService<LogicThread>();
-        firstLogic.Start();
-        secondLogic.Start();
+        var firstLogicThread = first.GetRequiredService<LogicThread>();
+        var secondLogicThread = second.GetRequiredService<LogicThread>();
+        firstLogicThread.Start();
+        secondLogicThread.Start();
 
-        var pending = await firstLogic.InvokeAsync(() =>
+        var pending = await firstLogicThread.InvokeAsync(() =>
             Task.FromResult(firstManager.BeginCreation(id => new ProbeEntity(id))));
-        var activeId = await secondLogic.InvokeAsync(() =>
+        var activeId = await secondLogicThread.InvokeAsync(() =>
         {
             CheckActivationRejected(secondManager, pending);
             return Task.FromResult(CheckLifecycle(secondManager));
         });
 
-        await firstLogic.InvokeAsync(() =>
+        await firstLogicThread.InvokeAsync(() =>
         {
             if (firstManager.Find(activeId) is not null)
             {

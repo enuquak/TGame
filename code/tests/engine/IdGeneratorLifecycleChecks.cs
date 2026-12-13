@@ -6,7 +6,7 @@ using TGame.Server.Engine;
 internal static class IdGeneratorLifecycleChecks
 {
     private const int WorkerId = 42;
-    private const int ConcurrentIds = 5000;
+    private const int ConcurrentIdCount = 5000;
     private const int TestTimeoutSeconds = 5;
 
     public static async Task RunAsync()
@@ -39,37 +39,37 @@ internal static class IdGeneratorLifecycleChecks
         await ExpectAsync<OperationCanceledException>(() => preCancelled.InitializeAsync(cancelled.Token));
         Check(!invoked, "Pre-cancellation allocated a generator.");
 
-        var generator = new SnowflakeIdGenerator(WorkerId, TimeProvider.System);
-        var ids = new IdGenerator(_ => Task.FromResult(generator));
-        await using (ids)
+        var snowflakeGenerator = new SnowflakeIdGenerator(WorkerId, TimeProvider.System);
+        var idGenerator = new IdGenerator(_ => Task.FromResult(snowflakeGenerator));
+        await using (idGenerator)
         {
-            await ids.InitializeAsync(stop);
-            await ExpectAsync<InvalidOperationException>(() => ids.InitializeAsync(stop));
-            var generated = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-            Parallel.For(0, ConcurrentIds, _ => Check(generated.TryAdd(ids.GenId(), 0), "Shared generator produced duplicate IDs."));
+            await idGenerator.InitializeAsync(stop);
+            await ExpectAsync<InvalidOperationException>(() => idGenerator.InitializeAsync(stop));
+            var generatedIds = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
+            Parallel.For(0, ConcurrentIdCount, _ => Check(generatedIds.TryAdd(idGenerator.GenId(), 0), "Shared generator produced duplicate IDs."));
         }
 
-        Expect<ObjectDisposedException>(() => generator.GenId());
-        Expect<ObjectDisposedException>(() => ids.GenId());
-        await ids.DisposeAsync();
+        Expect<ObjectDisposedException>(() => snowflakeGenerator.GenId());
+        Expect<ObjectDisposedException>(() => idGenerator.GenId());
+        await idGenerator.DisposeAsync();
 
         var session = new ZooKeeperSession();
         session.StateChanged(Watcher.Event.KeeperState.SyncConnected);
-        var next = new SnowflakeIdGenerator(WorkerId, TimeProvider.System, session: session);
-        await using var nextIds = new IdGenerator(_ => Task.FromResult(next));
-        await nextIds.InitializeAsync(stop);
-        Check(IdText.IsValid(nextIds.GenId()), "The next instance did not initialize its generator.");
-        Check(ReferenceEquals(nextIds.LeaseLost, next.LeaseLost), "The service hid the active generator's lease supervision.");
-        await ids.DisposeAsync();
-        Check(IdText.IsValid(nextIds.GenId()), "Disposing another instance invalidated the active generator.");
+        var nextSnowflakeGenerator = new SnowflakeIdGenerator(WorkerId, TimeProvider.System, session: session);
+        await using var nextIdGenerator = new IdGenerator(_ => Task.FromResult(nextSnowflakeGenerator));
+        await nextIdGenerator.InitializeAsync(stop);
+        Check(IdText.IsValid(nextIdGenerator.GenId()), "The next instance did not initialize its generator.");
+        Check(ReferenceEquals(nextIdGenerator.LeaseLost, nextSnowflakeGenerator.LeaseLost), "The service hid the active generator's lease supervision.");
+        await idGenerator.DisposeAsync();
+        Check(IdText.IsValid(nextIdGenerator.GenId()), "Disposing another instance invalidated the active generator.");
         session.StateChanged(Watcher.Event.KeeperState.Disconnected);
-        await nextIds.LeaseLost.WaitAsync(stop);
-        Expect<InvalidOperationException>(() => nextIds.GenId());
+        await nextIdGenerator.LeaseLost.WaitAsync(stop);
+        Expect<InvalidOperationException>(() => nextIdGenerator.GenId());
         session.StateChanged(Watcher.Event.KeeperState.SyncConnected);
-        Expect<InvalidOperationException>(() => nextIds.GenId());
-        await nextIds.DisposeAsync();
-        Expect<ObjectDisposedException>(() => next.GenId());
-        Expect<ObjectDisposedException>(() => nextIds.GenId());
+        Expect<InvalidOperationException>(() => nextIdGenerator.GenId());
+        await nextIdGenerator.DisposeAsync();
+        Expect<ObjectDisposedException>(() => nextSnowflakeGenerator.GenId());
+        Expect<ObjectDisposedException>(() => nextIdGenerator.GenId());
 
         Console.WriteLine("PASS process ID instances: initialization failure, cancellation cleanup, isolation, 5000 IDs, lease supervision and disposal.");
     }

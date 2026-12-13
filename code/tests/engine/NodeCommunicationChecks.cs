@@ -19,7 +19,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
     {
         var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration());
         var stream = new FrameStream();
-        var id = services.Ids.GenId();
+        var id = services.IdGenerator.GenId();
         var gate = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 1);
         var router = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
 
@@ -41,7 +41,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
         var stream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
-        var running = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, lifetime.Token);
+        var running = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, lifetime.Token);
         try
         {
             await node.FirstLinks.WaitAsync(stop);
@@ -52,7 +52,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
             duplicateStream.Input.Writer.TryWrite(TestNodes.Hello(duplicate));
             duplicateStream.Input.Writer.Complete();
             await ExpectStatusAsync(StatusCode.AlreadyExists,
-                () => node.RunLinkAsync(duplicate, services.Ids.GenId(), duplicateStream, duplicateStream, stop));
+                () => node.RunLinkAsync(duplicate, services.IdGenerator.GenId(), duplicateStream, duplicateStream, stop));
 
             var request = new StringValue { Value = "payload" };
             var call = node.CallPeerAsync<StringValue>(duplicate, request, stop);
@@ -138,7 +138,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
         var peer = new ServerProcess(ProcessType.SceneSvr, 1);
         var stream = new FrameStream();
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
-        var running = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop, replyToHello: true);
+        var running = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, stop, replyToHello: true);
         try
         {
             var hello = await stream.Output.Reader.ReadAsync(stop);
@@ -146,7 +146,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
 
             for (var index = 0; index < 2; index++)
             {
-                var requestId = services.Ids.GenId();
+                var requestId = services.IdGenerator.GenId();
                 stream.Input.Writer.TryWrite(RpcFrames.Request(new Empty(), requestId));
                 var response = await stream.Output.Reader.ReadAsync(stop);
                 Check(response.Reply?.RequestId == requestId &&
@@ -179,7 +179,7 @@ internal sealed class NodeCommunicationChecks(TestServices services)
         stream.Input.Writer.TryWrite(TestNodes.Hello(new ServerProcess(ProcessType.RouterSvr, 2)));
         try
         {
-            await node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, stop);
+            await node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, stop);
             throw new Exception("A mismatched process identity completed its handshake.");
         }
         catch (IOException)

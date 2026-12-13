@@ -15,7 +15,7 @@ internal sealed class ProfileStore : IDisposable
     private const string CollectionName = "entity_profiles";
     private readonly string cacheKeyPrefix;
     private readonly GameLog log;
-    private readonly IdGenerator ids;
+    private readonly IdGenerator idGenerator;
     private const string EntityIdField = "_id";
     private const string DisplayNameField = "display_name";
     private const string TitleField = "title";
@@ -30,10 +30,10 @@ internal sealed class ProfileStore : IDisposable
     private readonly ConnectionMultiplexer redis;
     private readonly IMongoCollection<BsonDocument> summaries;
 
-    private ProfileStore(MongoClient mongo, ConnectionMultiplexer redis, ServerConfiguration settings, IdGenerator ids, GameLog log)
+    private ProfileStore(MongoClient mongo, ConnectionMultiplexer redis, ServerConfiguration settings, IdGenerator idGenerator, GameLog log)
     {
         this.log = log;
-        this.ids = ids;
+        this.idGenerator = idGenerator;
         cacheKeyPrefix = settings.Redis!.ProfileCachePrefix;
         this.mongo = mongo;
         this.redis = redis;
@@ -41,7 +41,7 @@ internal sealed class ProfileStore : IDisposable
         cache = redis.GetDatabase();
     }
 
-    public static async Task<ProfileStore> OpenAsync(ServerConfiguration settings, IdGenerator ids, GameLog log, CancellationToken stop)
+    public static async Task<ProfileStore> OpenAsync(ServerConfiguration settings, IdGenerator idGenerator, GameLog log, CancellationToken stop)
     {
         settings.ValidateProfileStorage();
         var mongoSettings = settings.Mongo!;
@@ -69,7 +69,7 @@ internal sealed class ProfileStore : IDisposable
 
             var redis = await ConnectionMultiplexer.ConnectAsync(options);
             log.Info(ServerLogEvents.InitStepCompleted, nameof(ProcessType.ProfileSvr), detail: "Redis 客户端初始化完成");
-            return new ProfileStore(mongo, redis, settings, ids, log);
+            return new ProfileStore(mongo, redis, settings, idGenerator, log);
         }
         catch
         {
@@ -98,7 +98,7 @@ internal sealed class ProfileStore : IDisposable
             // Reserve a cache miss before reading Mongo. A concurrent writer removes this
             // token, so the older reader cannot repopulate a key after invalidation.
             bool reserved = false;
-            RedisValue token = CacheReservationMarker + ids.GenId();
+            RedisValue token = CacheReservationMarker + idGenerator.GenId();
 
             try
             {

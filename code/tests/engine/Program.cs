@@ -64,7 +64,7 @@ try
 
     if (args is ["--id-zookeeper", var idConfig])
     {
-        await services.Ids.InitializeAsync();
+        await services.IdGenerator.InitializeAsync();
         await IdGeneratorChecks.RunZooKeeperAsync(idConfig, services);
         return 0;
     }
@@ -91,7 +91,7 @@ try
     }
 
     // 内存检查共用一个进程内生成器，不向真实服务器组发布 ID。
-    await services.Ids.InitializeAsync();
+    await services.IdGenerator.InitializeAsync();
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(
         args is ["--startup-publication"] ? ExternalTimeoutSeconds : TestTimeoutSeconds));
     var stop = deadline.Token;

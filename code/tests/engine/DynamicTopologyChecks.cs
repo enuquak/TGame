@@ -67,7 +67,7 @@ internal sealed class DynamicTopologyChecks(TestServices services)
             var stream = new FrameStream();
             stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
             streams[peer] = stream;
-            tasks[peer] = node.RunLinkAsync(peer, services.Ids.GenId(), stream, stream, lifetime.Token,
+            tasks[peer] = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, lifetime.Token,
                 replyToHello: node.AcceptsIncoming(peer));
         }
 

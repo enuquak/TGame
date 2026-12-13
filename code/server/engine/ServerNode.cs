@@ -19,16 +19,16 @@ public partial class ServerNode
     private readonly ConcurrentDictionary<ServerProcess, PeerLink> links = new();
 
     private readonly GameLog log;
-    private readonly IdGenerator ids;
+    private readonly IdGenerator idGenerator;
     private readonly ServerGroup startup;
     private readonly ZooKeeperProxy zooKeeper;
     private readonly ServerConfiguration configuration;
 
     public ServerNode(ServerProcess process, ServerConfiguration configuration, ServerGroup startup, ZooKeeperProxy zooKeeper,
-        IdGenerator ids, GameLog log)
+        IdGenerator idGenerator, GameLog log)
     {
         this.log = log;
-        this.ids = ids;
+        this.idGenerator = idGenerator;
         this.zooKeeper = zooKeeper;
         this.configuration = configuration;
         this.startup = startup;
@@ -73,7 +73,7 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to {peer.Name}."));
         }
 
-        return link.CallAsync<TReply>(request, ids.GenId(), stop);
+        return link.CallAsync<TReply>(request, idGenerator.GenId(), stop);
     }
 
     private Frame CreateHello() => new() { Hello = Name };
@@ -126,7 +126,7 @@ public partial class ServerNode
 
     private async Task ConnectAsync(DiscoveredProcess peer, CancellationToken stop)
     {
-        var id = ids.GenId();
+        var id = idGenerator.GenId();
         using var channel = GrpcChannel.ForAddress(peer.Address);
         var headers = new Metadata { { TransportProtocol.PeerHeader, Name }, { TransportProtocol.LinkHeader, id } };
 

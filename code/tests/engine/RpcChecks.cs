@@ -54,8 +54,8 @@ internal sealed class RpcChecks(TestServices services)
     {
         var stream = new FrameStream();
         var link = CreateLink(stream);
-        var firstId = services.Ids.GenId();
-        var secondId = services.Ids.GenId();
+        var firstId = services.IdGenerator.GenId();
+        var secondId = services.IdGenerator.GenId();
         var first = link.CallAsync<StringValue>(new Empty(), firstId, stop);
         var second = link.CallAsync<Int32Value>(new Empty(), secondId, stop);
         await stream.Output.Reader.ReadAsync(stop);
@@ -63,7 +63,7 @@ internal sealed class RpcChecks(TestServices services)
 
         await ThrowsAsync<InvalidDataException>(() => link.CallAsync<StringValue>(new Empty(), firstId, stop));
 
-        link.Receive(RpcFrames.Reply(new Empty(), services.Ids.GenId()).Reply);
+        link.Receive(RpcFrames.Reply(new Empty(), services.IdGenerator.GenId()).Reply);
         if (first.IsCompleted || second.IsCompleted)
         {
             throw new Exception("An unmatched reply completed another request.");
@@ -91,7 +91,7 @@ internal sealed class RpcChecks(TestServices services)
     {
         var stream = new FrameStream();
         var link = CreateLink(stream);
-        var requestId = services.Ids.GenId();
+        var requestId = services.IdGenerator.GenId();
         RpcRequest[] invalidRequests =
         [
             new() { RequestId = requestId },
@@ -118,7 +118,7 @@ internal sealed class RpcChecks(TestServices services)
     {
         var stream = new FrameStream();
         var link = CreateLink(stream);
-        var requestId = services.Ids.GenId();
+        var requestId = services.IdGenerator.GenId();
         using var cancelled = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var pending = link.CallAsync<Empty>(new Empty(), requestId, cancelled.Token);
         await stream.Output.Reader.ReadAsync(stop);
@@ -131,7 +131,7 @@ internal sealed class RpcChecks(TestServices services)
         await stream.Output.Reader.ReadAsync(stop);
         link.Close();
         await ThrowsAsync<IOException>(() => next);
-        await ThrowsAsync<IOException>(() => link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop));
+        await ThrowsAsync<IOException>(() => link.CallAsync<Empty>(new Empty(), services.IdGenerator.GenId(), stop));
     }
 
     private async Task CheckCloseDuringWriteAsync(CancellationToken stop)
@@ -139,8 +139,8 @@ internal sealed class RpcChecks(TestServices services)
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stream = new FrameStream { BeforeWrite = release.Task };
         var link = CreateLink(stream);
-        var writing = link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop);
-        var queued = link.CallAsync<Empty>(new Empty(), services.Ids.GenId(), stop);
+        var writing = link.CallAsync<Empty>(new Empty(), services.IdGenerator.GenId(), stop);
+        var queued = link.CallAsync<Empty>(new Empty(), services.IdGenerator.GenId(), stop);
 
         link.Close();
         await ThrowsAsync<IOException>(() => writing);
@@ -156,7 +156,7 @@ internal sealed class RpcChecks(TestServices services)
     {
         var stream = new FrameStream();
         var link = CreateLink(stream);
-        var requestId = services.Ids.GenId();
+        var requestId = services.IdGenerator.GenId();
         var pending = link.CallAsync<Empty>(new Empty(), requestId, stop, timeout: TimeSpan.FromMilliseconds(25));
         await stream.Output.Reader.ReadAsync(stop);
         await ThrowsAsync<TimeoutException>(() => pending);
@@ -173,7 +173,7 @@ internal sealed class RpcChecks(TestServices services)
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var stream = new FrameStream { BeforeWrite = release.Task };
         var link = CreateLink(stream);
-        var requestId = services.Ids.GenId();
+        var requestId = services.IdGenerator.GenId();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var pending = link.CallAsync<Empty>(new Empty(), requestId, lifetime.Token, timeout: TimeSpan.FromMilliseconds(75));
         try
@@ -222,7 +222,7 @@ internal sealed class RpcChecks(TestServices services)
     {
         var local = new ServerProcess(ProcessType.LoginSvr, 1);
         var peer = new ServerProcess(ProcessType.RouterSvr, 1);
-        return new PeerLink(local, peer, services.Ids.GenId(), stream, services.Log);
+        return new PeerLink(local, peer, services.IdGenerator.GenId(), stream, services.Log);
     }
 
     private static async Task ThrowsAsync<TException>(Func<Task> action) where TException : Exception

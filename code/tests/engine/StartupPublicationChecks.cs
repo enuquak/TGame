@@ -34,7 +34,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
             Check(!await proxy.IsProcessClaimedAsync(persistent.Name, stop), "A persistent node was accepted as a live process identity.");
 
             var configuration = TestNodes.LoadConfiguration();
-            var node = new ServerNode(process, configuration, services.Startup, proxy, services.Ids, services.Log);
+            var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
             var client = new ServerLink.ServerLinkClient(channel);
@@ -121,7 +121,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
     private Metadata Headers(string peer) => new()
     {
         { TransportProtocol.PeerHeader, peer },
-        { TransportProtocol.LinkHeader, services.Ids.GenId() }
+        { TransportProtocol.LinkHeader, services.IdGenerator.GenId() }
     };
 
     private static void Check(bool condition, string message)

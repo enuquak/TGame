@@ -11,10 +11,10 @@ internal static class ProfileStorageChecks
         var options = IdGeneratorOptions.Load(idConfig);
         await using var zooKeeper = new ZooKeeperProxy(ZooKeeperProxyChecks.LoadOptions(), log);
         await zooKeeper.InitializeAsync(stop);
-        await using var ids = new IdGenerator(options, zooKeeper);
-        await ids.InitializeAsync(stop);
-        using var store = await ProfileStore.OpenAsync(ServerConfiguration.LoadSelected(), ids, log, stop);
-        var subject = ids.GenId();
+        await using var idGenerator = new IdGenerator(options, zooKeeper);
+        await idGenerator.InitializeAsync(stop);
+        using var store = await ProfileStore.OpenAsync(ServerConfiguration.LoadSelected(), idGenerator, log, stop);
+        var subject = idGenerator.GenId();
         try
         {
             await CheckAsync(new ProfileRequest { Fetch = subject }, Result.Missing);
@@ -37,7 +37,7 @@ internal static class ProfileStorageChecks
         {
             using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(12));
             var removed = await store.HandleAsync(
-                new ProfileRequest { RequestId = ids.GenId(), Withdraw = subject }, cleanup.Token);
+                new ProfileRequest { RequestId = idGenerator.GenId(), Withdraw = subject }, cleanup.Token);
             if (removed.Result != Result.Removed)
             {
                 throw new Exception($"Could not clean up Profile test entity {subject}.");
@@ -46,7 +46,7 @@ internal static class ProfileStorageChecks
 
         async Task CheckAsync(ProfileRequest request, Result expected, string? title = null)
         {
-            request.RequestId = ids.GenId();
+            request.RequestId = idGenerator.GenId();
             var reply = await store.HandleAsync(request, stop);
             if (reply.RequestId != request.RequestId ||
                 reply.EntityId != subject ||
