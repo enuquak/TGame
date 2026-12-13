@@ -10,7 +10,7 @@ public partial class ServerNode
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var workers = new Dictionary<string, ConnectionWorker>(StringComparer.Ordinal);
+        var workers = new Dictionary<ServerProcess, ConnectionWorker>();
         await using var discovery = snapshots.GetAsyncEnumerator(lifetime.Token);
         Task<bool>? next = null;
         try
@@ -28,11 +28,13 @@ public partial class ServerNode
                     throw new IOException("Process discovery ended unexpectedly.");
                 }
 
-                var targets = discovery.Current.Where(peer => configuration.Dials(process.Type, peer.Process.Type))
-                    .ToDictionary(peer => peer.Process.Name, StringComparer.Ordinal);
-                foreach (var (name, worker) in workers.ToArray())
+                var targets = discovery.Current
+                    .Where(peer => configuration.Dials(process.Type, peer.Process.Type))
+                    .ToDictionary(peer => peer.Process);
+
+                foreach (var (identity, worker) in workers.ToArray())
                 {
-                    if (targets.TryGetValue(name, out var current) && current == worker.Peer)
+                    if (targets.TryGetValue(identity, out var current) && current == worker.Peer)
                     {
                         continue;
                     }
@@ -40,22 +42,23 @@ public partial class ServerNode
                     worker.Stop.Cancel();
                     await worker.Task;
                     worker.Stop.Dispose();
-                    workers.Remove(name);
+                    workers.Remove(identity);
                 }
 
-                foreach (var (name, peer) in targets)
+                foreach (var (identity, peer) in targets)
                 {
-                    if (workers.ContainsKey(name))
+                    if (workers.ContainsKey(identity))
                     {
                         continue;
                     }
 
                     var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
                     var task = RunAsync(peer, cancellation.Token);
-                    workers.Add(name, new ConnectionWorker(peer, cancellation, task));
+                    workers.Add(identity, new ConnectionWorker(peer, cancellation, task));
                 }
 
-                log.Debug(ServerLogEvents.ZkDiscover, Role, detail: string.Join(",", targets.Keys));
+                var names = targets.Keys.Select(identity => identity.Name);
+                log.Debug(ServerLogEvents.ZkDiscover, Role, detail: string.Join(",", names));
             }
         }
         finally

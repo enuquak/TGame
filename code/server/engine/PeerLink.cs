@@ -6,7 +6,7 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWriter<Frame> output, GameLog log)
+public sealed class PeerLink(ServerProcess local, ServerProcess peer, string id, IAsyncStreamWriter<Frame> output, GameLog log)
 {
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(12);
 
@@ -14,7 +14,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
     private readonly CancellationTokenSource closed = new();
     private readonly ConcurrentDictionary<string, TaskCompletionSource<RpcReply>> waiting = new();
 
-    public string Peer => peer;
+    public ServerProcess Peer => peer;
 
     public async Task WriteAsync(Frame frame, CancellationToken stop)
     {
@@ -63,7 +63,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         {
             if (closed.IsCancellationRequested)
             {
-                throw new IOException($"Link {role}-{peer} closed.");
+                throw new IOException($"Link {local.Role}-{peer.Name} closed.");
             }
 
             throw new TimeoutException("The RPC request timed out.");
@@ -117,7 +117,7 @@ public sealed class PeerLink(string role, string peer, string id, IAsyncStreamWr
         if (!waiting.TryGetValue(reply.RequestId, out var request))
         {
             // A timed-out call has already relinquished its slot on this shared stream.
-            log.Error(ServerLogEvents.UnmatchedReply, role, peer, reply.RequestId, link: id);
+            log.Error(ServerLogEvents.UnmatchedReply, local.Role, peer.Name, reply.RequestId, link: id);
             return;
         }
 

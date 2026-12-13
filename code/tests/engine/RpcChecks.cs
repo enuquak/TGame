@@ -218,8 +218,12 @@ internal sealed class RpcChecks(TestServices services)
         await retry;
     }
 
-    private PeerLink CreateLink(FrameStream stream) =>
-        new(nameof(ProcessType.LoginSvr), ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1), services.Ids.GenId(), stream, services.Log);
+    private PeerLink CreateLink(FrameStream stream)
+    {
+        var local = new ServerProcess(ProcessType.LoginSvr, 1);
+        var peer = new ServerProcess(ProcessType.RouterSvr, 1);
+        return new PeerLink(local, peer, services.Ids.GenId(), stream, services.Log);
+    }
 
     private static async Task ThrowsAsync<TException>(Func<Task> action) where TException : Exception
     {

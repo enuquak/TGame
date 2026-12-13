@@ -11,22 +11,22 @@ internal sealed class DynamicTopologyChecks(TestServices services)
             "RouterSvr without outgoing dependencies must become ready without incoming processes.");
 
         var node = services.CreateNode(new ServerProcess(ProcessType.BaseSvr, 42), configuration);
-        var streams = new Dictionary<string, FrameStream>();
-        var tasks = new Dictionary<string, Task>();
-        var router1 = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 1);
-        var router2 = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 2);
-        var router9 = ServerProcess.FormatName(nameof(ProcessType.RouterSvr), 9);
-        var gate = ServerProcess.FormatName(nameof(ProcessType.GateSvr), 77);
+        var streams = new Dictionary<ServerProcess, FrameStream>();
+        var tasks = new Dictionary<ServerProcess, Task>();
+        var router1 = new ServerProcess(ProcessType.RouterSvr, 1);
+        var router2 = new ServerProcess(ProcessType.RouterSvr, 2);
+        var router9 = new ServerProcess(ProcessType.RouterSvr, 9);
+        var gate = new ServerProcess(ProcessType.GateSvr, 77);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         try
         {
             Open(router1);
             Check(!node.FirstLinks.IsCompleted && !node.Ready, "One RouterSvr must not replace the missing DBMgrSvr type.");
-            Open(ServerProcess.FormatName(nameof(ProcessType.DBMgrSvr), 1));
+            Open(new ServerProcess(ProcessType.DBMgrSvr, 1));
             await node.FirstLinks.WaitAsync(stop);
             Check(node.Ready, "BaseSvr waited for incoming GateSvr connections.");
             Check(node.AcceptsIncoming(gate), "Incoming identities must not have a configured number ceiling.");
-            Check(!node.AcceptsIncoming(ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1)), "Unrelated incoming types must be rejected.");
+            Check(!node.AcceptsIncoming(new ServerProcess(ProcessType.SceneSvr, 1)), "Unrelated incoming types must be rejected.");
 
             Open(router2);
             Check(node.Ready, "An extra RouterSvr revoked readiness.");
@@ -62,7 +62,7 @@ internal sealed class DynamicTopologyChecks(TestServices services)
             }
         }
 
-        void Open(string peer)
+        void Open(ServerProcess peer)
         {
             var stream = new FrameStream();
             stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
@@ -71,7 +71,7 @@ internal sealed class DynamicTopologyChecks(TestServices services)
                 replyToHello: node.AcceptsIncoming(peer));
         }
 
-        async Task Close(string peer)
+        async Task Close(ServerProcess peer)
         {
             streams[peer].Input.Writer.Complete();
             await tasks[peer].WaitAsync(stop);

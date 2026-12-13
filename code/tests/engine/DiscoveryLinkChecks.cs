@@ -98,7 +98,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
 
             try
             {
-                await node.CallPeerAsync<Empty>(router1.Process.Name, new Empty(), stop);
+                await node.CallPeerAsync<Empty>(router1.Process, new Empty(), stop);
                 throw new Exception("Discovery ended before its active connections were cleaned up.");
             }
             catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable)
