@@ -25,7 +25,5 @@ redis:
 zooKeeperOptions:
   endpoint: "127.0.0.1:2181"
   discoveryRoot: /tgame/test
-  # 保留原有 ID worker 租约路径及 ID 分配范围。
-  workerRootPath: /tgame/id-workers
   sessionTimeoutMilliseconds: 10000
   connectTimeoutMilliseconds: 10000

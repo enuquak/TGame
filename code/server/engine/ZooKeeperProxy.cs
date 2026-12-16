@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using org.apache.zookeeper;
@@ -10,7 +9,6 @@ namespace TGame.Server.Engine;
 public sealed class ZooKeeperProxy : IAsyncDisposable
 {
     private const string NodePrefix = "server-";
-    private const int WorkerReuseWaitMilliseconds = 1;
     private ZooKeeper? zk;
     private readonly GameLog log;
     private readonly SemaphoreSlim lifecycle = new(1);
@@ -52,7 +50,19 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    internal bool IsRegistered => claimedProcess is not null && !session.Lost.Task.IsCompleted;
+    // 只表示本进程在当前会话中的登记状态。
+    internal bool IsRegistered
+    {
+        get
+        {
+            if (claimedProcess is null)
+            {
+                return false;
+            }
+
+            return !session.Lost.Task.IsCompleted;
+        }
+    }
 
     // 容器只负责创建对象，连接建立由宿主显式等待。
     public async Task InitializeAsync(CancellationToken stop = default)
@@ -250,82 +260,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    private async Task<bool> TryCreateEphemeralAsync(string path, CancellationToken stop)
-    {
-        try
-        {
-            await Client.createAsync(path, [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)
-                .WaitAsync(stop).ConfigureAwait(false);
-            return true;
-        }
-        catch (KeeperException.NodeExistsException)
-        {
-            return false;
-        }
-    }
-
-    internal async Task<WorkerLease> AcquireWorkerAsync(string root, CancellationToken stop)
-    {
-        ZooKeeperPath.ValidateRoot(root);
-        _ = Client;
-        session.CheckActive();
-        stop.ThrowIfCancellationRequested();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        timeout.CancelAfter(options.ConnectTimeoutMilliseconds);
-        var token = timeout.Token;
-        try
-        {
-            await EnsurePathAsync(root, token).ConfigureAwait(false);
-            for (int workerId = 0; workerId <= SnowflakeSequence.MaxWorkerId; workerId++)
-            {
-                session.CheckActive();
-                token.ThrowIfCancellationRequested();
-                var workerPath = root + "/" + workerId.ToString(CultureInfo.InvariantCulture);
-                if (!await TryCreateEphemeralAsync(workerPath, token).ConfigureAwait(false))
-                {
-                    continue;
-                }
-
-                // 编号复用必须进入申请后的下一毫秒，等待同样受申请超时约束。
-                long allocatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                while (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() <= allocatedAt)
-                {
-                    await Task.Delay(WorkerReuseWaitMilliseconds, token).ConfigureAwait(false);
-                }
-
-                token.ThrowIfCancellationRequested();
-                session.CheckActive();
-                return new WorkerLease(this, workerId, workerPath);
-            }
-
-            throw new InvalidOperationException("All Snowflake worker IDs are occupied.");
-        }
-        catch
-        {
-            // 申请未完成就终止共享会话，避免遗留无法确认归属的 worker 节点。
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private async ValueTask ReleaseWorkerAsync(string path)
-    {
-        if (disposed || session.Lost.Task.IsCompleted)
-        {
-            return;
-        }
-
-        try
-        {
-            await Client.deleteAsync(path).WaitAsync(TimeSpan.FromMilliseconds(options.ConnectTimeoutMilliseconds)).ConfigureAwait(false);
-        }
-        catch
-        {
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
     public async ValueTask DisposeAsync()
     {
         await lifecycle.WaitAsync().ConfigureAwait(false);
@@ -351,22 +285,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         if (zk is not null)
         {
             await zk.closeAsync().ConfigureAwait(false);
-        }
-    }
-
-    internal sealed class WorkerLease(ZooKeeperProxy proxy, int workerId, string path) : IAsyncDisposable
-    {
-        private ZooKeeperProxy? owner = proxy;
-        internal int WorkerId { get; } = workerId;
-        internal ZooKeeperSession Session { get; } = proxy.session;
-
-        public async ValueTask DisposeAsync()
-        {
-            var previous = Interlocked.Exchange(ref owner, null);
-            if (previous is not null)
-            {
-                await previous.ReleaseWorkerAsync(path).ConfigureAwait(false);
-            }
         }
     }
 

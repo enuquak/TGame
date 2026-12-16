@@ -8,7 +8,6 @@ public sealed record ZooKeeperOptions
 
     public string Endpoint { get; init; } = "";
     public string DiscoveryRoot { get; init; } = "";
-    public string WorkerRootPath { get; init; } = "";
     public required int SessionTimeoutMilliseconds { get; init; }
     public required int ConnectTimeoutMilliseconds { get; init; }
 

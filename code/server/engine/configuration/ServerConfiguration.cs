@@ -28,7 +28,6 @@ public sealed class ServerConfiguration
     public MongoStorageSettings? Mongo { get; }
     public RedisStorageSettings? Redis { get; }
     public ZooKeeperOptions ZooKeeperOptions { get; }
-    public IdGeneratorOptions Identifiers { get; }
     public ServerGroup Group { get; }
 
     public static string ConfigurationPath => Path.Combine("code", "server", "config", FileName);
@@ -64,11 +63,9 @@ public sealed class ServerConfiguration
             throw new InvalidDataException("Missing zooKeeperOptions configuration.");
         }
 
-        Identifiers = new IdGeneratorOptions { WorkerRootPath = ZooKeeperOptions.WorkerRootPath };
         try
         {
             ZooKeeperOptions.Validate();
-            Identifiers.Validate();
         }
         catch (ArgumentException error)
         {

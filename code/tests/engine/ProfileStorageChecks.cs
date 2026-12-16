@@ -1,3 +1,4 @@
+using System.Globalization;
 using TGame.Profile;
 using TGame;
 using TGame.Server.Engine;
@@ -6,15 +7,13 @@ using Result = TGame.Profile.ProfileReply.Types.Result;
 
 internal static class ProfileStorageChecks
 {
-    public static async Task RunAsync(string idConfig, GameLog log, CancellationToken stop)
+    public static async Task RunAsync(string configPath, TestServices services, CancellationToken stop)
     {
-        var options = IdGeneratorOptions.Load(idConfig);
-        await using var zooKeeper = new ZooKeeperProxy(ZooKeeperProxyChecks.LoadOptions(), log);
-        await zooKeeper.InitializeAsync(stop);
-        await using var idGenerator = new IdGenerator(options, zooKeeper);
-        await idGenerator.InitializeAsync(stop);
-        using var store = await ProfileStore.OpenAsync(ServerConfiguration.LoadSelected(), idGenerator, log, stop);
-        var subject = idGenerator.GenId();
+        var idGenerator = services.IdGenerator;
+        using var store = await ProfileStore.OpenAsync(ServerConfiguration.Load(configPath), idGenerator, services.Log, stop);
+        // 检查数据使用独立的随机键，避免与运行中的进程共享雪花编号。
+        var randomId = UInt128.Parse(Guid.NewGuid().ToString("N"), NumberStyles.HexNumber, CultureInfo.InvariantCulture);
+        var subject = randomId.ToString(CultureInfo.InvariantCulture);
         try
         {
             await CheckAsync(new ProfileRequest { Fetch = subject }, Result.Missing);

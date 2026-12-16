@@ -59,10 +59,6 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
     var zooKeeper = app.Services.GetRequiredService<ZooKeeperProxy>();
     await zooKeeper.InitializeAsync();
 
-    var idGenerator = app.Services.GetRequiredService<IdGenerator>();
-    await idGenerator.InitializeAsync();
-    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
-
     var node = app.Services.GetRequiredService<ServerNode>();
     if (process.Type == ProcessType.RouterSvr)
     {

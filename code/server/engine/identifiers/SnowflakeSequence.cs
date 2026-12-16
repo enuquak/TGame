@@ -2,30 +2,23 @@ namespace TGame.Server.Engine;
 
 internal sealed class SnowflakeSequence
 {
-    internal const int WorkerBits = 10;
-    internal const int SequenceBits = 12;
-    internal const int TimestampBits = 41;
-    internal const int MaxWorkerId = (1 << WorkerBits) - 1;
-    internal const int MaxSequence = (1 << SequenceBits) - 1;
-    internal const long MaxTimestamp = (1L << TimestampBits) - 1;
-    internal static readonly long EpochMilliseconds = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+    private const int SequenceBits = 16;
+    private const int TimestampShift = sizeof(uint) * 8 + SequenceBits;
 
-    private readonly long workerComponent;
+    private readonly UInt128 processComponent;
     private long lastTimestamp = -1;
-    private int sequence;
+    private ushort sequence;
 
-    internal SnowflakeSequence(int workerId)
+    internal SnowflakeSequence(ServerProcess process)
     {
-        ArgumentOutOfRangeException.ThrowIfNegative(workerId);
-        ArgumentOutOfRangeException.ThrowIfGreaterThan(workerId, MaxWorkerId);
-        workerComponent = (long)workerId << SequenceBits;
+        processComponent = (UInt128)process.ProcessId << SequenceBits;
     }
 
-    internal long? TryGenId(long timestamp)
+    internal UInt128? TryGenId(long timestamp)
     {
-        if (timestamp < 0 || timestamp > MaxTimestamp)
+        if (timestamp < 0)
         {
-            throw new InvalidOperationException("The clock is outside the Snowflake timestamp range.");
+            throw new InvalidOperationException("The clock is before the Unix epoch.");
         }
 
         if (timestamp < lastTimestamp)
@@ -35,7 +28,7 @@ internal sealed class SnowflakeSequence
 
         if (timestamp == lastTimestamp)
         {
-            if (sequence == MaxSequence)
+            if (sequence == ushort.MaxValue)
             {
                 return null;
             }
@@ -44,11 +37,11 @@ internal sealed class SnowflakeSequence
         }
         else
         {
+            lastTimestamp = timestamp;
             sequence = 0;
         }
 
-        lastTimestamp = timestamp;
-        long timestampComponent = timestamp << (WorkerBits + SequenceBits);
-        return timestampComponent | workerComponent | (uint)sequence;
+        // 从高到低依次为预留 16 位、Unix 毫秒 64 位、进程身份 32 位、序号 16 位。
+        return ((UInt128)timestamp << TimestampShift) | processComponent | sequence;
     }
 }

@@ -5,7 +5,7 @@ using TGame.Server.Engine;
 internal sealed class TestServices : IAsyncDisposable
 {
     public GameLog Log { get; } = new();
-    public IdGenerator IdGenerator { get; } = new(_ => Task.FromResult(new SnowflakeIdGenerator(0, TimeProvider.System)));
+    public IdGenerator IdGenerator { get; } = new(new ServerProcess(ProcessType.RouterSvr, 1));
     public ZooKeeperProxy ZooKeeper { get; }
     public ServerGroup Startup { get; } = new(Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1));
 
@@ -27,7 +27,7 @@ internal sealed class TestServices : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
-        await IdGenerator.DisposeAsync();
+        IdGenerator.Dispose();
         await ZooKeeper.DisposeAsync();
         Log.Dispose();
     }

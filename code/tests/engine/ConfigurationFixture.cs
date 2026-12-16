@@ -12,7 +12,6 @@ internal static class ConfigurationFixture
         {
             ["endpoint"] = "127.0.0.1:2181",
             ["discoveryRoot"] = "/configuration-check",
-            ["workerRootPath"] = "/configuration-workers",
             ["sessionTimeoutMilliseconds"] = 10000,
             ["connectTimeoutMilliseconds"] = 10000
         },

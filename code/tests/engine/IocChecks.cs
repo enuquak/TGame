@@ -26,11 +26,9 @@ internal static class IocChecks
 
         var firstIdGenerator = first.GetRequiredService<IdGenerator>();
         var secondIdGenerator = second.GetRequiredService<IdGenerator>();
-        await firstIdGenerator.InitializeAsync();
-        await secondIdGenerator.InitializeAsync();
         Check(ReferenceEquals(firstIdGenerator, first.GetRequiredService<IdGenerator>()), "ID service is not shared within its container.");
         Check(!ReferenceEquals(firstIdGenerator, secondIdGenerator), "Independent containers share an ID generator.");
-        Check(firstIdGenerator.GenId() != secondIdGenerator.GenId(), "Different worker instances generated the same ID.");
+        Check(firstIdGenerator.GenId() != secondIdGenerator.GenId(), "Different processes generated the same ID.");
 
         var firstZk = first.GetRequiredService<ZooKeeperProxy>();
         var secondZk = second.GetRequiredService<ZooKeeperProxy>();
@@ -63,6 +61,8 @@ internal static class IocChecks
             var registrations = ProcessRegistrations(failedLog);
             await using (var failed = registrations.BuildServiceProvider())
             {
+                var ids = failed.GetRequiredService<IdGenerator>();
+                Check(IdText.IsValid(ids.GenId()), "Local ID generation must work before ZooKeeper connects.");
                 Check(failed.GetRequiredService<ServerNode>().Name == "RouterSvr1", "Node construction still requires an active claim.");
             }
 
@@ -85,14 +85,9 @@ internal static class IocChecks
         Console.WriteLine("PASS actual IoC registrations, shared instances, independent containers, asynchronous disposal and startup error logging.");
     }
 
-    internal static ServiceProvider CreateProvider(GameLog log, int workerId)
+    internal static ServiceProvider CreateProvider(GameLog log, int channelId)
     {
-        var services = ProcessRegistrations(log, workerId);
-        services.AddSingleton<IdGenerator>(_ => new IdGenerator(token =>
-        {
-            token.ThrowIfCancellationRequested();
-            return Task.FromResult(new SnowflakeIdGenerator(workerId, TimeProvider.System));
-        }));
+        var services = ProcessRegistrations(log, channelId);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
@@ -101,12 +96,10 @@ internal static class IocChecks
         var services = new ServiceCollection();
         var configuration = TestNodes.LoadConfiguration();
         var options = TestServices.LocalZooKeeperOptions() with { Endpoint = "127.0.0.1:invalid-port", DiscoveryRoot = "/ioc-checks" };
-        var idOptions = new IdGeneratorOptions { WorkerRootPath = "/ioc-workers" };
         ServerServices.AddProcessServices(services, configuration, log, new ServerProcess(ProcessType.RouterSvr, channelId));
         Check(services.Count(service => service.ServiceType == typeof(ServerConfiguration)) == 1,
             "Process registrations contain multiple configuration services.");
         services.AddSingleton(options);
-        services.AddSingleton(idOptions);
         return services;
     }
 

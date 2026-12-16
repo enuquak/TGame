@@ -222,7 +222,6 @@ internal static class GroupConfigChecks
             zooKeeperOptions:
               endpoint: 127.0.0.1:2181
               discoveryRoot: /snapshot-check
-              workerRootPath: /snapshot-workers
               sessionTimeoutMilliseconds: 10000
               connectTimeoutMilliseconds: 10000
             """);

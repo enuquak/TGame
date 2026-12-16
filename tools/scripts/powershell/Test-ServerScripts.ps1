@@ -42,7 +42,7 @@ foreach ($name in @($entryNames) + 'Run-ServerScript')
 }
 
 $sourceFiles = @(Get-ChildItem -LiteralPath "$root/code/server/engine/configuration" -Filter '*.cs')
-$sourceFiles += Get-Item -LiteralPath "$root/code/server/engine/identifiers/IdText.cs", "$root/code/server/engine/identifiers/IdGeneratorOptions.cs", "$root/code/server/engine/ZooKeeperOptions.cs", "$root/code/server/engine/ZooKeeperPath.cs", "$root/code/server/engine/logging/ServerLogProtocol.cs", "$root/code/server/engine/logging/ServerLogLevel.cs"
+$sourceFiles += Get-Item -LiteralPath "$root/code/server/engine/identifiers/IdText.cs", "$root/code/server/engine/ZooKeeperOptions.cs", "$root/code/server/engine/ZooKeeperPath.cs", "$root/code/server/engine/logging/ServerLogProtocol.cs", "$root/code/server/engine/logging/ServerLogLevel.cs"
 foreach ($file in $sourceFiles)
 {
     $relative = [IO.Path]::GetRelativePath($root, $file.FullName)

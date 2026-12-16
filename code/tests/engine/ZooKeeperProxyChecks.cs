@@ -130,6 +130,7 @@ internal static class ZooKeeperProxyChecks
             Check(Encoding.UTF8.GetString(original.Data) == Address, "Registration changed another process's address.");
 
             var process = new ServerProcess(ProcessType.RouterSvr, 7);
+            Check(!proxy.IsRegistered, "A connected session has not yet registered a process.");
             await proxy.RegisterProcessAsync(process, ReplacementAddress, stop);
             Check(proxy.IsRegistered, "Registration did not activate the requested process.");
             await ExpectAsync<InvalidOperationException>(() => proxy.RegisterProcessAsync(Process, Address, stop));
@@ -165,13 +166,14 @@ internal static class ZooKeeperProxyChecks
 
             var lost = proxy.SessionLost;
             await proxy.DisposeAsync();
+            Check(!proxy.IsRegistered, "The closed session retained its registration.");
             Check(lost.IsCompletedSuccessfully, "Disposal must invalidate the session.");
             await owner.deleteAsync(path).WaitAsync(stop);
             await using var next = new ZooKeeperProxy(options, log);
             await next.InitializeAsync(stop);
             await next.RegisterProcessAsync(Process, Address, stop);
             Check(await next.IsProcessClaimedAsync(Process.Name, stop), "A released number should be reusable.");
-            Console.WriteLine("PASS ZK number contention, ownership, publication watches, dynamic joins/leaves, same-name replacement and reuse.");
+            Console.WriteLine("PASS ZK identity contention, membership watches, same-name replacement and reuse.");
         }
         finally
         {

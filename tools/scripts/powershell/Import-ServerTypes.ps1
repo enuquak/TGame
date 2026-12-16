@@ -23,7 +23,6 @@ $sources = @('ProcessType.cs', 'ServerGroup.cs', 'ServerRunFiles.cs', 'ServerCon
     Join-Path $engineDirectory "configuration/$_"
 })
 $sources += Join-Path $engineDirectory 'identifiers/IdText.cs'
-$sources += Join-Path $engineDirectory 'identifiers/IdGeneratorOptions.cs'
 $sources += Join-Path $engineDirectory 'ZooKeeperOptions.cs'
 $sources += Join-Path $engineDirectory 'ZooKeeperPath.cs'
 $sources += Join-Path $engineDirectory 'logging/ServerLogLevel.cs'

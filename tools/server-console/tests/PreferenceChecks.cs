@@ -51,7 +51,6 @@ internal static class PreferenceChecks
             zooKeeperOptions:
               endpoint: 127.0.0.1:2181
               discoveryRoot: /preferences
-              workerRootPath: /preferences-workers
               sessionTimeoutMilliseconds: 10000
               connectTimeoutMilliseconds: 10000
             """ + "\nprocesses:\n" + string.Join("\n", counts) + "\nconnections:\n" + string.Join("\n", connections));

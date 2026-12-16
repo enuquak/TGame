@@ -147,7 +147,12 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected link."));
         }
 
-        if (!Ready || !zooKeeper.IsRegistered)
+        if (!zooKeeper.IsRegistered)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not registered."));
+        }
+
+        if (!Ready)
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }

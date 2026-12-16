@@ -1,83 +1,54 @@
+using System.Globalization;
+
 namespace TGame.Server.Engine;
 
-public sealed class IdGenerator : IAsyncDisposable
+public sealed class IdGenerator : IDisposable
 {
+    private const int SequenceWaitMilliseconds = 1;
+
+    private readonly Lock sync = new();
+    private readonly TimeProvider clock;
+    private readonly SnowflakeSequence sequence;
     private bool disposed;
-    private SnowflakeIdGenerator? generator;
-    private readonly SemaphoreSlim lifecycle = new(1);
-    private readonly Func<CancellationToken, Task<SnowflakeIdGenerator>> create;
 
-    public IdGenerator(IdGeneratorOptions options, ZooKeeperProxy zooKeeper)
-        : this(stop => SnowflakeIdGenerator.CreateAsync(options, zooKeeper, stop))
+    public IdGenerator(ServerProcess process)
+        : this(process, TimeProvider.System)
     {
-        ArgumentNullException.ThrowIfNull(options);
-        ArgumentNullException.ThrowIfNull(zooKeeper);
     }
 
-    internal IdGenerator(Func<CancellationToken, Task<SnowflakeIdGenerator>> create)
+    internal IdGenerator(ServerProcess process, TimeProvider clock)
     {
-        this.create = create;
+        ArgumentNullException.ThrowIfNull(process);
+        this.clock = clock;
+        sequence = new SnowflakeSequence(process);
     }
 
-    private SnowflakeIdGenerator Current
+    public string GenId()
     {
-        get
+        while (true)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            return Volatile.Read(ref generator)
-                ?? throw new InvalidOperationException("Initialize the process ID generator before use.");
+            lock (sync)
+            {
+                ObjectDisposedException.ThrowIf(disposed, this);
+
+                long timestamp = clock.GetUtcNow().ToUnixTimeMilliseconds();
+                var id = sequence.TryGenId(timestamp);
+                if (id.HasValue)
+                {
+                    return id.Value.ToString(CultureInfo.InvariantCulture);
+                }
+            }
+
+            // 同一毫秒的序号已耗尽，在锁外等待下一毫秒。
+            Thread.Sleep(SequenceWaitMilliseconds);
         }
     }
 
-    public string GenId() => Current.GenId();
-
-    public Task LeaseLost => Current.LeaseLost;
-
-    public async Task InitializeAsync(CancellationToken stop = default)
+    public void Dispose()
     {
-        await lifecycle.WaitAsync(stop).ConfigureAwait(false);
-        try
+        lock (sync)
         {
-            ObjectDisposedException.ThrowIf(disposed, this);
-            if (generator is not null)
-            {
-                throw new InvalidOperationException("The process ID generator is already initialized.");
-            }
-
-            var initialized = await create(stop).ConfigureAwait(false);
-            if (stop.IsCancellationRequested)
-            {
-                await initialized.DisposeAsync().ConfigureAwait(false);
-                stop.ThrowIfCancellationRequested();
-            }
-
-            Volatile.Write(ref generator, initialized);
-        }
-        finally
-        {
-            lifecycle.Release();
-        }
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        await lifecycle.WaitAsync().ConfigureAwait(false);
-        try
-        {
-            if (disposed)
-            {
-                return;
-            }
-
             disposed = true;
-            if (generator is not null)
-            {
-                await generator.DisposeAsync().ConfigureAwait(false);
-            }
-        }
-        finally
-        {
-            lifecycle.Release();
         }
     }
 }

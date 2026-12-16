@@ -14,7 +14,7 @@ try
 
     if (args is ["--id"])
     {
-        await IdGeneratorChecks.RunAsync();
+        IdGeneratorChecks.Run();
         return 0;
     }
 
@@ -63,23 +63,16 @@ try
         return 0;
     }
 
-    if (args is ["--profile-storage", var profileIdConfig])
+    if (args is ["--profile-storage", var profileConfig])
     {
         using var profileDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(ExternalTimeoutSeconds));
-        await ProfileStorageChecks.RunAsync(profileIdConfig, services.Log, profileDeadline.Token);
+        await ProfileStorageChecks.RunAsync(profileConfig, services, profileDeadline.Token);
         return 0;
     }
 
     if (args is ["--mongo-storage"])
     {
         await MongoStorageChecks.RunAsync();
-        return 0;
-    }
-
-    if (args is ["--id-zookeeper", var idConfig])
-    {
-        await services.IdGenerator.InitializeAsync();
-        await IdGeneratorChecks.RunZooKeeperAsync(idConfig, services);
         return 0;
     }
 
@@ -92,7 +85,6 @@ try
     if (args is ["--zookeeper-session"])
     {
         await ZooKeeperProxyChecks.CheckSessionAsync(services.Log);
-        await IdGeneratorLifecycleChecks.RunAsync();
         return 0;
     }
 
@@ -104,8 +96,6 @@ try
         return 1;
     }
 
-    // 内存检查共用一个进程内生成器，不向真实服务器组发布 ID。
-    await services.IdGenerator.InitializeAsync();
     using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(
         args is ["--startup-publication"] ? ExternalTimeoutSeconds : TestTimeoutSeconds));
     var stop = deadline.Token;
@@ -152,8 +142,7 @@ try
     GroupChecks.Run();
     await LogicThreadChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
     await LogicAsyncChecks.RunAsync(TimeSpan.FromSeconds(TestTimeoutSeconds));
-    await IdGeneratorLifecycleChecks.RunAsync();
-    await IdGeneratorChecks.RunAsync();
+    IdGeneratorChecks.Run();
     new RpcChecks(services).CheckTransportBoundary();
     await new RpcChecks(services).RunAsync(stop);
     await new StartupReadinessChecks(services).RunAsync(stop);
