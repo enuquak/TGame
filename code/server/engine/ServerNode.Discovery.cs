@@ -29,6 +29,7 @@ public partial class ServerNode
                 }
 
                 var snapshot = discovery.Current;
+                UpdateRouterMembership(snapshot.Values);
                 foreach (var (identity, worker) in workers.ToArray())
                 {
                     if (snapshot.GetValueOrDefault(identity) == worker.Peer)
@@ -60,6 +61,7 @@ public partial class ServerNode
         }
         finally
         {
+            UpdateRouterMembership([]);
             lifetime.Cancel();
             try
             {

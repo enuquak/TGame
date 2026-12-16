@@ -218,6 +218,7 @@ public partial class ServerNode
             lock (linkChanges)
             {
                 links[peer] = link;
+                RefreshRouterConnection(link);
                 log.Info(ServerLogEvents.LinkUp, Role, peerName, link: id);
                 TryCompleteFirstLinks();
             }
@@ -226,14 +227,26 @@ public partial class ServerNode
         }
         finally
         {
+            CloseLink(link);
             lock (linkChanges)
             {
                 sessions.Remove(peer);
-                links.TryRemove(peer, out _);
             }
-
-            link.Close();
         }
+    }
+
+    private void CloseLink(PeerLink link)
+    {
+        lock (linkChanges)
+        {
+            if (links.TryRemove(new KeyValuePair<ServerProcess, PeerLink>(link.Peer, link)))
+            {
+                RefreshRouterConnection(link);
+            }
+        }
+
+        // 先发布断线状态，再唤醒等待该连接回复的调用方。
+        link.Close();
     }
 
     private async Task RunTransportAsync(PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
@@ -247,7 +260,7 @@ public partial class ServerNode
 
         transport.Cancel();
         queue.Writer.TryComplete();
-        link.Close();
+        CloseLink(link);
         try
         {
             await Task.WhenAll(read, serve);

@@ -49,6 +49,14 @@ try
     }
 
     await using var services = new TestServices();
+    if (args is ["--entity-registration"])
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
+        await RouterMembershipChecks.RunAsync(services, timeout.Token);
+        Console.WriteLine("PASS Router membership and connection changes.");
+        return 0;
+    }
+
     if (args is ["--router-ownership"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
