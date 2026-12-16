@@ -11,7 +11,11 @@ internal static class EntityRouterRegistryManagerTransportChecks
         var host = new ServerProcess(ProcessType.BaseSvr, 1);
         var node = services.CreateNode(router, TestNodes.LoadConfiguration());
         const long zkNodeCreationId = 23;
-        var registry = new EntityRouterRegistryManager((process, _) => Task.FromResult<long?>(process == host ? zkNodeCreationId : null));
+        var snapshot = new Dictionary<ServerProcess, DiscoveredProcess>
+        {
+            [host] = new(host, "http://127.0.0.1:12345", zkNodeCreationId)
+        };
+        var registry = new EntityRouterRegistryManager(() => snapshot);
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();
@@ -25,14 +29,14 @@ internal static class EntityRouterRegistryManagerTransportChecks
             var response = await stream.Output.Reader.ReadAsync(stop);
             PeerLink.ReadReply<Empty>(response.Reply);
             var expected = new EntityRegistrationInfo(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
-            if (response.Reply.RequestId != "2" || await registry.FindEntityRegistrationAsync(id, stop) != expected)
+            if (response.Reply.RequestId != "2" || registry.FindEntityRegistration(id, stop) != expected)
             {
                 throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
             }
 
             stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = id, RegistrationId = registration.RegistrationId }, "3"));
             PeerLink.ReadReply<Empty>((await stream.Output.Reader.ReadAsync(stop)).Reply);
-            if (await registry.FindEntityRegistrationAsync(id, stop) is not null)
+            if (registry.FindEntityRegistration(id, stop) is not null)
             {
                 throw new Exception("The withdrawal did not reach the router.");
             }

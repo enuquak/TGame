@@ -23,7 +23,7 @@ internal static class ZooKeeperProxyChecks
         Check(!proxy.IsRegistered, "An inactive session cannot serve.");
         Expect<InvalidOperationException>(() => proxy.FindProcess(Process));
         Expect<InvalidOperationException>(() => _ = proxy.SessionLost);
-        await ExpectAsync<InvalidOperationException>(() => proxy.IsProcessClaimedAsync("RouterSvr1", CancellationToken.None));
+        Expect<InvalidOperationException>(() => proxy.GetProcessSnapshot());
         await using var earlyClaim = new ZooKeeperProxy(options, log);
         await ExpectAsync<InvalidOperationException>(() => earlyClaim.RegisterProcessAsync(Process, Address, CancellationToken.None));
         // 过早认领应只拒绝调用；之后初始化仍应进入地址解析，而非实例已被释放。
@@ -141,6 +141,8 @@ internal static class ZooKeeperProxyChecks
                 Check(await discovery.MoveNextAsync(), "Discovery did not produce its initial snapshot.");
                 Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(Process),
                     "BaseSvr should see its outgoing RouterSvr, excluding itself and unrelated SceneSvr.");
+                Check(ReferenceEquals(proxy.GetProcessSnapshot(), discovery.Current),
+                    "Process lookups must use the published snapshot.");
                 var router = discovery.Current[Process];
                 Check(ReferenceEquals(proxy.FindProcess(Process), router),
                     "Discovery and cache must share the same process record.");
@@ -196,7 +198,9 @@ internal static class ZooKeeperProxyChecks
             await using var next = new ZooKeeperProxy(options, log);
             await next.InitializeAsync(stop);
             await next.RegisterProcessAsync(Process, Address, stop);
-            Check(await next.IsProcessClaimedAsync(Process.Name, stop), "A released number should be reusable.");
+            var reclaimed = await owner.getDataAsync(path).WaitAsync(stop);
+            Check(reclaimed.Stat.getEphemeralOwner() != 0 && reclaimed.Stat.getCzxid() != original.Stat.getCzxid(),
+                "A released number should be reusable with a new ephemeral node.");
             Console.WriteLine("PASS ZK identity contention, inbound/outbound peer cache, replacement, removal and reuse.");
         }
         finally

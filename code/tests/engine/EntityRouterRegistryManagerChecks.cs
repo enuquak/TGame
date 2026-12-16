@@ -10,111 +10,132 @@ internal static class EntityRouterRegistryManagerChecks
         var host = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 1), 11);
         var other = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 2), 22);
         var restarted = host with { ZkNodeCreationId = host.ZkNodeCreationId + 1 };
-        var zkNodeCreationIds = new Dictionary<ServerProcess, long?>
+        var snapshot = new Dictionary<ServerProcess, DiscoveredProcess>
         {
-            [host.Process] = host.ZkNodeCreationId,
-            [other.Process] = other.ZkNodeCreationId
+            [host.Process] = new(host.Process, "http://127.0.0.1:12345", host.ZkNodeCreationId),
+            [other.Process] = new(other.Process, "http://127.0.0.1:12346", other.ZkNodeCreationId)
         };
         var reads = 0;
-        using var cancelRead = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var registry = new EntityRouterRegistryManager((process, token) =>
+        Action? onRead = null;
+        var registry = new EntityRouterRegistryManager(() =>
         {
-            if (token == cancelRead.Token)
-            {
-                cancelRead.Cancel();
-            }
-
             reads++;
-            return Task.FromResult(zkNodeCreationIds.GetValueOrDefault(process));
+            onRead?.Invoke();
+            return snapshot;
         });
 
         var first = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
         var next = new EntityRegistration { EntityId = first.EntityId, RegistrationId = "202" };
         var removeFirst = new EntityWithdrawal { EntityId = first.EntityId, RegistrationId = first.RegistrationId };
         var removeNext = new EntityWithdrawal { EntityId = next.EntityId, RegistrationId = next.RegistrationId };
-        Task<EntityRegistrationInfo?> FindEntityRegistrationAsync() => registry.FindEntityRegistrationAsync(first.EntityId, stop);
 
-        await ExpectStatusAsync(StatusCode.InvalidArgument, registry.RegisterAsync(host, new EntityRegistration(), stop));
-        await registry.RegisterAsync(host, first, stop);
-        await registry.RegisterAsync(host with { }, first.Clone(), stop);
-        await ExpectStatusAsync(StatusCode.AlreadyExists, registry.RegisterAsync(other, first, stop));
-        await ExpectStatusAsync(StatusCode.AlreadyExists, registry.RegisterAsync(host, next, stop));
-        await registry.WithdrawAsync(other, removeFirst, stop);
+        ExpectStatus(StatusCode.InvalidArgument, () => registry.Register(host, new EntityRegistration(), stop));
+        registry.Register(host, first, stop);
+        registry.Register(host with { }, first.Clone(), stop);
+        var readsBeforeConflict = reads;
+        ExpectStatus(StatusCode.AlreadyExists, () => registry.Register(other, first, stop));
+        if (reads != readsBeforeConflict + 1)
+        {
+            throw new Exception("The caller and the existing owner must be checked against one process snapshot.");
+        }
+
+        ExpectStatus(StatusCode.AlreadyExists, () => registry.Register(host, next, stop));
+        registry.Withdraw(other, removeFirst, stop);
+        using var cancelRead = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        onRead = cancelRead.Cancel;
         try
         {
-            await registry.WithdrawAsync(host, removeFirst, cancelRead.Token);
-            throw new Exception("Withdrawal succeeded after its ZooKeeper node creation ID read was cancelled.");
+            registry.Withdraw(host, removeFirst, cancelRead.Token);
+            throw new Exception("Withdrawal succeeded after cancellation during the snapshot read.");
         }
         catch (OperationCanceledException error) when (error.CancellationToken == cancelRead.Token)
         {
         }
 
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), host);
-        await registry.WithdrawAsync(host, removeFirst, stop);
-        await registry.WithdrawAsync(host, removeFirst, stop);
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), null);
-        await registry.RegisterAsync(host, next, stop);
-        await registry.WithdrawAsync(host, removeFirst, stop);
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), host);
+        // 无法读取快照时不能把宿主当作已退出，也不能允许其他进程接管。
+        onRead = () => throw new InvalidOperationException("Process discovery is unavailable.");
+        ExpectStatus(StatusCode.Unavailable, () => registry.FindEntityRegistration(first.EntityId, stop));
+        ExpectStatus(StatusCode.Unavailable, () => registry.Register(other, first, stop));
+        ExpectStatus(StatusCode.Unavailable, () => registry.Withdraw(host, removeFirst, stop));
+        onRead = null;
 
-        zkNodeCreationIds[host.Process] = restarted.ZkNodeCreationId;
-        await registry.RegisterAsync(restarted, next, stop);
-        await ExpectStatusAsync(StatusCode.Unavailable, registry.RegisterAsync(host, next, stop));
-        await ExpectStatusAsync(StatusCode.Unavailable, registry.WithdrawAsync(host, removeNext, stop));
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), restarted);
+        ExpectRegisteredHost(host);
+        registry.Withdraw(host, removeFirst, stop);
+        registry.Withdraw(host, removeFirst, stop);
+        ExpectRegisteredHost(null);
+        registry.Register(host, next, stop);
+        registry.Withdraw(host, removeFirst, stop);
+        ExpectRegisteredHost(host);
 
-        zkNodeCreationIds.Remove(host.Process);
-        await ExpectStatusAsync(StatusCode.Unavailable, registry.RegisterAsync(restarted, next, stop));
-        await registry.RegisterAsync(other, first, stop);
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), other);
-        zkNodeCreationIds.Remove(other.Process);
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), null);
+        await CheckConcurrentRegistrationAsync(registry, host, other, stop);
+        snapshot[host.Process] = snapshot[host.Process] with { Address = "http://127.0.0.1:12347" };
+        ExpectRegisteredHost(host);
+        snapshot[host.Process] = snapshot[host.Process] with { ZkNodeCreationId = restarted.ZkNodeCreationId };
+        registry.Register(restarted, next, stop);
+        ExpectStatus(StatusCode.Unavailable, () => registry.Register(host, next, stop));
+        ExpectStatus(StatusCode.Unavailable, () => registry.Withdraw(host, removeNext, stop));
+        ExpectRegisteredHost(restarted);
+
+        snapshot.Remove(host.Process);
+        ExpectStatus(StatusCode.Unavailable, () => registry.Register(restarted, next, stop));
+        registry.Register(other, first, stop);
+        ExpectRegisteredHost(other);
+        snapshot.Remove(other.Process);
+        ExpectRegisteredHost(null);
         var readsAfterExpiry = reads;
-        await ExpectRegisteredHostAsync(FindEntityRegistrationAsync(), null);
+        ExpectRegisteredHost(null);
         if (reads != readsAfterExpiry)
         {
             throw new Exception("Resolving an expired entry left its registration in the registry.");
         }
 
-        await CheckDelayedReadsAsync(host, restarted, first, stop);
-        Console.WriteLine("PASS E04 router ownership registration, withdrawal, expiry, concurrency and cancellation.");
+        Console.WriteLine("PASS E04 router registration, shared snapshot, takeover, expiry, concurrency and cancellation.");
+
+        void ExpectRegisteredHost(PeerIdentity? expected)
+        {
+            var actual = registry.FindEntityRegistration(first.EntityId, stop)?.Peer;
+            if (actual != expected)
+            {
+                throw new Exception($"Expected entity owner [{expected}], got [{actual}].");
+            }
+        }
     }
 
-    private static async Task CheckDelayedReadsAsync(PeerIdentity host, PeerIdentity restarted,
-        EntityRegistration registration, CancellationToken stop)
+    private static async Task CheckConcurrentRegistrationAsync(EntityRouterRegistryManager registry,
+        PeerIdentity host, PeerIdentity other, CancellationToken stop)
     {
-        var answer = Task.FromResult<long?>(host.ZkNodeCreationId);
-        var registry = new EntityRouterRegistryManager((_, token) => answer.WaitAsync(token));
-        await registry.RegisterAsync(host, registration, stop);
-
-        // 新进程登记成功后，才交付旧请求的认证结果和旧归属的失效结果。
-        var oldSession = new TaskCompletionSource<long?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var expired = new TaskCompletionSource<long?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        answer = oldSession.Task;
-        var lateRegistration = registry.RegisterAsync(host, registration, stop);
-        answer = expired.Task;
-        var lateLookup = registry.FindEntityRegistrationAsync(registration.EntityId, stop);
-        answer = Task.FromResult<long?>(restarted.ZkNodeCreationId);
-        try
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var request = new EntityRegistration { EntityId = "102", RegistrationId = "203" };
+        var first = TryRegisterAsync(host);
+        var second = TryRegisterAsync(other);
+        start.SetResult();
+        var results = await Task.WhenAll(first, second);
+        var winner = results.Single(peer => peer is not null);
+        if (registry.FindEntityRegistration(request.EntityId, stop)?.Peer != winner)
         {
-            await registry.RegisterAsync(restarted, registration, stop);
-        }
-        finally
-        {
-            oldSession.TrySetResult(host.ZkNodeCreationId);
-            expired.TrySetResult(null);
+            throw new Exception("Concurrent registration lost the successful caller.");
         }
 
-        await ExpectStatusAsync(StatusCode.Unavailable, lateRegistration);
-        await ExpectRegisteredHostAsync(lateLookup, restarted);
-        await ExpectRegisteredHostAsync(registry.FindEntityRegistrationAsync(registration.EntityId, stop), restarted);
+        async Task<PeerIdentity?> TryRegisterAsync(PeerIdentity peer)
+        {
+            await start.Task.WaitAsync(stop);
+            try
+            {
+                registry.Register(peer, request, stop);
+                return peer;
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
+            {
+                return null;
+            }
+        }
     }
 
-    private static async Task ExpectStatusAsync(StatusCode expected, Task operation)
+    private static void ExpectStatus(StatusCode expected, Action operation)
     {
         try
         {
-            await operation;
+            operation();
         }
         catch (RpcException error) when (error.StatusCode == expected)
         {
@@ -122,14 +143,5 @@ internal static class EntityRouterRegistryManagerChecks
         }
 
         throw new Exception($"Expected router ownership status {expected}.");
-    }
-
-    private static async Task ExpectRegisteredHostAsync(Task<EntityRegistrationInfo?> lookup, PeerIdentity? expected)
-    {
-        var actual = (await lookup)?.Peer;
-        if (actual != expected)
-        {
-            throw new Exception($"Expected entity owner [{expected}], got [{actual}].");
-        }
     }
 }

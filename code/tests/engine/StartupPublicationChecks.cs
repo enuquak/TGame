@@ -1,4 +1,5 @@
 using System.Net;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
@@ -28,6 +29,8 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
+            var registry = new EntityRouterRegistryManager(proxy);
+            registry.Bind(node.Methods);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
             var client = new ServerLink.ServerLinkClient(channel);
@@ -60,10 +63,26 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 await connection.RequestStream.WriteAsync(new Frame { Hello = late.Name }, stop);
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
                     "A ready process rejected a caller after the snapshot refresh.");
+
+                var registration = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
+                var request = RpcFrames.Request(registration, services.IdGenerator.GenId());
+                await connection.RequestStream.WriteAsync(request, stop);
+                Check(await connection.ResponseStream.MoveNext(stop), "Missing registration reply.");
+                PeerLink.ReadReply<Empty>(connection.ResponseStream.Current.Reply);
+
+                // 暂停发布下一份快照，确认查询不会绕过快照直接读取 ZooKeeper。
+                await owner.deleteAsync(PathFor(late)).WaitAsync(stop);
+                var peer = new PeerIdentity(late, discovery.Current[late].ZkNodeCreationId);
+                Check(registry.FindEntityRegistration(registration.EntityId, stop)?.Peer == peer,
+                    "The registration did not use the same snapshot as the handshake.");
+                Check(await discovery.MoveNextAsync() && !discovery.Current.ContainsKey(late),
+                    "Discovery did not remove the caller.");
+                Check(registry.FindEntityRegistration(registration.EntityId, stop) is null,
+                    "The registration outlived its host in the refreshed snapshot.");
             }
 
             await app.StopAsync(stop);
-            Console.WriteLine("PASS startup publication: single-write registration, readiness gate and snapshot-based handshake.");
+            Console.WriteLine("PASS startup publication: single-write registration, readiness gate, handshake and entity registration snapshot.");
         }
         finally
         {

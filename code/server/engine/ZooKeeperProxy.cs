@@ -182,12 +182,14 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    internal DiscoveredProcess? FindProcess(ServerProcess process)
+    internal DiscoveredProcess? FindProcess(ServerProcess process) =>
+        GetProcessSnapshot().GetValueOrDefault(process);
+
+    internal IReadOnlyDictionary<ServerProcess, DiscoveredProcess> GetProcessSnapshot()
     {
         session.CheckActive();
         // 监听尚未开始或已结束时，不能把缓存不可用解释为对端已退出。
-        var snapshot = processSnapshot ?? throw new InvalidOperationException("Process discovery has no active snapshot.");
-        return snapshot.GetValueOrDefault(process);
+        return processSnapshot ?? throw new InvalidOperationException("Process discovery has no active snapshot.");
     }
 
     private async Task<DiscoveredProcess?> ReadDiscoveredProcessAsync(string child, ServerProcess local,
@@ -244,28 +246,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
                 peer: process.Name, detail: error.Message);
             return null;
         }
-    }
-
-    public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop) =>
-        await GetZkNodeCreationIdAsync(name, stop).ConfigureAwait(false) is not null;
-
-    public async Task<long?> GetZkNodeCreationIdAsync(string name, CancellationToken stop)
-    {
-        if (!ServerProcess.TryParse(name, out var process))
-        {
-            session.CheckActive();
-            return null;
-        }
-
-        return await GetZkNodeCreationIdAsync(process, stop).ConfigureAwait(false);
-    }
-
-    internal async Task<long?> GetZkNodeCreationIdAsync(ServerProcess process, CancellationToken stop)
-    {
-        session.CheckActive();
-        var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);
-        session.CheckActive();
-        return stat is not null && stat.getEphemeralOwner() != 0 ? stat.getCzxid() : null;
     }
 
     private string ProcessPath(ServerProcess process) => $"{options.DiscoveryRoot}/{NodePrefix}{process.Name}";
