@@ -27,7 +27,11 @@ public sealed partial class EntityManager
                 foreach (var router in attempted)
                 {
                     var withdrawal = new Withdrawal(router, entity.Id, pending.RegistrationId);
-                    await TryWithdrawAsync(withdrawal, CancellationToken.None);
+                    if (!await TryWithdrawAsync(withdrawal, CancellationToken.None))
+                    {
+                        pendingWithdrawals.Add(withdrawal);
+                        withdrawalsChanged.TrySetResult();
+                    }
                 }
 
                 throw;

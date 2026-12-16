@@ -115,6 +115,8 @@ internal static class EntityRegistrationChecks
             throw new Exception("成员退出后，应按剩余成员完成激活。");
         }
 
+        await CheckMaintenanceAsync(services, logic, stop);
+
         Task<EntityBase?> FindAsync(string id) => logic.InvokeAsync(() => Task.FromResult(manager.Find(id)), stop);
 
         async Task CheckRollbackAsync(bool cancel)
@@ -162,6 +164,83 @@ internal static class EntityRegistrationChecks
             if (await FindAsync(original.EntityId) is not null)
             {
                 throw new Exception("回滚后实体仍可见。");
+            }
+        }
+    }
+
+    private static async Task CheckMaintenanceAsync(TestServices services, LogicThread logic, CancellationToken stop)
+    {
+        var node = services.CreateNode(new ServerProcess(ProcessType.LoginSvr, 1), TestNodes.LoadConfiguration());
+        var manager = new EntityManager(logic, services.IdGenerator, node);
+        await using var first = new Router(1, 11);
+        first.Connect(node, stop);
+        node.UpdateRouterMembership([first.Member]);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var maintenance = manager.MaintainRegistrationsAsync(lifetime.Token);
+        try
+        {
+            var failed = manager.CreateAsync(id => new Probe(id), stop);
+            first.Reply(await first.NextAsync(stop), StatusCode.AlreadyExists);
+            var withdrawal = await first.NextAsync(stop);
+            first.Reply(withdrawal, StatusCode.Unavailable);
+            try
+            {
+                await failed.WaitAsync(stop);
+                throw new Exception("登记失败未传回调用方。");
+            }
+            catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
+            {
+            }
+
+            var retry = await first.NextAsync(stop);
+            if (!withdrawal.Payload.Unpack<EntityWithdrawal>().Equals(retry.Payload.Unpack<EntityWithdrawal>()))
+            {
+                throw new Exception("重试撤销时没有沿用原登记。");
+            }
+
+            first.Reply(retry);
+            var creation = manager.CreateAsync(id => new Probe(id), stop);
+            var original = await first.NextAsync(stop);
+            var registration = original.Payload.Unpack<EntityRegistration>();
+            first.Reply(original);
+            await creation.WaitAsync(stop);
+
+            await using (var joined = new Router(2, 22))
+            {
+                node.UpdateRouterMembership([first.Member, joined.Member]);
+                joined.Connect(node, stop);
+                var initial = await joined.NextAsync(stop);
+                joined.Reply(initial, StatusCode.Unavailable);
+                var next = await joined.NextAsync(stop);
+                if (!registration.Equals(initial.Payload.Unpack<EntityRegistration>()) ||
+                    !registration.Equals(next.Payload.Unpack<EntityRegistration>()))
+                {
+                    throw new Exception("新 Router 补登记或重试时更换了登记 ID。");
+                }
+
+                joined.Reply(next);
+            }
+
+            await using var replacement = new Router(2, 23);
+            node.UpdateRouterMembership([first.Member, replacement.Member]);
+            replacement.Connect(node, stop);
+            var restored = await replacement.NextAsync(stop);
+            if (!registration.Equals(restored.Payload.Unpack<EntityRegistration>()))
+            {
+                throw new Exception("同名 Router 重启后未补齐原登记。");
+            }
+
+            replacement.Reply(restored);
+        }
+        finally
+        {
+            lifetime.Cancel();
+            try
+            {
+                await maintenance.WaitAsync(stop);
+            }
+            catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+            {
             }
         }
     }

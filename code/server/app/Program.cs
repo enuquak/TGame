@@ -98,6 +98,12 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");
 
+        if (configuration.Dials(process.Type, ProcessType.RouterSvr))
+        {
+            var entities = app.Services.GetRequiredService<EntityManager>();
+            workers.Add(SuperviseAsync(entities.MaintainRegistrationsAsync(stop), lifetime));
+        }
+
         await node.FirstLinks.WaitAsync(stop);
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "引擎层初始化完成");
 

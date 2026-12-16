@@ -54,7 +54,7 @@ try
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
         await RouterMembershipChecks.RunAsync(services, timeout.Token);
         await EntityRegistrationChecks.RunAsync(services, timeout.Token);
-        Console.WriteLine("PASS Router membership, entity activation, cancellation and registration rollback.");
+        Console.WriteLine("PASS Router membership, activation, rollback, retry and registration after restart.");
         return 0;
     }
 
