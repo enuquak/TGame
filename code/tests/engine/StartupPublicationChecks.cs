@@ -25,47 +25,34 @@ internal sealed class StartupPublicationChecks(TestServices services)
         var persistent = new ServerProcess(ProcessType.SceneSvr, 3);
         try
         {
-            var process = await proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop);
-            Check(await proxy.IsProcessClaimedAsync(process.Name, stop),
-                "A reserved ephemeral identity must be valid before its address is published.");
-            Check(!await proxy.IsProcessClaimedAsync(absent.Name, stop), "An absent identity was accepted.");
-            Check(!await proxy.IsProcessClaimedAsync(nameof(ProcessType.SceneSvr), stop), "A type without an instance number was accepted.");
-            await owner.createAsync(PathFor(persistent), [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
-            Check(!await proxy.IsProcessClaimedAsync(persistent.Name, stop), "A persistent node was accepted as a live process identity.");
-
+            var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var configuration = TestNodes.LoadConfiguration();
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
             var client = new ServerLink.ServerLinkClient(channel);
 
-            await owner.createAsync(PathFor(scene), [],
-                ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-            await using var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop);
-            Check(await discovery.MoveNextAsync() && discovery.Current.Count == 0,
-                "An initializing process was discoverable before publishing its address.");
-
-            Check(node.Ready, "RouterSvr was not ready after its initialization completed.");
+            Check(node.Ready, "RouterSvr has no outgoing dependencies.");
+            await ExpectUnavailableAsync(client, scene.Name, stop);
             await proxy.RegisterProcessAsync(process, app.Urls.Single(), stop);
-            do
-            {
-                Check(await discovery.MoveNextAsync(), "Discovery ended before address publication.");
-            }
-            while (discovery.Current.Count == 0);
-
-            Check(discovery.Current.Count == 1 && discovery.Current[0].Process == process,
-                "Publication exposed an initializing caller or lost the ready receiver.");
+            var data = await owner.getDataAsync(PathFor(process)).WaitAsync(stop);
+            Check(data.Stat.getVersion() == 0 && System.Text.Encoding.UTF8.GetString(data.Data) == app.Urls.Single(),
+                "A process must publish its address in the initial create.");
+            await owner.createAsync(PathFor(persistent), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
+            await owner.createAsync(PathFor(scene), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            await using var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop);
+            Check(await discovery.MoveNextAsync() && discovery.Current.Count == 2, "Unexpected registered peers.");
             using (var connection = client.Connect(Headers(scene.Name), cancellationToken: stop))
             {
                 await connection.RequestStream.WriteAsync(new Frame { Hello = scene.Name }, stop);
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
-                    "A ready process rejected an unpublished caller with a valid reserved identity.");
+                    "A ready process rejected a registered caller.");
             }
 
             await ExpectUnavailableAsync(client, absent.Name, stop);
             await ExpectUnavailableAsync(client, persistent.Name, stop);
             await app.StopAsync(stop);
-            Console.WriteLine("PASS startup publication: hidden reservations, claimed identity checks, readiness gate and ready endpoint discovery.");
+            Console.WriteLine("PASS startup publication: single-write registration, readiness gate and registered peers.");
         }
         finally
         {

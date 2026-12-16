@@ -4,7 +4,7 @@ namespace TGame.Server;
 
 internal static class ServerServices
 {
-    internal static void AddProcessServices(IServiceCollection services, ServerConfiguration configuration, GameLog log)
+    internal static void AddProcessServices(IServiceCollection services, ServerConfiguration configuration, GameLog log, ServerProcess process)
     {
         services.AddSingleton(configuration);
         services.AddSingleton(configuration.Group);
@@ -15,7 +15,7 @@ internal static class ServerServices
         services.AddSingleton(log);
         services.AddSingleton<ZooKeeperProxy>();
         services.AddSingleton<IdGenerator>();
-        services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
+        services.AddSingleton(process);
         services.AddSingleton<ServerNode>();
         services.AddSingleton<EntityRouterRegistryManager>();
         services.AddSingleton<LogicThread>();

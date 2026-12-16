@@ -63,10 +63,10 @@ internal static class IocChecks
             var registrations = ProcessRegistrations(failedLog);
             await using (var failed = registrations.BuildServiceProvider())
             {
-                Expect<InvalidOperationException>(() => failed.GetRequiredService<ServerNode>());
+                Check(failed.GetRequiredService<ServerNode>().Name == "RouterSvr1", "Node construction still requires an active claim.");
             }
 
-            failedLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.RouterSvr), detail: "身份未认领导致初始化失败", bothPrintConsole: true);
+            failedLog.Error(ServerLogEvents.ProcessFailed, nameof(ProcessType.RouterSvr), detail: "启动阶段日志", bothPrintConsole: true);
             var details = new HashSet<string?>();
             foreach (var row in error.ToString().Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -74,7 +74,7 @@ internal static class IocChecks
                 details.Add(document.RootElement.GetProperty(ServerLogFields.Detail).GetString());
             }
 
-            Check(details.Contains("容器退出后的启动错误") && details.Contains("身份未认领导致初始化失败"),
+            Check(details.Contains("容器退出后的启动错误") && details.Contains("启动阶段日志"),
                 "Startup logging was lost after container failure/disposal.");
         }
         finally
@@ -87,8 +87,7 @@ internal static class IocChecks
 
     internal static ServiceProvider CreateProvider(GameLog log, int workerId)
     {
-        var services = ProcessRegistrations(log);
-        services.AddSingleton(new ServerProcess(ProcessType.RouterSvr, workerId));
+        var services = ProcessRegistrations(log, workerId);
         services.AddSingleton<IdGenerator>(_ => new IdGenerator(token =>
         {
             token.ThrowIfCancellationRequested();
@@ -97,13 +96,13 @@ internal static class IocChecks
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true });
     }
 
-    private static ServiceCollection ProcessRegistrations(GameLog log)
+    private static ServiceCollection ProcessRegistrations(GameLog log, int channelId = 1)
     {
         var services = new ServiceCollection();
         var configuration = TestNodes.LoadConfiguration();
         var options = TestServices.LocalZooKeeperOptions() with { Endpoint = "127.0.0.1:invalid-port", DiscoveryRoot = "/ioc-checks" };
         var idOptions = new IdGeneratorOptions { WorkerRootPath = "/ioc-workers" };
-        ServerServices.AddProcessServices(services, configuration, log);
+        ServerServices.AddProcessServices(services, configuration, log, new ServerProcess(ProcessType.RouterSvr, channelId));
         Check(services.Count(service => service.ServiceType == typeof(ServerConfiguration)) == 1,
             "Process registrations contain multiple configuration services.");
         services.AddSingleton(options);

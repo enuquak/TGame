@@ -89,7 +89,8 @@ internal static class GroupConfigChecks
 
         var startInfo = typeof(ConsoleSession).GetMethod("StartInfo", BindingFlags.NonPublic | BindingFlags.Instance)!;
         var start = (System.Diagnostics.ProcessStartInfo)startInfo.Invoke(restored, [restored.Instances[0], sessionName])!;
-        if (start.ArgumentList.Count != 1 ||
+        if (start.ArgumentList.Count != 2 ||
+            start.ArgumentList[1] != "1" ||
             start.ArgumentList[0] != restored.Instances[0].Role ||
             start.Environment[EngineEnvironment.Config] != selected ||
             start.Environment[EngineEnvironment.RunDirectory] != run)

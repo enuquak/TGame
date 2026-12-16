@@ -104,9 +104,9 @@ using System.Diagnostics;
 using System.Text.Json;
 using TGame;
 
-if (args.Length != 1)
+if (args.Length != 2)
 {
-    throw new Exception("The server must receive only its process type.");
+    throw new Exception("The server must receive its process type and channel.");
 }
 var runDir = Environment.GetEnvironmentVariable(EngineEnvironment.RunDirectory)!;
 using var process = Process.GetCurrentProcess();
@@ -252,6 +252,7 @@ try
     $info.CreateNoWindow = $true
     $info.WorkingDirectory = $checkout
     $info.ArgumentList.Add([TGame.ProcessType]::RouterSvr.ToString())
+    $info.ArgumentList.Add("1")
     $info.Environment[[TGame.EngineEnvironment]::Config] = "$configDir/server.yaml"
     $info.Environment[[TGame.EngineEnvironment]::RunDirectory] = $runDir
     $foreign = [Diagnostics.Process]::Start($info)

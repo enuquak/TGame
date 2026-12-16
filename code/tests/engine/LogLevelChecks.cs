@@ -134,6 +134,7 @@ internal static class LogLevelChecks
         };
         start.ArgumentList.Add(typeof(ServerServices).Assembly.Location);
         start.ArgumentList.Add(nameof(ProcessType.RouterSvr));
+        start.ArgumentList.Add("1");
         start.Environment[EngineEnvironment.Config] = configuration;
         start.Environment[EngineEnvironment.RunDirectory] = runDirectory;
         start.Environment[EngineEnvironment.LogRoot] = Path.Combine(root, "startup-fallback");

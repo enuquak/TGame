@@ -201,14 +201,14 @@ function Start-ServerProcess([hashtable]$Context, [TGame.ProcessType]$Type, [int
         [Environment]::SetEnvironmentVariable($runKey, $Context.RunDirectory)
         [Environment]::SetEnvironmentVariable($logKey, (Join-Path $Context.Root 'logs/server'))
         # ShellExecute 启动独立隐藏进程，避免服务器继承调用者的输出管道。
-        $child = Start-Process -FilePath $exe -ArgumentList $Type.ToString() -WorkingDirectory $Context.Root -WindowStyle Hidden -PassThru
+        $child = Start-Process -FilePath $exe -ArgumentList $Type.ToString(), $Slot.ToString() -WorkingDirectory $Context.Root -WindowStyle Hidden -PassThru
         try
         {
             if ($child.WaitForExit(100))
             {
                 throw "$slotName 启动后退出，退出码 $($child.ExitCode)。请检查环境配置和服务器日志。"
             }
-            Write-Output "$slotName 启动槽位已拉起，PID $($child.Id)；实际实例编号由 ZooKeeper 分配。"
+            Write-Output "$slotName 已拉起，PID $($child.Id)。"
         }
         finally
         {

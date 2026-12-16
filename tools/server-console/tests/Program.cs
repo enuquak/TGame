@@ -225,6 +225,7 @@ async Task CheckDynamicRegistrationAsync()
         CreateNoWindow = true
     };
     info.ArgumentList.Add(nameof(ProcessType.RouterSvr));
+    info.ArgumentList.Add("1000000");
     info.Environment[EngineEnvironment.LogRoot] = Path.Combine(checkout, "dynamic-registration", "logs");
     info.Environment[EngineEnvironment.Config] = configuration;
     info.Environment[EngineEnvironment.RunDirectory] = directory;

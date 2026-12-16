@@ -38,6 +38,7 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
     private bool initializing, ready, failed;
 
     public string Role { get; } = role;
+    public int ChannelId { get; } = channelId;
     public string Name { get; private set; } = ServerProcess.FormatName(role, channelId);
     internal string SlotName { get; } = ServerProcess.FormatName(role, channelId);
     public int? Pid

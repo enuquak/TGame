@@ -253,13 +253,14 @@ internal sealed class ConsoleSession : IDisposable
     private void Launch(ServerInstance instance, ProcessStartInfo start)
     {
         instance.Launch(start);
-        Report($"已启动 {instance.Role} 进程 · PID {instance.Pid}，实例身份由服务器注册后显示");
+        Report($"已启动 {instance.SlotName} · PID {instance.Pid}");
     }
 
     private ProcessStartInfo StartInfo(ServerInstance instance, string name)
     {
         var info = NewProcess(Path.Combine(Snapshot(name), instance.ExecutableName));
         info.ArgumentList.Add(instance.Role);
+        info.ArgumentList.Add(instance.ChannelId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var config = SelectedConfigurationPath();
         if (!File.Exists(config))
         {

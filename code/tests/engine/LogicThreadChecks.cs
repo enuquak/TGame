@@ -11,7 +11,7 @@ internal static class LogicThreadChecks
         var configuration = CreateConfiguration();
         using var log = new GameLog();
         var services = new ServiceCollection();
-        ServerServices.AddProcessServices(services, configuration, log);
+        ServerServices.AddProcessServices(services, configuration, log, new ServerProcess(ProcessType.RouterSvr, 1));
         await using var root = services.BuildServiceProvider();
         var logic = root.GetRequiredService<LogicThread>();
         if (!ReferenceEquals(logic, root.GetRequiredService<LogicThread>()))
