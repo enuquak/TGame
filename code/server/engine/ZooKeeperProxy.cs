@@ -140,7 +140,7 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         log.Info(ServerLogEvents.ZkRegister, process.Role, detail: endpoint);
     }
 
-    public async IAsyncEnumerable<IReadOnlyList<DiscoveredProcess>> WatchProcessesAsync(
+    public async IAsyncEnumerable<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> WatchProcessesAsync(
         ServerConfiguration configuration, [EnumeratorCancellation] CancellationToken stop)
     {
         var local = claimedProcess ?? throw new InvalidOperationException("Register the local process before discovery.");
@@ -171,7 +171,7 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
                 session.CheckActive();
                 stop.ThrowIfCancellationRequested();
                 processSnapshot = snapshot;
-                yield return snapshot.Values;
+                yield return snapshot;
                 await processChanges.WaitAsync(stop).ConfigureAwait(false);
             }
         }

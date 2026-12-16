@@ -22,7 +22,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         await proxy.InitializeAsync(stop);
         var owner = new ZooKeeper(options.Endpoint, options.SessionTimeoutMilliseconds, new WatcherStub());
         var scene = new ServerProcess(ProcessType.SceneSvr, 1);
-        var absent = new ServerProcess(ProcessType.SceneSvr, 2);
+        var late = new ServerProcess(ProcessType.SceneSvr, 2);
         var persistent = new ServerProcess(ProcessType.SceneSvr, 3);
         try
         {
@@ -40,22 +40,30 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 "A process must publish its address in the initial create.");
             await owner.createAsync(PathFor(persistent), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
             await owner.createAsync(PathFor(scene), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+
+            // 对端已有临时节点，首份快照发布前仍应拒绝握手。
+            await ExpectUnavailableAsync(client, scene.Name, stop);
             await using var discovery = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop);
             Check(await discovery.MoveNextAsync(), "Missing the initial discovery snapshot.");
-            Check(discovery.Current.Count == 1 && discovery.Current[0].Process == scene,
+            Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(scene),
                 "RouterSvr must discover incoming SceneSvr even when it has no outgoing targets.");
             Check(proxy.FindProcess(persistent) == null, "A persistent node entered the process cache.");
-            using (var connection = client.Connect(Headers(scene.Name), cancellationToken: stop))
+            await ExpectUnavailableAsync(client, persistent.Name, stop);
+
+            // 暂不拉取下一份快照，确认缓存未命中时不会回查 ZooKeeper。
+            await owner.createAsync(PathFor(late), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            await ExpectUnavailableAsync(client, late.Name, stop);
+            Check(await discovery.MoveNextAsync() && discovery.Current.ContainsKey(late),
+                "Discovery did not publish the new caller.");
+            using (var connection = client.Connect(Headers(late.Name), cancellationToken: stop))
             {
-                await connection.RequestStream.WriteAsync(new Frame { Hello = scene.Name }, stop);
+                await connection.RequestStream.WriteAsync(new Frame { Hello = late.Name }, stop);
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
-                    "A ready process rejected a registered caller.");
+                    "A ready process rejected a caller after the snapshot refresh.");
             }
 
-            await ExpectUnavailableAsync(client, absent.Name, stop);
-            await ExpectUnavailableAsync(client, persistent.Name, stop);
             await app.StopAsync(stop);
-            Console.WriteLine("PASS startup publication: single-write registration, readiness gate and registered peers.");
+            Console.WriteLine("PASS startup publication: single-write registration, readiness gate and snapshot-based handshake.");
         }
         finally
         {
@@ -101,7 +109,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             await connection.RequestStream.WriteAsync(new Frame { Hello = peer }, stop);
             await connection.ResponseStream.MoveNext(stop);
-            throw new Exception("A connection without receiver readiness or a valid claimed identity was accepted.");
+            throw new Exception("A connection was accepted before the receiver was ready or the caller was discovered.");
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable)
         {
