@@ -25,18 +25,18 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
         var router1 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 1), firstApp.Urls.Single(), 1);
         var router2 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 2), secondApp.Urls.Single(), 2);
         var router3 = new DiscoveredProcess(new ServerProcess(ProcessType.RouterSvr, 3), thirdApp.Urls.Single(), 3);
-        var unrelated = new DiscoveredProcess(new ServerProcess(ProcessType.BaseSvr, 1), "invalid-address", 1);
-        var changes = Channel.CreateUnbounded<IReadOnlyList<DiscoveredProcess>>();
+        var incoming = new DiscoveredProcess(new ServerProcess(ProcessType.GateSvr, 1), "invalid-address", 4);
+        var changes = Channel.CreateUnbounded<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>>();
         var counts = System.Enum.GetValues<ProcessType>().ToDictionary(type => type, _ => 1);
         counts[ProcessType.RouterSvr] = 2;
-        var node = new ServerNode(new ServerProcess(ProcessType.SceneSvr, 1), configuration, new ServerGroup(counts),
+        var node = new ServerNode(new ServerProcess(ProcessType.LoginSvr, 1), configuration, new ServerGroup(counts),
             services.ZooKeeper, services.IdGenerator, services.Log);
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var maintenance = node.MaintainConnectionsAsync(changes.Reader.ReadAllAsync(lifetime.Token), lifetime.Token);
         try
         {
-            // 发现中的非主动目标必须被忽略，不能进入地址解析或连接。
-            changes.Writer.TryWrite([unrelated, router1]);
+            // GateSvr 主动连接 LoginSvr，本端不能反向拨号。
+            Publish(incoming, router1);
             var old = await first.Connections.Reader.ReadAsync(stop);
             await old.Handshaken.Task.WaitAsync(stop);
             if (node.FirstLinks.IsCompleted || node.Ready)
@@ -44,11 +44,16 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
                 throw new Exception("Discovery completed startup before two Routers were connected.");
             }
 
-            changes.Writer.TryWrite([router1, router2]);
+            Publish(router1 with { }, router2);
             var extra = await second.Connections.Reader.ReadAsync(stop);
             await extra.Handshaken.Task.WaitAsync(stop);
             await node.FirstLinks.WaitAsync(stop);
-            changes.Writer.TryWrite([router1, router2, router3]);
+            if (old.Closed.Task.IsCompleted)
+            {
+                throw new Exception("An equivalent process record restarted an existing connection.");
+            }
+
+            Publish(router1, router2, router3);
             // 对端队列满只结束本次连接，不需要新的发现快照就能重连。
             var rejected = await third.Connections.Reader.ReadAsync(stop);
             await rejected.Closed.Task.WaitAsync(stop);
@@ -59,7 +64,7 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
                 throw new Exception("Adding an extra RouterSvr revoked readiness.");
             }
 
-            changes.Writer.TryWrite([router2]);
+            Publish(router2);
             await old.Closed.Task.WaitAsync(stop);
             await late.Closed.Task.WaitAsync(stop);
             if (!node.Ready)
@@ -67,18 +72,18 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
                 throw new Exception("Removing a redundant RouterSvr revoked readiness.");
             }
 
-            changes.Writer.TryWrite([router2 with { ZkNodeCreationId = 3 }]);
+            Publish(router2 with { ZkNodeCreationId = 3 });
             await extra.Closed.Task.WaitAsync(stop);
             var replacement = await second.Connections.Reader.ReadAsync(stop);
             await replacement.Handshaken.Task.WaitAsync(stop);
-            changes.Writer.TryWrite([]);
+            Publish();
             await replacement.Closed.Task.WaitAsync(stop);
             if (!node.Ready)
             {
                 throw new Exception("Removing all discovered peers revoked completed startup readiness.");
             }
 
-            changes.Writer.TryWrite([router1]);
+            Publish(router1);
             var restored = await first.Connections.Reader.ReadAsync(stop);
             await restored.Handshaken.Task.WaitAsync(stop);
             if (!node.Ready)
@@ -121,6 +126,11 @@ internal sealed class DiscoveryLinkChecks(TestServices services)
             {
             }
         }
+
+        void Publish(params DiscoveredProcess[] peers)
+        {
+            changes.Writer.TryWrite(peers.ToDictionary(peer => peer.Process));
+        }
     }
 
     private static async Task<WebApplication> StartAsync(DiscoveryPeer peer, CancellationToken stop)
@@ -153,7 +163,7 @@ internal sealed class DiscoveryPeer(string name, IdGenerator idGenerator, bool r
         var connection = new Connection();
         try
         {
-            if (!await input.MoveNext(context.CancellationToken) || input.Current.Hello != ServerProcess.FormatName(nameof(ProcessType.SceneSvr), 1))
+            if (!await input.MoveNext(context.CancellationToken) || input.Current.Hello != ServerProcess.FormatName(nameof(ProcessType.LoginSvr), 1))
             {
                 throw new InvalidDataException("Unexpected caller identity.");
             }

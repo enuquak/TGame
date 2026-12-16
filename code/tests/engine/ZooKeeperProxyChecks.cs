@@ -139,9 +139,10 @@ internal static class ZooKeeperProxyChecks
             await using (var discovery = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop))
             {
                 Check(await discovery.MoveNextAsync(), "Discovery did not produce its initial snapshot.");
-                Check(discovery.Current.Count == 1 && discovery.Current[0].Process == Process,
+                Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(Process),
                     "BaseSvr should see its outgoing RouterSvr, excluding itself and unrelated SceneSvr.");
-                Check(ReferenceEquals(proxy.FindProcess(Process), discovery.Current[0]),
+                var router = discovery.Current[Process];
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
                     "Discovery and cache must share the same process record.");
                 Check(proxy.FindProcess(local) == null && proxy.FindProcess(scene) == null,
                     "The local process and unrelated types must not enter the cache.");
@@ -151,28 +152,29 @@ internal static class ZooKeeperProxyChecks
                 await owner.createAsync(options.DiscoveryRoot + "/server-Unknown1", [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
                 await Until(items => items.Count == 1);
                 await owner.createAsync(gatePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process == gate));
-                var firstGate = discovery.Current.Single(peer => peer.Process == gate);
+                await Until(items => items.ContainsKey(gate));
+                var firstGate = discovery.Current[gate];
                 Check(proxy.FindProcess(gate) == firstGate, "Missing incoming GateSvr in the cache.");
 
                 await owner.deleteAsync(gatePath).WaitAsync(stop);
                 await owner.createAsync(gatePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer =>
-                    peer.Process == gate && peer.ZkNodeCreationId != firstGate.ZkNodeCreationId));
-                var replacement = discovery.Current.Single(peer => peer.Process == gate);
+                await Until(items => items.TryGetValue(gate, out var peer) &&
+                    peer.ZkNodeCreationId != firstGate.ZkNodeCreationId);
+                var replacement = discovery.Current[gate];
                 Check(proxy.FindProcess(gate) == replacement, "The cache retained the previous lifetime.");
 
                 await owner.setDataAsync(gatePath, Encoding.UTF8.GetBytes(ReplacementAddress)).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process == gate && peer.Address == ReplacementAddress));
+                await Until(items => items.GetValueOrDefault(gate)?.Address == ReplacementAddress);
                 var updated = replacement with { Address = ReplacementAddress };
                 Check(proxy.FindProcess(gate) == updated, "An address update must preserve the creation ID.");
 
                 await owner.deleteAsync(gatePath).WaitAsync(stop);
-                await Until(items => items.All(peer => peer.Process != gate));
-                Check(proxy.FindProcess(gate) == null && proxy.FindProcess(Process) != null,
-                    "Removing an incoming peer must leave the outgoing peer in the cache.");
+                await Until(items => !items.ContainsKey(gate));
+                Check(proxy.FindProcess(gate) == null, "The removed GateSvr remained in the cache.");
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
+                    "The unchanged RouterSvr must keep the same process record across GateSvr changes.");
 
-                async Task Until(Func<IReadOnlyList<DiscoveredProcess>, bool> predicate)
+                async Task Until(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>, bool> predicate)
                 {
                     do
                     {
