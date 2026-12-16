@@ -27,8 +27,6 @@ internal static class EntityManagerChecks
             throw new Exception("Independent roots share an EntityManager.");
         }
 
-        await first.GetRequiredService<IdGenerator>().InitializeAsync();
-        await second.GetRequiredService<IdGenerator>().InitializeAsync();
         var firstLogicThread = first.GetRequiredService<LogicThread>();
         var secondLogicThread = second.GetRequiredService<LogicThread>();
         firstLogicThread.Start();

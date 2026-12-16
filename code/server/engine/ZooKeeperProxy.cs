@@ -1,6 +1,6 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Text;
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using org.apache.zookeeper;
@@ -10,16 +10,18 @@ namespace TGame.Server.Engine;
 public sealed class ZooKeeperProxy : IAsyncDisposable
 {
     private const string NodePrefix = "server-";
-    private const int WorkerReuseWaitMilliseconds = 1;
     private ZooKeeper? zk;
     private readonly GameLog log;
     private readonly SemaphoreSlim lifecycle = new(1);
     private readonly ZooKeeperOptions options;
     private readonly ZooKeeperSession session = new();
+    private readonly Changed processChanges = new();
     private bool disposed;
     private volatile bool initialized;
-    private ServerProcess? claimedProcess;
+    private volatile ServerProcess? claimedProcess;
     private int claiming;
+    private volatile FrozenDictionary<ServerProcess, DiscoveredProcess>? processSnapshot;
+    private int watching;
 
     public ZooKeeperProxy(ZooKeeperOptions options, GameLog log)
     {
@@ -52,12 +54,17 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    public ServerProcess Process
+    // 只表示本进程在当前会话中的登记状态。
+    internal bool IsRegistered
     {
         get
         {
-            session.CheckActive();
-            return claimedProcess ?? throw new InvalidOperationException("Claim the process identity before use.");
+            if (claimedProcess is null)
+            {
+                return false;
+            }
+
+            return !session.Lost.Task.IsCompleted;
         }
     }
 
@@ -95,99 +102,98 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    public async Task<ServerProcess> ClaimProcessAsync(ProcessType type, CancellationToken stop)
+    public async Task RegisterProcessAsync(ServerProcess process, string address, CancellationToken stop)
     {
-        if (!Enum.IsDefined(type))
-        {
-            throw new ArgumentOutOfRangeException(nameof(type));
-        }
-
-        // 尚未建立会话时不进入占号流程，避免误关闭正在初始化的代理。
-        _ = Client;
+        _ = process.ProcessId;
+        var endpoint = ValidateAddress(process, address);
+        var client = Client;
         session.CheckActive();
         if (Interlocked.Exchange(ref claiming, 1) != 0)
         {
-            throw new InvalidOperationException("This process has already requested an identity.");
+            throw new InvalidOperationException("This session already requested a process identity.");
         }
 
         try
         {
             await EnsurePathAsync(options.DiscoveryRoot, stop).ConfigureAwait(false);
-            for (int number = 1; ; number = checked(number + 1))
+            var data = Encoding.UTF8.GetBytes(endpoint);
+            try
+            {
+                await client.createAsync(ProcessPath(process), data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)
+                    .WaitAsync(stop).ConfigureAwait(false);
+            }
+            catch (KeeperException.NodeExistsException error)
+            {
+                throw new InvalidOperationException($"Process {process.Name} is already registered.", error);
+            }
+
+            session.CheckActive();
+            claimedProcess = process;
+        }
+        catch
+        {
+            // 创建结果不确定时也关闭会话，避免遗留临时节点。
+            await DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        log.Info(ServerLogEvents.ZkRegister, process.Role, detail: endpoint);
+    }
+
+    public async IAsyncEnumerable<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> WatchProcessesAsync(
+        ServerConfiguration configuration, [EnumeratorCancellation] CancellationToken stop)
+    {
+        var local = claimedProcess ?? throw new InvalidOperationException("Register the local process before discovery.");
+        if (Interlocked.Exchange(ref watching, 1) != 0)
+        {
+            throw new InvalidOperationException("Process discovery is already running.");
+        }
+
+        try
+        {
+            while (true)
             {
                 session.CheckActive();
                 stop.ThrowIfCancellationRequested();
-                var process = new ServerProcess(type, number);
-                // 空地址只占用编号，进程初始化完成后再发布给发现者。
-                if (!await TryCreateEphemeralAsync(ProcessPath(process), stop).ConfigureAwait(false))
+                var children = await Client.getChildrenAsync(options.DiscoveryRoot, processChanges).WaitAsync(stop).ConfigureAwait(false);
+                var peers = new List<DiscoveredProcess>();
+                foreach (var child in children.Children)
                 {
-                    continue;
+                    var peer = await ReadDiscoveredProcessAsync(child, local, configuration, stop).ConfigureAwait(false);
+                    if (peer != null)
+                    {
+                        peers.Add(peer);
+                    }
                 }
 
+                // 整批替换，连接维护和并发查询看到同一批完整的进程记录。
+                var snapshot = peers.ToFrozenDictionary(peer => peer.Process);
                 session.CheckActive();
-                claimedProcess = process;
-                return process;
+                stop.ThrowIfCancellationRequested();
+                processSnapshot = snapshot;
+                yield return snapshot;
+                await processChanges.WaitAsync(stop).ConfigureAwait(false);
             }
         }
-        catch
+        finally
         {
-            // 创建结果不确定时关闭会话，不换号留下多个身份。
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
+            processSnapshot = null;
+            Volatile.Write(ref watching, 0);
         }
     }
 
-    public async Task RegisterProcessAsync(ServerProcess process, string address, CancellationToken stop)
+    internal DiscoveredProcess? FindProcess(ServerProcess process) =>
+        GetProcessSnapshot().GetValueOrDefault(process);
+
+    internal IReadOnlyDictionary<ServerProcess, DiscoveredProcess> GetProcessSnapshot()
     {
         session.CheckActive();
-        if (claimedProcess != process)
-        {
-            throw new InvalidOperationException("Only the identity claimed by this process can be published.");
-        }
-
-        ValidateAddress(process, address);
-        try
-        {
-            await Client.setDataAsync(ProcessPath(process), Encoding.UTF8.GetBytes(address))
-                .WaitAsync(stop).ConfigureAwait(false);
-            session.CheckActive();
-        }
-        catch
-        {
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-
-        log.Info(ServerLogEvents.ZkRegister, process.Role, detail: address);
+        // 监听尚未开始或已结束时，不能把缓存不可用解释为对端已退出。
+        return processSnapshot ?? throw new InvalidOperationException("Process discovery has no active snapshot.");
     }
 
-    public async IAsyncEnumerable<IReadOnlyList<DiscoveredProcess>> WatchProcessesAsync(
-        [EnumeratorCancellation] CancellationToken stop)
-    {
-        await EnsurePathAsync(options.DiscoveryRoot, stop).ConfigureAwait(false);
-        var changed = new Changed();
-        while (true)
-        {
-            session.CheckActive();
-            stop.ThrowIfCancellationRequested();
-            var children = await Client.getChildrenAsync(options.DiscoveryRoot, changed).WaitAsync(stop).ConfigureAwait(false);
-            var processes = new List<DiscoveredProcess>();
-            foreach (var child in children.Children)
-            {
-                var process = await ReadDiscoveredProcessAsync(child, changed, stop).ConfigureAwait(false);
-                if (process is not null)
-                {
-                    processes.Add(process);
-                }
-            }
-
-            session.CheckActive();
-            yield return processes;
-            await changed.WaitAsync(stop).ConfigureAwait(false);
-        }
-    }
-
-    private async Task<DiscoveredProcess?> ReadDiscoveredProcessAsync(string child, Watcher changed, CancellationToken stop)
+    private async Task<DiscoveredProcess?> ReadDiscoveredProcessAsync(string child, ServerProcess local,
+        ServerConfiguration configuration, CancellationToken stop)
     {
         if (!child.StartsWith(NodePrefix, StringComparison.Ordinal))
         {
@@ -196,27 +202,37 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
 
         if (!ServerProcess.TryParse(child[NodePrefix.Length..], out var process))
         {
-            log.Error(ServerLogEvents.ZkDiscover, claimedProcess?.Role ?? nameof(ZooKeeperProxy),
+            log.Error(ServerLogEvents.ZkDiscover, local.Role,
                 detail: $"忽略非法进程节点 {child}");
+            return null;
+        }
+
+        // 主动和被动连接都需要对端身份。无关类型不读取数据，也不设置数据 Watch。
+        if (!configuration.Dials(local.Type, process.Type) && !configuration.Dials(process.Type, local.Type))
+        {
             return null;
         }
 
         try
         {
-            // 同时监听地址发布/变化；父节点 Watch 只覆盖成员增删。
-            var data = await Client.getDataAsync(ProcessPath(process), changed).WaitAsync(stop).ConfigureAwait(false);
-            if (data.Data.Length == 0)
-            {
-                return null;
-            }
-
+            // 同时监听地址变化；父节点 Watch 只覆盖成员增删。
+            var data = await Client.getDataAsync(ProcessPath(process), processChanges).WaitAsync(stop).ConfigureAwait(false);
             var address = ValidateAddress(process, Encoding.UTF8.GetString(data.Data));
             if (data.Stat.getEphemeralOwner() == 0)
             {
                 throw new InvalidDataException($"Process {process.Name} must use an ephemeral node.");
             }
 
-            return new DiscoveredProcess(process, address, data.Stat.getCzxid());
+            var zkNodeCreationId = data.Stat.getCzxid();
+            var previousPeer = processSnapshot?.GetValueOrDefault(process);
+            if (previousPeer is not null &&
+                previousPeer.Address == address &&
+                previousPeer.ZkNodeCreationId == zkNodeCreationId)
+            {
+                return previousPeer;
+            }
+
+            return new DiscoveredProcess(process, address, zkNodeCreationId);
         }
         catch (KeeperException.NoNodeException)
         {
@@ -226,32 +242,10 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         catch (InvalidDataException error)
         {
             // 单条无效记录不能使已有健康连接停止；数据 Watch 保留以等待修正。
-            log.Error(ServerLogEvents.ZkDiscover, claimedProcess?.Role ?? nameof(ZooKeeperProxy),
+            log.Error(ServerLogEvents.ZkDiscover, local.Role,
                 peer: process.Name, detail: error.Message);
             return null;
         }
-    }
-
-    public async Task<bool> IsProcessClaimedAsync(string name, CancellationToken stop) =>
-        await GetZkNodeCreationIdAsync(name, stop).ConfigureAwait(false) is not null;
-
-    public async Task<long?> GetZkNodeCreationIdAsync(string name, CancellationToken stop)
-    {
-        if (!ServerProcess.TryParse(name, out var process))
-        {
-            session.CheckActive();
-            return null;
-        }
-
-        return await GetZkNodeCreationIdAsync(process, stop).ConfigureAwait(false);
-    }
-
-    internal async Task<long?> GetZkNodeCreationIdAsync(ServerProcess process, CancellationToken stop)
-    {
-        session.CheckActive();
-        var stat = await Client.existsAsync(ProcessPath(process)).WaitAsync(stop).ConfigureAwait(false);
-        session.CheckActive();
-        return stat is not null && stat.getEphemeralOwner() != 0 ? stat.getCzxid() : null;
     }
 
     private string ProcessPath(ServerProcess process) => $"{options.DiscoveryRoot}/{NodePrefix}{process.Name}";
@@ -290,82 +284,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    private async Task<bool> TryCreateEphemeralAsync(string path, CancellationToken stop)
-    {
-        try
-        {
-            await Client.createAsync(path, [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)
-                .WaitAsync(stop).ConfigureAwait(false);
-            return true;
-        }
-        catch (KeeperException.NodeExistsException)
-        {
-            return false;
-        }
-    }
-
-    internal async Task<WorkerLease> AcquireWorkerAsync(string root, CancellationToken stop)
-    {
-        ZooKeeperPath.ValidateRoot(root);
-        _ = Client;
-        session.CheckActive();
-        stop.ThrowIfCancellationRequested();
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        timeout.CancelAfter(options.ConnectTimeoutMilliseconds);
-        var token = timeout.Token;
-        try
-        {
-            await EnsurePathAsync(root, token).ConfigureAwait(false);
-            for (int workerId = 0; workerId <= SnowflakeSequence.MaxWorkerId; workerId++)
-            {
-                session.CheckActive();
-                token.ThrowIfCancellationRequested();
-                var workerPath = root + "/" + workerId.ToString(CultureInfo.InvariantCulture);
-                if (!await TryCreateEphemeralAsync(workerPath, token).ConfigureAwait(false))
-                {
-                    continue;
-                }
-
-                // 编号复用必须进入申请后的下一毫秒，等待同样受申请超时约束。
-                long allocatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-                while (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() <= allocatedAt)
-                {
-                    await Task.Delay(WorkerReuseWaitMilliseconds, token).ConfigureAwait(false);
-                }
-
-                token.ThrowIfCancellationRequested();
-                session.CheckActive();
-                return new WorkerLease(this, workerId, workerPath);
-            }
-
-            throw new InvalidOperationException("All Snowflake worker IDs are occupied.");
-        }
-        catch
-        {
-            // 申请未完成就终止共享会话，避免遗留无法确认归属的 worker 节点。
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
-    private async ValueTask ReleaseWorkerAsync(string path)
-    {
-        if (disposed || session.Lost.Task.IsCompleted)
-        {
-            return;
-        }
-
-        try
-        {
-            await Client.deleteAsync(path).WaitAsync(TimeSpan.FromMilliseconds(options.ConnectTimeoutMilliseconds)).ConfigureAwait(false);
-        }
-        catch
-        {
-            await DisposeAsync().ConfigureAwait(false);
-            throw;
-        }
-    }
-
     public async ValueTask DisposeAsync()
     {
         await lifecycle.WaitAsync().ConfigureAwait(false);
@@ -391,22 +309,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         if (zk is not null)
         {
             await zk.closeAsync().ConfigureAwait(false);
-        }
-    }
-
-    internal sealed class WorkerLease(ZooKeeperProxy proxy, int workerId, string path) : IAsyncDisposable
-    {
-        private ZooKeeperProxy? owner = proxy;
-        internal int WorkerId { get; } = workerId;
-        internal ZooKeeperSession Session { get; } = proxy.session;
-
-        public async ValueTask DisposeAsync()
-        {
-            var previous = Interlocked.Exchange(ref owner, null);
-            if (previous is not null)
-            {
-                await previous.ReleaseWorkerAsync(path).ConfigureAwait(false);
-            }
         }
     }
 

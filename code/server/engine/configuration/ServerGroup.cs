@@ -8,16 +8,38 @@ namespace TGame;
 
 public sealed record ServerProcess(ProcessType Type, int ChannelId)
 {
+    private const int ChannelBits = 22;
+    public const int MaxChannelId = (1 << ChannelBits) - 1;
+
     public string Role => Type.ToString();
     public string Name => FormatName(Role, ChannelId);
 
-    public static string FormatName(string role, int channelId)
+    // 高 10 位是进程类型，低 22 位是从 1 起算的实例编号。
+    public uint ProcessId
     {
-        if (channelId < 1)
+        get
+        {
+            if (!Enum.IsDefined(Type) || (uint)Type > (uint.MaxValue >> ChannelBits))
+            {
+                throw new ArgumentOutOfRangeException(nameof(Type));
+            }
+
+            ValidateChannel(ChannelId);
+            return ((uint)Type << ChannelBits) | (uint)ChannelId;
+        }
+    }
+
+    private static void ValidateChannel(int channelId)
+    {
+        if (channelId is < 1 or > MaxChannelId)
         {
             throw new ArgumentOutOfRangeException(nameof(channelId));
         }
+    }
 
+    public static string FormatName(string role, int channelId)
+    {
+        ValidateChannel(channelId);
         return role + channelId.ToString(CultureInfo.InvariantCulture);
     }
 
@@ -29,6 +51,23 @@ public sealed record ServerProcess(ProcessType Type, int ChannelId)
         }
 
         return type;
+    }
+
+    public static ServerProcess Parse(string role, string channel)
+    {
+        var type = ParseType(role);
+        if (!TryParseChannel(channel, out int number))
+        {
+            throw new InvalidDataException($"Invalid channel number {channel}.");
+        }
+
+        return new ServerProcess(type, number);
+    }
+
+    private static bool TryParseChannel(ReadOnlySpan<char> channel, out int number)
+    {
+        return int.TryParse(channel, NumberStyles.None, CultureInfo.InvariantCulture, out number) &&
+            number is >= 1 and <= MaxChannelId && channel[0] != '0' && char.IsAsciiDigit(channel[^1]);
     }
 
     public static ServerProcess Parse(string name)
@@ -59,8 +98,7 @@ public sealed record ServerProcess(ProcessType Type, int ChannelId)
         if (!Enum.TryParse<ProcessType>(role, out var type) ||
             !Enum.IsDefined(type) ||
             type.ToString() != role ||
-            !int.TryParse(name.AsSpan(start), NumberStyles.None, CultureInfo.InvariantCulture, out int number) ||
-            number < 1 ||
+            !TryParseChannel(name.AsSpan(start), out int number) ||
             FormatName(role, number) != name)
         {
             return false;
@@ -91,7 +129,7 @@ public sealed class ServerGroup
 
         foreach (var type in types)
         {
-            if (!counts.TryGetValue(type, out int count) || count < 0)
+            if (!counts.TryGetValue(type, out int count) || count is < 0 or > ServerProcess.MaxChannelId)
             {
                 throw new InvalidDataException($"Invalid or missing process count for {type}.");
             }

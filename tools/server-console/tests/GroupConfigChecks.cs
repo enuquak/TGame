@@ -55,13 +55,11 @@ internal static class GroupConfigChecks
             throw new Exception("The console did not expand the selected YAML instance counts.");
         }
 
-        var configuration = new ServerConfiguration(selected);
-        var group = configuration.Group;
         var sessionName = Guid.NewGuid().ToString("N");
         var sessions = Path.Combine(root, "logs/tools/server-console");
         var run = Directory.CreateDirectory(Path.Combine(sessions, sessionName)).FullName;
         File.WriteAllText(Path.Combine(run, ConsoleSession.SessionMarker), "");
-        File.WriteAllText(Path.Combine(run, ServerRunFiles.DynamicDiscoveryMarker), "");
+        File.WriteAllText(Path.Combine(run, ServerRunFiles.SharedExecutableMarker), "");
         File.WriteAllText(Path.Combine(sessions, "current"), sessionName);
 
         var build = Directory.CreateDirectory(Path.Combine(root, "build-output")).FullName;
@@ -69,16 +67,16 @@ internal static class GroupConfigChecks
         File.WriteAllText(Path.Combine(build, "TGame.Server.exe"), "apphost");
         File.WriteAllText(Path.Combine(build, "config", ServerConfiguration.FileName), "stale: build output");
         var snapshot = Path.Combine(root, "build", "server-console", "runs", sessionName);
-        var apphosts = group.Processes.Select(process => Path.Combine(snapshot, process.Name + ".exe")).ToArray();
-        ConsoleSession.PrepareSnapshot(build, snapshot, apphosts);
+        ConsoleSession.PrepareSnapshot(build, snapshot);
         if (Directory.Exists(Path.Combine(snapshot, "config")) || File.Exists(Path.Combine(run, ServerConfiguration.FileName)))
         {
             throw new Exception("Executable copies must not save configuration snapshots.");
         }
 
-        if (apphosts.Any(path => File.ReadAllText(path) != "apphost"))
+        var executable = Path.Combine(snapshot, "TGame.Server.exe");
+        if (Directory.GetFiles(snapshot, "*.exe").Length != 1 || File.ReadAllText(executable) != "apphost")
         {
-            throw new Exception("The snapshot did not create all planned process apphosts.");
+            throw new Exception("All instances must share a single TGame.Server.exe in this run.");
         }
 
         using var restored = new ConsoleSession(root);
@@ -88,13 +86,18 @@ internal static class GroupConfigChecks
         }
 
         var startInfo = typeof(ConsoleSession).GetMethod("StartInfo", BindingFlags.NonPublic | BindingFlags.Instance)!;
-        var start = (System.Diagnostics.ProcessStartInfo)startInfo.Invoke(restored, [restored.Instances[0], sessionName])!;
-        if (start.ArgumentList.Count != 1 ||
-            start.ArgumentList[0] != restored.Instances[0].Role ||
-            start.Environment[EngineEnvironment.Config] != selected ||
-            start.Environment[EngineEnvironment.RunDirectory] != run)
+        foreach (var instance in restored.Instances)
         {
-            throw new Exception("A process must receive its type, the selected source configuration and its runtime directory.");
+            var start = (System.Diagnostics.ProcessStartInfo)startInfo.Invoke(restored, [instance, sessionName])!;
+            if (start.FileName != executable ||
+                start.ArgumentList.Count != 2 ||
+                start.ArgumentList[0] != instance.Role ||
+                start.ArgumentList[1] != instance.ChannelId.ToString(System.Globalization.CultureInfo.InvariantCulture) ||
+                start.Environment[EngineEnvironment.Config] != selected ||
+                start.Environment[EngineEnvironment.RunDirectory] != run)
+            {
+                throw new Exception($"Unexpected executable, arguments or environment for {instance.Name}.");
+            }
         }
 
         if (!File.ReadAllText(selected).Contains("include: [ops, process]") ||
@@ -131,7 +134,7 @@ internal static class GroupConfigChecks
             }
         }
 
-        File.Delete(Path.Combine(run, ServerRunFiles.DynamicDiscoveryMarker));
+        File.Delete(Path.Combine(run, ServerRunFiles.SharedExecutableMarker));
         try
         {
             using var unsupported = new ConsoleSession(root);
@@ -221,7 +224,6 @@ internal static class GroupConfigChecks
             zooKeeperOptions:
               endpoint: 127.0.0.1:2181
               discoveryRoot: /snapshot-check
-              workerRootPath: /snapshot-workers
               sessionTimeoutMilliseconds: 10000
               connectTimeoutMilliseconds: 10000
             """);

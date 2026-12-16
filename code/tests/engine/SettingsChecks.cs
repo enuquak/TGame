@@ -15,7 +15,6 @@ internal static class SettingsChecks
                 zooKeeperOptions:
                   endpoint: zk-a:2181
                   discoveryRoot: /game/staging
-                  workerRootPath: /game/workers
                   sessionTimeoutMilliseconds: 10000
                   connectTimeoutMilliseconds: 10000
                 """;

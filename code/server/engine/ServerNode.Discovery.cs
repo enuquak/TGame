@@ -3,10 +3,10 @@ namespace TGame.Server.Engine;
 public partial class ServerNode
 {
     public Task MaintainConnectionsAsync(CancellationToken stop) =>
-        MaintainConnectionsAsync(zooKeeper.WatchProcessesAsync(stop), stop);
+        MaintainConnectionsAsync(zooKeeper.WatchProcessesAsync(configuration, stop), stop);
 
-    internal async Task MaintainConnectionsAsync(IAsyncEnumerable<IReadOnlyList<DiscoveredProcess>> snapshots,
-        CancellationToken stop)
+    internal async Task MaintainConnectionsAsync(
+        IAsyncEnumerable<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> snapshots, CancellationToken stop)
     {
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         var failure = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -28,13 +28,10 @@ public partial class ServerNode
                     throw new IOException("Process discovery ended unexpectedly.");
                 }
 
-                var targets = discovery.Current
-                    .Where(peer => configuration.Dials(process.Type, peer.Process.Type))
-                    .ToDictionary(peer => peer.Process);
-
+                var snapshot = discovery.Current;
                 foreach (var (identity, worker) in workers.ToArray())
                 {
-                    if (targets.TryGetValue(identity, out var current) && current == worker.Peer)
+                    if (snapshot.GetValueOrDefault(identity) == worker.Peer)
                     {
                         continue;
                     }
@@ -45,9 +42,9 @@ public partial class ServerNode
                     workers.Remove(identity);
                 }
 
-                foreach (var (identity, peer) in targets)
+                foreach (var (identity, peer) in snapshot)
                 {
-                    if (workers.ContainsKey(identity))
+                    if (workers.ContainsKey(identity) || !configuration.Dials(process.Type, identity.Type))
                     {
                         continue;
                     }
@@ -57,7 +54,7 @@ public partial class ServerNode
                     workers.Add(identity, new ConnectionWorker(peer, cancellation, task));
                 }
 
-                var names = targets.Keys.Select(identity => identity.Name);
+                var names = workers.Keys.Select(identity => identity.Name);
                 log.Debug(ServerLogEvents.ZkDiscover, Role, detail: string.Join(",", names));
             }
         }

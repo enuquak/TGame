@@ -1,4 +1,5 @@
 using System.Net;
+using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
@@ -15,57 +16,73 @@ internal sealed class StartupPublicationChecks(TestServices services)
 {
     public async Task RunAsync(CancellationToken stop)
     {
-        var configured = ZooKeeperProxyChecks.LoadOptions();
+        var configuration = ServerConfiguration.LoadSelected();
+        var configured = configuration.ZooKeeperOptions;
         var options = configured with { DiscoveryRoot = configured.DiscoveryRoot + "/startup-check-" + Guid.NewGuid().ToString("N") };
         await using var proxy = new ZooKeeperProxy(options, services.Log);
         await proxy.InitializeAsync(stop);
         var owner = new ZooKeeper(options.Endpoint, options.SessionTimeoutMilliseconds, new WatcherStub());
         var scene = new ServerProcess(ProcessType.SceneSvr, 1);
-        var absent = new ServerProcess(ProcessType.SceneSvr, 2);
+        var late = new ServerProcess(ProcessType.SceneSvr, 2);
         var persistent = new ServerProcess(ProcessType.SceneSvr, 3);
         try
         {
-            var process = await proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop);
-            Check(await proxy.IsProcessClaimedAsync(process.Name, stop),
-                "A reserved ephemeral identity must be valid before its address is published.");
-            Check(!await proxy.IsProcessClaimedAsync(absent.Name, stop), "An absent identity was accepted.");
-            Check(!await proxy.IsProcessClaimedAsync(nameof(ProcessType.SceneSvr), stop), "A type without an instance number was accepted.");
-            await owner.createAsync(PathFor(persistent), [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
-            Check(!await proxy.IsProcessClaimedAsync(persistent.Name, stop), "A persistent node was accepted as a live process identity.");
-
-            var configuration = TestNodes.LoadConfiguration();
+            var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
+            var registry = new EntityRouterRegistryManager(proxy);
+            registry.Bind(node.Methods);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
             var client = new ServerLink.ServerLinkClient(channel);
 
-            await owner.createAsync(PathFor(scene), [],
-                ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-            await using var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop);
-            Check(await discovery.MoveNextAsync() && discovery.Current.Count == 0,
-                "An initializing process was discoverable before publishing its address.");
-
-            Check(node.Ready, "RouterSvr was not ready after its initialization completed.");
+            Check(node.Ready, "RouterSvr has no outgoing dependencies.");
+            await ExpectUnavailableAsync(client, scene.Name, stop);
             await proxy.RegisterProcessAsync(process, app.Urls.Single(), stop);
-            do
-            {
-                Check(await discovery.MoveNextAsync(), "Discovery ended before address publication.");
-            }
-            while (discovery.Current.Count == 0);
+            var data = await owner.getDataAsync(PathFor(process)).WaitAsync(stop);
+            Check(data.Stat.getVersion() == 0 && System.Text.Encoding.UTF8.GetString(data.Data) == app.Urls.Single(),
+                "A process must publish its address in the initial create.");
+            await owner.createAsync(PathFor(persistent), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
+            await owner.createAsync(PathFor(scene), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
 
-            Check(discovery.Current.Count == 1 && discovery.Current[0].Process == process,
-                "Publication exposed an initializing caller or lost the ready receiver.");
-            using (var connection = client.Connect(Headers(scene.Name), cancellationToken: stop))
-            {
-                await connection.RequestStream.WriteAsync(new Frame { Hello = scene.Name }, stop);
-                Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
-                    "A ready process rejected an unpublished caller with a valid reserved identity.");
-            }
-
-            await ExpectUnavailableAsync(client, absent.Name, stop);
+            // 对端已有临时节点，首份快照发布前仍应拒绝握手。
+            await ExpectUnavailableAsync(client, scene.Name, stop);
+            await using var discovery = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop);
+            Check(await discovery.MoveNextAsync(), "Missing the initial discovery snapshot.");
+            Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(scene),
+                "RouterSvr must discover incoming SceneSvr even when it has no outgoing targets.");
+            Check(proxy.FindProcess(persistent) == null, "A persistent node entered the process cache.");
             await ExpectUnavailableAsync(client, persistent.Name, stop);
+
+            // 暂不拉取下一份快照，确认缓存未命中时不会回查 ZooKeeper。
+            await owner.createAsync(PathFor(late), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            await ExpectUnavailableAsync(client, late.Name, stop);
+            Check(await discovery.MoveNextAsync() && discovery.Current.ContainsKey(late),
+                "Discovery did not publish the new caller.");
+            using (var connection = client.Connect(Headers(late.Name), cancellationToken: stop))
+            {
+                await connection.RequestStream.WriteAsync(new Frame { Hello = late.Name }, stop);
+                Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
+                    "A ready process rejected a caller after the snapshot refresh.");
+
+                var registration = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
+                var request = RpcFrames.Request(registration, services.IdGenerator.GenId());
+                await connection.RequestStream.WriteAsync(request, stop);
+                Check(await connection.ResponseStream.MoveNext(stop), "Missing registration reply.");
+                PeerLink.ReadReply<Empty>(connection.ResponseStream.Current.Reply);
+
+                // 暂停发布下一份快照，确认查询不会绕过快照直接读取 ZooKeeper。
+                await owner.deleteAsync(PathFor(late)).WaitAsync(stop);
+                var peer = new PeerIdentity(late, discovery.Current[late].ZkNodeCreationId);
+                Check(registry.FindEntityRegistration(registration.EntityId, stop)?.Peer == peer,
+                    "The registration did not use the same snapshot as the handshake.");
+                Check(await discovery.MoveNextAsync() && !discovery.Current.ContainsKey(late),
+                    "Discovery did not remove the caller.");
+                Check(registry.FindEntityRegistration(registration.EntityId, stop) is null,
+                    "The registration outlived its host in the refreshed snapshot.");
+            }
+
             await app.StopAsync(stop);
-            Console.WriteLine("PASS startup publication: hidden reservations, claimed identity checks, readiness gate and ready endpoint discovery.");
+            Console.WriteLine("PASS startup publication: single-write registration, readiness gate, handshake and entity registration snapshot.");
         }
         finally
         {
@@ -111,7 +128,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             await connection.RequestStream.WriteAsync(new Frame { Hello = peer }, stop);
             await connection.ResponseStream.MoveNext(stop);
-            throw new Exception("A connection without receiver readiness or a valid claimed identity was accepted.");
+            throw new Exception("A connection was accepted before the receiver was ready or the caller was discovered.");
         }
         catch (RpcException error) when (error.StatusCode == StatusCode.Unavailable)
         {

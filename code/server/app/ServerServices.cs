@@ -4,18 +4,17 @@ namespace TGame.Server;
 
 internal static class ServerServices
 {
-    internal static void AddProcessServices(IServiceCollection services, ServerConfiguration configuration, GameLog log)
+    internal static void AddProcessServices(IServiceCollection services, ServerConfiguration configuration, GameLog log, ServerProcess process)
     {
         services.AddSingleton(configuration);
         services.AddSingleton(configuration.Group);
         services.AddSingleton(configuration.ZooKeeperOptions);
-        services.AddSingleton(configuration.Identifiers);
 
         // 日志先于配置和容器创建，仍由 App 在所有资源退出后释放。
         services.AddSingleton(log);
         services.AddSingleton<ZooKeeperProxy>();
+        services.AddSingleton(process);
         services.AddSingleton<IdGenerator>();
-        services.AddSingleton(provider => provider.GetRequiredService<ZooKeeperProxy>().Process);
         services.AddSingleton<ServerNode>();
         services.AddSingleton<EntityRouterRegistryManager>();
         services.AddSingleton<LogicThread>();

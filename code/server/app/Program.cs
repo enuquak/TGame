@@ -6,28 +6,28 @@ using TGame;
 using TGame.Server;
 using TGame.Server.Engine;
 
-const int ProcessArgumentCount = 1;
+const int ProcessArgumentCount = 2;
 const int RegistrationTimeoutSeconds = 40;
 const int ShutdownTimeoutSeconds = 3;
 const int StopPollIntervalMilliseconds = 100;
 
 if (args.Length != ProcessArgumentCount)
 {
-    throw new ArgumentException("Usage: TGame.Server <process-type>");
+    throw new ArgumentException("Usage: TGame.Server <process-type> <channel-id>");
 }
 
 Serilog.Debugging.SelfLog.Enable(TextWriter.Synchronized(Console.Error));
 
 using var log = CreateLog();
-var processType = ServerProcess.ParseType(args[0]);
+var process = ServerProcess.Parse(args[0], args[1]);
 
 try
 {
-    await RunServerAsync(processType, log);
+    await RunServerAsync(process, log);
 }
 catch (Exception error)
 {
-    log.Error(ServerLogEvents.ProcessFailed, processType.ToString(), detail: error.ToString(), bothPrintConsole: true);
+    log.Error(ServerLogEvents.ProcessFailed, process.Role, detail: error.ToString(), bothPrintConsole: true);
     Environment.ExitCode = 1;
 }
 finally
@@ -35,9 +35,9 @@ finally
     Serilog.Debugging.SelfLog.Disable();
 }
 
-async Task RunServerAsync(ProcessType processType, GameLog log)
+async Task RunServerAsync(ServerProcess process, GameLog log)
 {
-    var role = processType.ToString();
+    var role = process.Role;
     var configuration = ServerConfiguration.LoadSelected();
     log.SetMinimumLevel(configuration.LoggingMinimumLevel);
     var runDirectory = Environment.GetEnvironmentVariable(EngineEnvironment.RunDirectory);
@@ -52,20 +52,14 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
         throw new DirectoryNotFoundException($"Runtime directory does not exist. Prepare it with the server scripts: {runDir}");
     }
 
+    // 启动器在连接 ZooKeeper 前就需要区分同一可执行文件的各个实例。
+    var identityKey = WriteProcessIdentity(runDir, process);
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "配置加载完成");
 
-    await using var app = CreateApplication(configuration, log);
+    await using var app = CreateApplication(configuration, log, process);
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "app 服务注册及构建完成");
     var zooKeeper = app.Services.GetRequiredService<ZooKeeperProxy>();
-    var process = await InitializeZooKeeperAsync(zooKeeper, processType);
-
-    var identityKey = WriteProcessIdentity(runDir, process);
-    log.OpenServer(process);
-    log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"ZK 实例身份 {process.Name} 已占用，类型连接配置已加载");
-
-    var idGenerator = app.Services.GetRequiredService<IdGenerator>();
-    await idGenerator.InitializeAsync();
-    log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(IdGenerator)} 单例初始化完成");
+    await zooKeeper.InitializeAsync();
 
     var node = app.Services.GetRequiredService<ServerNode>();
     if (process.Type == ProcessType.RouterSvr)
@@ -87,6 +81,14 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
     var workers = new List<Task>();
     try
     {
+        using (var registration = CancellationTokenSource.CreateLinkedTokenSource(stop))
+        {
+            registration.CancelAfter(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
+            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token);
+        }
+
+        log.OpenServer(process);
+        log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"ZK 实例 {process.Name} 已登记");
         workers.Add(SuperviseAsync(WatchStopAsync(runDir, process.Name, identityKey, lifetime), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "停止信号监控已启动");
 
@@ -98,12 +100,6 @@ async Task RunServerAsync(ProcessType processType, GameLog log)
 
         await node.FirstLinks.WaitAsync(stop);
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "引擎层初始化完成");
-
-        using (var publicationTimeout = CancellationTokenSource.CreateLinkedTokenSource(stop))
-        {
-            publicationTimeout.CancelAfter(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
-            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), publicationTimeout.Token);
-        }
 
         log.Info(ServerLogEvents.ProcessReady, process.Role, detail: "进程初始化完成");
         await Task.WhenAll(workers);
@@ -141,25 +137,16 @@ static string WriteProcessIdentity(string runDir, ServerProcess process)
 {
     using var currentProcess = Process.GetCurrentProcess();
     var identityKey = ServerRunFiles.ProcessKey(Environment.ProcessId, currentProcess.StartTime.ToUniversalTime().Ticks);
-    var identityPath = Path.Combine(runDir, ServerRunFiles.IdentityPrefix + identityKey);
-    File.WriteAllText(identityPath + ".tmp", process.Name);
-    File.Move(identityPath + ".tmp", identityPath, true);
+    ServerRunFiles.WriteInstanceName(runDir, identityKey, process.Name);
     return identityKey;
 }
 
-static async Task<ServerProcess> InitializeZooKeeperAsync(ZooKeeperProxy zooKeeper, ProcessType processType)
-{
-    await zooKeeper.InitializeAsync();
-    using var claimTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
-    return await zooKeeper.ClaimProcessAsync(processType, claimTimeout.Token);
-}
-
-static WebApplication CreateApplication(ServerConfiguration configuration, GameLog log)
+static WebApplication CreateApplication(ServerConfiguration configuration, GameLog log, ServerProcess process)
 {
     var builder = WebApplication.CreateSlimBuilder();
     builder.Logging.ClearProviders();
     builder.Services.AddGrpc();
-    ServerServices.AddProcessServices(builder.Services, configuration, log);
+    ServerServices.AddProcessServices(builder.Services, configuration, log, process);
     return builder.Build();
 }
 

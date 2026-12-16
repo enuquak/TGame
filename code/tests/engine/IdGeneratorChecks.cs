@@ -1,133 +1,66 @@
 using System.Collections.Concurrent;
 using System.Globalization;
-using org.apache.zookeeper;
 using TGame;
 using TGame.Server.Engine;
 
 internal static class IdGeneratorChecks
 {
-    internal static async Task RunAsync()
+    internal static void Run()
     {
-        const int WorkerId = 42;
-        const long Timestamp = 100;
-        var sequence = new SnowflakeSequence(WorkerId);
-        var ids = new HashSet<long>();
-        for (int i = 0; i <= SnowflakeSequence.MaxSequence; i++)
-        {
-            long id = sequence.TryGenId(Timestamp)!.Value;
-            Check(ids.Add(id), "same-millisecond IDs must be unique");
-            Check((id >> SnowflakeSequence.SequenceBits & SnowflakeSequence.MaxWorkerId) == WorkerId, "worker bits");
-        }
-
-        Check(sequence.TryGenId(Timestamp) is null, "exhaustion must wait, not wrap");
-        Check(sequence.TryGenId(Timestamp + 1) > ids.Max(), "next millisecond resets the sequence");
-        Expect<InvalidOperationException>(() => sequence.TryGenId(Timestamp));
-        Expect<ArgumentOutOfRangeException>(() => new SnowflakeSequence(-1));
-        Expect<ArgumentOutOfRangeException>(() => new SnowflakeSequence(SnowflakeSequence.MaxWorkerId + 1));
-        Expect<InvalidOperationException>(() => sequence.TryGenId(SnowflakeSequence.MaxTimestamp + 1));
-        Expect<InvalidOperationException>(() => new SnowflakeSequence(0).TryGenId(-1));
-        Check(new SnowflakeSequence(SnowflakeSequence.MaxWorkerId).TryGenId(SnowflakeSequence.MaxTimestamp) > 0, "signed long boundary");
-
-        var clock = new ManualClock(Timestamp);
-        await using var idGenerator = new SnowflakeIdGenerator(WorkerId, clock);
+        CheckProcessLayout();
+        var process = new ServerProcess(ProcessType.BaseSvr, 1_000_000);
+        var clock = new ManualClock(1_800_000_000_000);
+        using var idGenerator = new IdGenerator(process, clock);
         string first = idGenerator.GenId();
+        var value = UInt128.Parse(first, CultureInfo.InvariantCulture);
+        Check(value >> 48 == (UInt128)clock.Timestamp, "Generator must use Unix milliseconds.");
         clock.Timestamp--;
         Expect<InvalidOperationException>(() => idGenerator.GenId());
         clock.Timestamp++;
-        long expectedNext = long.Parse(first, CultureInfo.InvariantCulture) + 1;
-        Check(idGenerator.GenId() == expectedNext.ToString(CultureInfo.InvariantCulture), "rollback must not reset the sequence");
+        Check(idGenerator.GenId() == (value + 1).ToString(CultureInfo.InvariantCulture), "Rollback reset the sequence.");
 
-        await using var concurrent = new SnowflakeIdGenerator(WorkerId, TimeProvider.System);
+        using var concurrent = new IdGenerator(process);
         var generated = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-        Parallel.For(0, 50000, _ => Check(generated.TryAdd(concurrent.GenId(), 0), "concurrent duplicate ID"));
-        await concurrent.DisposeAsync();
-        Expect<ObjectDisposedException>(() => concurrent.GenId());
+        Parallel.For(0, 50000, _ => Check(generated.TryAdd(concurrent.GenId(), 0), "Concurrent duplicate ID."));
 
-        var session = new ZooKeeperSession();
-        session.StateChanged(Watcher.Event.KeeperState.SyncConnected);
-        session.CheckActive();
-        session.StateChanged(Watcher.Event.KeeperState.Disconnected);
-        Check(session.Lost.Task.IsCompletedSuccessfully, "disconnection must notify the host");
-        Expect<InvalidOperationException>(session.CheckActive);
-        session.StateChanged(Watcher.Event.KeeperState.SyncConnected);
-        Expect<InvalidOperationException>(session.CheckActive);
-
-        foreach (var invalid in new[] { "", "0", "01", "-1", "+1", " 1", "1 ", "9223372036854775808", "body-1" })
+        foreach (var invalid in new[] { "", "0", "01", "-1", "+1", " 1", "1 ", "1\0", "340282366920938463463374607431768211456", "body-1" })
         {
             Check(!IdText.IsValid(invalid), "noncanonical ID accepted: " + invalid);
         }
 
+        Check(IdText.IsValid("9223372036854775808"), "ID was truncated to signed long.");
+        Check(IdText.IsValid(UInt128.MaxValue.ToString(CultureInfo.InvariantCulture)), "UInt128 max rejected.");
         Check(IdText.IsValid(first), "generated ID rejected");
-        Console.WriteLine("PASS Snowflake layout, sequence exhaustion, rollback, 50000 concurrent IDs, session loss, disposal and ID validation.");
+        Console.WriteLine("PASS 128-bit Snowflake, 65536 IDs/ms, rollback, 50000 concurrent IDs and decimal validation.");
     }
 
-    internal static async Task RunZooKeeperAsync(string configPath, TestServices services)
+    private static void CheckProcessLayout()
     {
-        var configured = IdGeneratorOptions.Load(configPath);
-        var zooKeeperOptions = ZooKeeperProxyChecks.LoadOptions();
-        var root = configured.WorkerRootPath + "-checks/" + services.IdGenerator.GenId();
-        var options = new IdGeneratorOptions
+        const long timestamp = 1_800_000_000_000;
+        var process = new ServerProcess(ProcessType.BaseSvr, 1_000_000);
+        var sequence = new SnowflakeSequence(process);
+        var first = sequence.TryGenId(timestamp)!.Value;
+        Check((first >> 112) == 0, "Reserved bits must be zero.");
+        Check((first >> 48) == (UInt128)timestamp, "Unix milliseconds must occupy bits 48..111.");
+        Check((uint)(first >> 16) == process.ProcessId, "Process identity was truncated.");
+        Check((ushort)first == 0, "First sequence must be zero.");
+
+        for (int i = 1; i <= ushort.MaxValue; i++)
         {
-            WorkerRootPath = root
-        };
-
-        var generators = new List<SnowflakeIdGenerator>();
-        var session = new ZooKeeperSession();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        var stop = timeout.Token;
-        await using var proxy = new ZooKeeperProxy(zooKeeperOptions, services.Log);
-        await proxy.InitializeAsync(stop);
-        var zk = new ZooKeeper(zooKeeperOptions.Endpoint, zooKeeperOptions.SessionTimeoutMilliseconds, session);
-        try
-        {
-            await session.Connected.Task.WaitAsync(stop);
-            var tasks = Enumerable.Range(0, 4).Select(_ => SnowflakeIdGenerator.CreateAsync(options, proxy, stop)).ToArray();
-            try
-            {
-                await Task.WhenAll(tasks);
-            }
-            finally
-            {
-                foreach (var task in tasks)
-                {
-                    if (task.IsCompletedSuccessfully)
-                    {
-                        generators.Add(task.Result);
-                    }
-                }
-            }
-
-            Check(generators.Select(g => g.WorkerId).Distinct().Count() == generators.Count, "ZooKeeper assigned duplicate workers");
-            Check(generators.All(g => ReferenceEquals(g.LeaseLost, proxy.SessionLost)), "Workers must share the proxy session");
-            var ids = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-            Parallel.For(0, 20000, i => Check(ids.TryAdd(generators[i % generators.Count].GenId(), 0), "cross-worker duplicate"));
-
-            var first = generators.Single(g => g.WorkerId == 0);
-            await first.DisposeAsync();
-            var replacement = await SnowflakeIdGenerator.CreateAsync(options, proxy, stop);
-            generators.Add(replacement);
-            Check(replacement.WorkerId == first.WorkerId, "released worker was not reused");
-            Check(ids.TryAdd(replacement.GenId(), 0), "reused worker duplicated an earlier ID");
-            Check(!proxy.SessionLost.IsCompleted, "Releasing a worker must preserve the shared session");
-            await proxy.DisposeAsync();
-            Check(replacement.LeaseLost.IsCompletedSuccessfully, "Proxy disposal must invalidate the worker lease");
-            Expect<InvalidOperationException>(() => replacement.GenId());
-            Console.WriteLine("PASS real ZooKeeper concurrent allocation, 20000 cross-worker IDs and worker reuse.");
+            Check(sequence.TryGenId(timestamp) == first + (uint)i, "Sequence skipped or wrapped.");
         }
-        finally
-        {
-            foreach (var generator in generators)
-            {
-                await generator.DisposeAsync();
-            }
 
-            if (await zk.existsAsync(root).WaitAsync(stop) is not null)
-            {
-                await zk.deleteAsync(root).WaitAsync(stop);
-            }
+        Check(sequence.TryGenId(timestamp) is null, "Sequence exhaustion must wait for the next millisecond.");
+        Check(sequence.TryGenId(timestamp + 1) == first + (UInt128.One << 48), "Next millisecond did not reset the sequence.");
+        Expect<InvalidOperationException>(() => sequence.TryGenId(timestamp));
+        Expect<InvalidOperationException>(() => new SnowflakeSequence(process).TryGenId(-1));
 
-            await zk.closeAsync();
-        }
+        var future = new SnowflakeSequence(process).TryGenId(long.MaxValue)!.Value;
+        Check((future >> 48) == long.MaxValue, "Timestamp high bits were lost during the shift.");
+        Check(new SnowflakeSequence(process with { Type = ProcessType.SceneSvr }).TryGenId(timestamp) != first,
+            "Different process types collided.");
+        Check(new SnowflakeSequence(process with { ChannelId = 1_000_001 }).TryGenId(timestamp) != first,
+            "Different instances collided.");
     }
 
     private static void Check(bool condition, string message)
@@ -155,6 +88,6 @@ internal static class IdGeneratorChecks
     private sealed class ManualClock(long timestamp) : TimeProvider
     {
         internal long Timestamp = timestamp;
-        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(SnowflakeSequence.EpochMilliseconds + Timestamp);
+        public override DateTimeOffset GetUtcNow() => DateTimeOffset.FromUnixTimeMilliseconds(Timestamp);
     }
 }

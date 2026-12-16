@@ -60,6 +60,17 @@ internal static class ServerConfigurationChecks
             }
 
             Check(ServerProcess.Parse("RouterSvr123").ChannelId == 123, "Number parsing failed.");
+            Check(!ServerProcess.TryParse("BaseSvr4194304", out _), "A channel must fit in 22 bits.");
+            Expect<ArgumentOutOfRangeException>(() => ServerProcess.FormatName(nameof(ProcessType.BaseSvr), 4194304));
+            Expect<ArgumentOutOfRangeException>(() => _ = new ServerProcess((ProcessType)1024, 1).ProcessId);
+            var million = ServerProcess.Parse(nameof(ProcessType.BaseSvr), "1000000");
+            Check(million.ProcessId == (2u << 22 | 1_000_000u), "BaseSvr process ID changed.");
+            Check(ServerProcess.Parse("GateSvr4194303").ProcessId == 4194303, "Last valid channel rejected.");
+            Check(ServerProcess.Parse("SceneSvr1000000").ProcessId != million.ProcessId, "Different process types collided.");
+            foreach (var channel in new[] { "", "01", "0", "-1", "+1", " 1", "4194304" })
+            {
+                Expect<InvalidDataException>(() => ServerProcess.Parse(nameof(ProcessType.BaseSvr), channel));
+            }
             Expect<InvalidDataException>(() => ServerProcess.ParseType("Router"));
             Expect<InvalidDataException>(() => ServerProcess.ParseType("RouterSvr1"));
             Expect<InvalidDataException>(() => ServerProcess.ParseType("0"));

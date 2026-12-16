@@ -147,19 +147,34 @@ public partial class ServerNode
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Unexpected link."));
         }
 
+        if (!zooKeeper.IsRegistered)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not registered."));
+        }
+
         if (!Ready)
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "The receiving process is not ready."));
         }
 
-        var zkNodeCreationId = await zooKeeper.GetZkNodeCreationIdAsync(peerProcess, stop);
-        if (zkNodeCreationId is null)
+        stop.ThrowIfCancellationRequested();
+        DiscoveredProcess? caller;
+        try
         {
-            throw new RpcException(new Status(StatusCode.Unavailable, "Peer identity is not claimed."));
+            caller = zooKeeper.FindProcess(peerProcess);
+        }
+        catch (InvalidOperationException error)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "Process discovery is unavailable.", error));
+        }
+
+        if (caller is null)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, "Peer is not in the process snapshot."));
         }
 
         await RunLinkAsync(peerProcess, id, input, output, stop,
-            replyToHello: true, zkNodeCreationId: zkNodeCreationId.Value);
+            replyToHello: true, zkNodeCreationId: caller.ZkNodeCreationId);
     }
 
     internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,

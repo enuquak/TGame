@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text.Json;
 using System.Windows.Controls;
 using System.Windows.Threading;
 using TGame;
@@ -14,7 +12,7 @@ internal static class PreferenceChecks
         {
             try
             {
-                CheckDuplicateDisplayNames(checkout);
+                CheckInstancePreferences(checkout);
             }
             catch (Exception error)
             {
@@ -30,13 +28,13 @@ internal static class PreferenceChecks
         thread.Join();
         if (failure != null)
         {
-            throw new InvalidOperationException("Console preferences must follow launch slots, not display names.", failure);
+            throw new InvalidOperationException("Console preferences must follow each instance.", failure);
         }
 
-        Console.WriteLine("PASS stable preferences with duplicate display names.");
+        Console.WriteLine("PASS independent preferences for same-type instances.");
     }
 
-    private static void CheckDuplicateDisplayNames(string checkout)
+    private static void CheckInstancePreferences(string checkout)
     {
         var root = Directory.CreateDirectory(Path.Combine(checkout, "preferences")).FullName;
         var project = Directory.CreateDirectory(Path.Combine(root, "tools", "server-console")).FullName;
@@ -51,7 +49,6 @@ internal static class PreferenceChecks
             zooKeeperOptions:
               endpoint: 127.0.0.1:2181
               discoveryRoot: /preferences
-              workerRootPath: /preferences-workers
               sessionTimeoutMilliseconds: 10000
               connectTimeoutMilliseconds: 10000
             """ + "\nprocesses:\n" + string.Join("\n", counts) + "\nconnections:\n" + string.Join("\n", connections));
@@ -61,14 +58,6 @@ internal static class PreferenceChecks
         try
         {
             using var session = new ConsoleSession(root);
-            using var current = Process.GetCurrentProcess();
-            var run = Directory.CreateDirectory(Path.Combine(root, "run")).FullName;
-            var ticks = current.StartTime.ToUniversalTime().Ticks;
-            var key = ServerRunFiles.ProcessKey(current.Id, ticks);
-            File.WriteAllText(Path.Combine(run, "RouterSvr1.json"), JsonSerializer.Serialize(new { Pid = current.Id, StartedUtcTicks = ticks }));
-            File.WriteAllText(Path.Combine(run, ServerRunFiles.IdentityPrefix + key), "RouterSvr2");
-            session.Instances[0].Open(run, run, run);
-
             var path = Path.Combine(root, "user.json");
             var settings = UserSettings.Load(path);
             settings.SelectedSlotName = "RouterSvr2";
@@ -93,7 +82,8 @@ internal static class PreferenceChecks
             }
 
             var restored = UserSettings.Load(path);
-            if (pages.Any(page => page.Name != "RouterSvr2") ||
+            if (pages[0].Name != "RouterSvr1" ||
+                pages[1].Name != "RouterSvr2" ||
                 pages[0].Keyword != "first slot" ||
                 pages[1].Keyword != "second slot" ||
                 selected != pages[1] ||
@@ -101,7 +91,7 @@ internal static class PreferenceChecks
                 restored.Logs["RouterSvr1"].Keyword != "first slot" ||
                 restored.Logs["RouterSvr2"].Keyword != "second slot")
             {
-                throw new InvalidOperationException("Duplicate display names mixed up saved or restored slot preferences.");
+                throw new InvalidOperationException("Saving or restoring preferences mixed up the two instances.");
             }
         }
         finally

@@ -16,21 +16,16 @@ internal static class ZooKeeperProxyChecks
         public override Task process(WatchedEvent evt) => Task.CompletedTask;
     }
 
-    internal static ZooKeeperOptions LoadOptions()
-    {
-        var settings = ServerConfiguration.LoadSelected();
-        return settings.ZooKeeperOptions;
-    }
-
     internal static async Task CheckSessionAsync(GameLog log)
     {
         var options = TestServices.LocalZooKeeperOptions() with { Endpoint = "127.0.0.1:invalid-port" };
         await using var proxy = new ZooKeeperProxy(options, log);
-        Expect<InvalidOperationException>(() => _ = proxy.Process);
+        Check(!proxy.IsRegistered, "An inactive session cannot serve.");
+        Expect<InvalidOperationException>(() => proxy.FindProcess(Process));
         Expect<InvalidOperationException>(() => _ = proxy.SessionLost);
-        await ExpectAsync<InvalidOperationException>(() => proxy.IsProcessClaimedAsync("RouterSvr1", CancellationToken.None));
+        Expect<InvalidOperationException>(() => proxy.GetProcessSnapshot());
         await using var earlyClaim = new ZooKeeperProxy(options, log);
-        await ExpectAsync<InvalidOperationException>(() => earlyClaim.ClaimProcessAsync(ProcessType.RouterSvr, CancellationToken.None));
+        await ExpectAsync<InvalidOperationException>(() => earlyClaim.RegisterProcessAsync(Process, Address, CancellationToken.None));
         // 过早认领应只拒绝调用；之后初始化仍应进入地址解析，而非实例已被释放。
         await ExpectAsync<FormatException>(() => earlyClaim.InitializeAsync());
 
@@ -65,7 +60,7 @@ internal static class ZooKeeperProxyChecks
         await ExpectAsync<OperationCanceledException>(() => proxy.InitializeAsync(cancelled.Token));
         Expect<ArgumentException>(() => new ZooKeeperProxy(options with { DiscoveryRoot = "/bad//root" }, log));
         Expect<ArgumentOutOfRangeException>(() => new ZooKeeperProxy(options with { SessionTimeoutMilliseconds = 0 }, log));
-        Expect<InvalidOperationException>(() => _ = proxy.Process);
+        Check(!proxy.IsRegistered, "An inactive session cannot serve.");
 
         var initial = new ZooKeeperSession();
         initial.StateChanged(Watcher.Event.KeeperState.Disconnected);
@@ -97,15 +92,18 @@ internal static class ZooKeeperProxyChecks
 
     public static async Task RunAsync(GameLog log)
     {
-        var configured = LoadOptions();
+        var configuration = ServerConfiguration.LoadSelected();
+        var configured = configuration.ZooKeeperOptions;
         var options = configured with { DiscoveryRoot = configured.DiscoveryRoot + "/dynamic-check-" + Guid.NewGuid().ToString("N") };
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
         var stop = deadline.Token;
         var owner = new ZooKeeper(options.Endpoint, options.SessionTimeoutMilliseconds, new WatcherStub());
         await using var proxy = new ZooKeeperProxy(options, log);
         await proxy.InitializeAsync(stop);
-        var path = options.DiscoveryRoot + "/server-RouterSvr1";
-        var scenePath = options.DiscoveryRoot + "/server-SceneSvr1";
+        var gate = new ServerProcess(ProcessType.GateSvr, 1);
+        var scene = new ServerProcess(ProcessType.SceneSvr, 1);
+        var path = options.DiscoveryRoot + "/server-" + Process.Name;
+        var gatePath = options.DiscoveryRoot + "/server-" + gate.Name;
         try
         {
             var prefix = "";
@@ -122,34 +120,63 @@ internal static class ZooKeeperProxyChecks
             }
 
             await owner.createAsync(path, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-            var process = await proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop);
-            Check(process.Name == "RouterSvr2", "An occupied number must be skipped without overwriting its owner.");
+            await using var duplicate = new ZooKeeperProxy(options, log);
+            await duplicate.InitializeAsync(stop);
+            await ExpectAsync<InvalidOperationException>(() => duplicate.RegisterProcessAsync(Process, ReplacementAddress, stop));
+            Check(!duplicate.IsRegistered, "A duplicate registration switched channels.");
             var original = await owner.getDataAsync(path).WaitAsync(stop);
-            Check(Encoding.UTF8.GetString(original.Data) == Address, "Claim changed another process's address.");
-            await ExpectAsync<InvalidOperationException>(() => proxy.ClaimProcessAsync(ProcessType.RouterSvr, stop));
+            Check(Encoding.UTF8.GetString(original.Data) == Address, "Registration changed another process's address.");
+
+            var scenePath = options.DiscoveryRoot + "/server-" + scene.Name;
+            await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            var local = new ServerProcess(ProcessType.BaseSvr, 7);
+            Check(!proxy.IsRegistered, "A connected session has not yet registered a process.");
+            await proxy.RegisterProcessAsync(local, ReplacementAddress, stop);
+            Check(proxy.IsRegistered, "Registration did not activate the requested process.");
             await ExpectAsync<InvalidOperationException>(() => proxy.RegisterProcessAsync(Process, Address, stop));
 
-            await using (var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop))
+            Expect<InvalidOperationException>(() => proxy.FindProcess(Process));
+            await using (var discovery = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop))
             {
                 Check(await discovery.MoveNextAsync(), "Discovery did not produce its initial snapshot.");
-                Check(discovery.Current.Count == 1, "A reserved identity without an endpoint must not be dialed.");
-                await proxy.RegisterProcessAsync(process, ReplacementAddress, stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "RouterSvr2"));
-                await owner.createAsync(options.DiscoveryRoot + "/server-Unknown1", [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Count == 2);
-                await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1"));
-                long zkNodeCreationId = discovery.Current.Single(peer => peer.Process.Name == "SceneSvr1").ZkNodeCreationId;
-                await owner.deleteAsync(scenePath).WaitAsync(stop);
-                await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-                await Until(items => items.Any(peer =>
-                    peer.Process.Name == "SceneSvr1" && peer.ZkNodeCreationId != zkNodeCreationId));
-                await owner.setDataAsync(scenePath, Encoding.UTF8.GetBytes(ReplacementAddress)).WaitAsync(stop);
-                await Until(items => items.Any(peer => peer.Process.Name == "SceneSvr1" && peer.Address == ReplacementAddress));
-                await owner.deleteAsync(scenePath).WaitAsync(stop);
-                await Until(items => items.All(peer => peer.Process.Name != "SceneSvr1"));
+                Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(Process),
+                    "BaseSvr should see its outgoing RouterSvr, excluding itself and unrelated SceneSvr.");
+                Check(ReferenceEquals(proxy.GetProcessSnapshot(), discovery.Current),
+                    "Process lookups must use the published snapshot.");
+                var router = discovery.Current[Process];
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
+                    "Discovery and cache must share the same process record.");
+                Check(proxy.FindProcess(local) == null && proxy.FindProcess(scene) == null,
+                    "The local process and unrelated types must not enter the cache.");
 
-                async Task Until(Func<IReadOnlyList<DiscoveredProcess>, bool> predicate)
+                await using var duplicateWatch = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop);
+                await ExpectAsync<InvalidOperationException>(() => duplicateWatch.MoveNextAsync().AsTask());
+                await owner.createAsync(options.DiscoveryRoot + "/server-Unknown1", [], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+                await Until(items => items.Count == 1);
+                await owner.createAsync(gatePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+                await Until(items => items.ContainsKey(gate));
+                var firstGate = discovery.Current[gate];
+                Check(proxy.FindProcess(gate) == firstGate, "Missing incoming GateSvr in the cache.");
+
+                await owner.deleteAsync(gatePath).WaitAsync(stop);
+                await owner.createAsync(gatePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+                await Until(items => items.TryGetValue(gate, out var peer) &&
+                    peer.ZkNodeCreationId != firstGate.ZkNodeCreationId);
+                var replacement = discovery.Current[gate];
+                Check(proxy.FindProcess(gate) == replacement, "The cache retained the previous lifetime.");
+
+                await owner.setDataAsync(gatePath, Encoding.UTF8.GetBytes(ReplacementAddress)).WaitAsync(stop);
+                await Until(items => items.GetValueOrDefault(gate)?.Address == ReplacementAddress);
+                var updated = replacement with { Address = ReplacementAddress };
+                Check(proxy.FindProcess(gate) == updated, "An address update must preserve the creation ID.");
+
+                await owner.deleteAsync(gatePath).WaitAsync(stop);
+                await Until(items => !items.ContainsKey(gate));
+                Check(proxy.FindProcess(gate) == null, "The removed GateSvr remained in the cache.");
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
+                    "The unchanged RouterSvr must keep the same process record across GateSvr changes.");
+
+                async Task Until(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>, bool> predicate)
                 {
                     do
                     {
@@ -159,17 +186,22 @@ internal static class ZooKeeperProxyChecks
                 }
             }
 
+            Expect<InvalidOperationException>(() => proxy.FindProcess(Process));
             var lost = proxy.SessionLost;
+            await using var restarted = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop);
+            Check(await restarted.MoveNextAsync() && proxy.FindProcess(Process) != null, "Discovery did not restart.");
             await proxy.DisposeAsync();
+            Expect<InvalidOperationException>(() => proxy.FindProcess(Process));
+            Check(!proxy.IsRegistered, "The closed session retained its registration.");
             Check(lost.IsCompletedSuccessfully, "Disposal must invalidate the session.");
             await owner.deleteAsync(path).WaitAsync(stop);
             await using var next = new ZooKeeperProxy(options, log);
             await next.InitializeAsync(stop);
-            var reclaimed = await next.ClaimProcessAsync(ProcessType.RouterSvr, stop);
-            Check(reclaimed.Name == "RouterSvr1", "A released number should be reusable.");
-            await next.RegisterProcessAsync(reclaimed, Address, stop);
-            Check(await next.IsProcessClaimedAsync(reclaimed.Name, stop), "Published identity is not discoverable.");
-            Console.WriteLine("PASS ZK number contention, ownership, publication watches, dynamic joins/leaves, same-name replacement and reuse.");
+            await next.RegisterProcessAsync(Process, Address, stop);
+            var reclaimed = await owner.getDataAsync(path).WaitAsync(stop);
+            Check(reclaimed.Stat.getEphemeralOwner() != 0 && reclaimed.Stat.getCzxid() != original.Stat.getCzxid(),
+                "A released number should be reusable with a new ephemeral node.");
+            Console.WriteLine("PASS ZK identity contention, inbound/outbound peer cache, replacement, removal and reuse.");
         }
         finally
         {

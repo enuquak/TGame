@@ -32,11 +32,11 @@
 .\tools\scripts\KillAll.bat                  # 强制结束脚本管理的当前进程组
 ```
 
-每种类型保留独立的 `Start<进程类型>.bat` 入口，由 `Run-ServerScript.bat` 从文件名提取类型，统一调用 `Manage-Servers.ps1`。自动化可直接运行 `pwsh -NoProfile -File tools/scripts/powershell/Manage-Servers.ps1 -Action Start -ProcessType SceneSvr`，加 `-Slot 2` 可指定启动槽位。
+每种类型保留独立的 `Start<进程类型>.bat` 入口，由 `Run-ServerScript.bat` 从文件名提取类型，统一调用 `Manage-Servers.ps1`。自动化可直接运行 `pwsh -NoProfile -File tools/scripts/powershell/Manage-Servers.ps1 -Action Start -ProcessType SceneSvr`，加 `-Slot 2` 可指定实例编号。
 
-`StartAll` 按 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes` 启动。新运行组默认只编译服务器 App，`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失槽位，单类型入口默认每次新增一个实例。
+`StartAll` 按 [server.yaml](code/server/config/server.yaml) 及 include 的 `processes` 启动。新运行组默认只编译服务器 App，`-NoBuild` 使用已有产物。已有进程组继续使用本轮可执行文件，重复 `StartAll` 只补齐缺失的实例编号，单类型入口默认每次新增一个实例。
 
-进程类型统一以 `Svr` 结尾。脚本和控制台均按启动槽位生成 `LoginSvr1.exe` 这类可执行文件名；实际实例编号由 ZooKeeper 分配，可能与启动槽位不同。旧类型名和旧脚本入口不再支持，旧运行组的切换步骤见[服务器组配置](docs/服务器组配置.md#进程命名与旧运行组切换)。
+进程类型统一以 `Svr` 结尾。脚本和控制台在各自的运行组内共用一份 `TGame.Server.exe`。例如，`TGame.Server.exe BaseSvr 1` 和 `TGame.Server.exe BaseSvr 2` 分别启动 `BaseSvr1` 和 `BaseSvr2`。切换旧运行组前，请先按[服务器组配置](docs/服务器组配置.md#进程命名与旧运行组切换)停止旧进程。
 
 [server.yaml](code/server/config/server.yaml) 的 `runDirectory` 配置运行记录根目录，必须是相对仓库根目录的路径，默认 `logs/server-runs`。脚本固定工作目录并创建本轮子目录，通过 `TGAME_SERVER_RUN_DIRECTORY` 传给服务器；`TGAME_SERVER_CONFIG` 直接指向源配置。服务器不创建运行目录。固定管理指针及互斥锁保存在 `logs/tools/server-scripts/`，指针记录本轮相对运行目录；补起和停止先定位原组；补起读取源配置，停止不依赖配置。修改源 runDirectory 在创建新组时生效。
 
@@ -50,7 +50,7 @@ Windows 上双击 `tools\scripts\Start-ServerConsole.bat`，或在项目根目�
 
 - **启动服务器** 按 [进程数量配置](code/server/config/process.yaml) 拉起各类型的全部实例。再次执行会补起缺少的进程，并直接读取源配置。配置格式、实例命名与就绪条件见 [服务器组配置](docs/服务器组配置.md)。双击 **关闭服务器** 后勾选本次要关闭的实例。关闭控制台窗口后服务器继续运行，下次打开可继续管理。
 - **导出 Protobuf** 生成协议 C# 源码。**编译服务器 C#** 构建服务端工程。**编译并重启** 在构建成功后切换到新一轮进程，编译失败时可在命令输出中查看原因。
-- 右栏为每个启动槽位创建独立页签，认领身份后显示实际进程名。可以滚动或搜索进程名、PID 切换实例；搜索偏好和选中项按稳定槽位保存。绿点表示已收到当前进程的 `PROCESS_READY`，此后依赖断线或日志读取积压不撤销就绪；失败、停止和退出仍更新对应状态。
+- 右栏按实例名显示独立页签。可以搜索实例名或 PID 切换页签，搜索偏好和选中项按实例名保存。绿点表示已收到当前进程的 `PROCESS_READY`。此后依赖断线或日志读取积压不撤销就绪，失败、停止和退出仍更新对应状态。
 - 各页签保留最近 1000 行。按 `Ctrl+F` 搜索，`F3` 和 `Shift+F3` 跳到下一条、上一条匹配日志，也可勾选“仅匹配行”来过滤显示。清空显示后继续接收新日志，磁盘上的滚动日志可用于复盘。
 
 ### 项目配置与用户配置
@@ -100,11 +100,11 @@ dotnet run --project tools/server-console/tests/ServerConsole.Check.csproj -- --
 
 测试无参数时运行 `--engine`，`--node` 只运行节点通信专项。动态连接、日志、配置、ID 和独立存储检查见[服务器启动与动态发现](docs/服务器组配置.md)、[代码 Review 路径](docs/代码Review路径.md)及[统一 ID 生成](docs/雪花ID.md)。外部服务联调或完整控制台验收须先说明范围与预计耗时，获得明确同意后执行。历史测试记录不代表当前版本已完成联调。
 
-宿主启动依次完成日志 → 配置 → 构建 IoC 根容器 → ZooKeeper 会话与空地址临时占号 → ID → 监听及主动依赖连接 → 地址发布 → `PROCESS_READY`。首次启动要求每种主动目标类型达到配置数量，`FirstLinks` 达标后完成一次，`ServerNode.Ready` 由其完成状态派生并保持为真；无主动依赖的 RouterSvr 可直接就绪，不等入站。依赖断线只影响对应连接与 RPC，发现和重连持续运行。连接握手只交换进程身份。
+宿主启动依次完成日志 → 配置 → 构建 IoC 根容器 → ZooKeeper 会话 → RPC 绑定与监听 → 创建带地址的临时节点占号 → 建立主动依赖连接 → `PROCESS_READY`。首次启动要求每种主动目标类型达到配置数量，`FirstLinks` 达标后完成一次，`ServerNode.Ready` 由其完成状态派生并保持为真；无主动依赖的 RouterSvr 可直接就绪，不等入站。依赖断线只影响对应连接与 RPC，发现和重连持续运行。连接握手只交换进程身份。
 
 当前所有监听地址均为本机 HTTP，不加载或管理 TLS 证书。GateSvr 使用 HTTP/1.1，尚未接入客户端业务接口；其余进程使用 HTTP/2 承载内部 gRPC。
 
-服务端入口 [Program.cs](code/server/app/Program.cs) 只接受 `<进程类型>`，例如 `SceneSvr`；运行目录优先读取 `TGAME_SERVER_RUN_DIRECTORY`，未设置时使用源配置的 `runDirectory`，相对进程工作目录解析。脚本与控制台均把工作目录设为仓库根目录，并预先创建本轮运行目录。类型启动后通过 ZooKeeper 自动抢占从 1 开始的空闲实例编号，统一生成为 `SceneSvr1`、`SceneSvr2` 等名称。空地址节点不参与服务发现，但可证明尚未发布地址的主动连接方持有合法身份。强制终止后，旧节点在会话过期时删除；期间新进程可抢占其他空闲编号。
+服务端入口 [Program.cs](code/server/app/Program.cs) 接收 `<进程类型> <实例编号>`，例如 `SceneSvr 2` 对应 `SceneSvr2`。ZooKeeper 上已存在同名临时节点时，本次启动失败。进程异常退出后，需等旧会话过期、节点消失才能复用该编号。运行目录优先读取 `TGAME_SERVER_RUN_DIRECTORY`，未设置时使用源配置的 `runDirectory`，相对进程工作目录解析。脚本与控制台均把工作目录设为仓库根目录，并预先创建本轮运行目录。
 
 手动起服从仓库根目录执行；依赖类型应分别启动，例子和默认连接关系见[服务器启动与动态发现](docs/服务器组配置.md)：
 
@@ -112,16 +112,16 @@ dotnet run --project tools/server-console/tests/ServerConsole.Check.csproj -- --
 dotnet build code/server/app/TGame.Server.csproj
 $env:TGAME_SERVER_CONFIG = (Resolve-Path code/server/config/server.yaml).Path
 pwsh -NoProfile -File tools/scripts/powershell/New-ServerRunDirectory.ps1 -Configuration $env:TGAME_SERVER_CONFIG
-dotnet build/bin/TGame.Server/debug/TGame.Server.dll RouterSvr
+.\build\bin\TGame.Server\debug\TGame.Server.exe RouterSvr 1
 ```
 
-服务进程认领身份前，将日志写入本轮运行目录的 `startup/<PID>-<启动UTC ticks>/`，因此配置加载、ZooKeeper 初始化和占号失败也可在控制台查看。未指定 `TGAME_SERVER_RUN_DIRECTORY` 时，启动日志保存在服务日志根目录的同名子目录。认领身份后写入 `logs/server/<实例名称>/`，例如 `logs/server/LoginSvr1/`。文件名使用本机时间 `yyyyMMddHHmm.log`：自然跨小时切分时分钟固定为 `00`，例如 `202607112300.log`；约满 10 MiB 时按实际分钟分片，例如 `202607112317.log`，同一分钟再次分片使用 `_001.log`、`_002.log`。重启后追加到该小时最新的可用分片。每行是一条 JSON 事件，控制台通过 PID、角色、实例和记录时间筛选当前进程的日志。`TGAME_SERVER_LOG_ROOT` 可指定服务日志根目录。控制台依据 INFO 级别的 `PROCESS_READY` 记录启动完成，最低级别设为 `ERROR` 时无法准确显示就绪。
+服务进程向 ZooKeeper 登记前，将日志写入本轮运行目录的 `startup/<PID>-<启动UTC ticks>/`，因此配置加载、ZooKeeper 初始化和占号失败也可在控制台查看。未指定 `TGAME_SERVER_RUN_DIRECTORY` 时，启动日志保存在服务日志根目录的同名子目录。登记成功后写入 `logs/server/<实例名称>/`，例如 `logs/server/LoginSvr1/`。文件名使用本机时间 `yyyyMMddHHmm.log`：自然跨小时切分时分钟固定为 `00`，例如 `202607112300.log`；约满 10 MiB 时按实际分钟分片，例如 `202607112317.log`，同一分钟再次分片使用 `_001.log`、`_002.log`。重启后追加到该小时最新的可用分片。每行是一条 JSON 事件，控制台通过 PID、角色、实例和记录时间筛选当前进程的日志。`TGAME_SERVER_LOG_ROOT` 可指定服务日志根目录。控制台依据 INFO 级别的 `PROCESS_READY` 记录启动完成，最低级别设为 `ERROR` 时无法准确显示就绪。
 
 独立引擎项目 [TGame.Server.Engine.csproj](code/server/engine/TGame.Server.Engine.csproj) 承担进程拓扑、gRPC 接入、连接管理、服务发现、基础 RPC、日志与 ID；可以单独构建，不引用宿主或业务 Shared。宿主 [TGame.Server.csproj](code/server/app/TGame.Server.csproj) 显式引用 Engine 与 Shared，使用 .NET 内置 IoC 容器组装进程服务；ZK、ID 和节点使用共享实例，使用方通过构造函数接收依赖。配置显式加载并注入；日志在配置加载前创建，注册到容器共享，由宿主最后释放以记录启动与清理失败。
 
 基础 RPC 通过 `ServerNode.CallPeerAsync<TReply>` 直接向已连接的进程实例发送请求，支持请求关联、错误、超时、取消和断线。当前没有业务处理入口，收到请求返回 `Unimplemented`；RouterSvr 不转发请求到第三个进程。连接服务和信封定义见 [transport.proto](code/server/engine/protocols/transport.proto)，通过 `Any` 承载负载。引擎协议生成到 `code/server/engine/generated/protocols/`，业务 [profile.proto](code/shared/protocols/profile.proto) 生成到 `code/shared/generated/protocols/`；控制台导出命令同时处理两者。
 
-唯一 ID 通过注入的 `IdGenerator` 实例调用 `ids.GenId()` 生成，宿主显式初始化容器中的共享实例，通过同一 ZooKeeper 代理申请雪花 worker 编号；worker 编号与进程实例编号独立。基础框架用于请求和连接 ID，保留的存储工具用于缓存占用标记，详见[统一 ID 生成](docs/雪花ID.md)。各进程需统一重新构建并重启，不能混用旧实体协议与当前基础协议。
+注入的 `IdGenerator` 使用启动参数确定的进程身份。调用 `ids.GenId()` 即可在本地生成 128 位雪花 ID。基础框架用于请求和连接 ID，保留的存储工具用于缓存占用标记，详见[统一 ID 生成](docs/雪花ID.md)。各进程需统一重新构建并重启，不能混用旧实体协议与当前基础协议。
 
 ### 独立存储工具
 
