@@ -41,7 +41,9 @@ internal sealed class NodeCommunicationChecks(TestServices services)
         var stream = new FrameStream();
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
         stream.Input.Writer.TryWrite(TestNodes.Hello(peer));
-        var running = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, lifetime.Token);
+        var current = new PeerIdentity(peer, 22);
+        var running = node.RunLinkAsync(peer, services.IdGenerator.GenId(), stream, stream, lifetime.Token,
+            zkNodeCreationId: current.ZkNodeCreationId);
         try
         {
             await node.FirstLinks.WaitAsync(stop);
@@ -54,8 +56,12 @@ internal sealed class NodeCommunicationChecks(TestServices services)
             await ExpectStatusAsync(StatusCode.AlreadyExists,
                 () => node.RunLinkAsync(duplicate, services.IdGenerator.GenId(), duplicateStream, duplicateStream, stop));
 
+            var previous = current with { ZkNodeCreationId = current.ZkNodeCreationId - 1 };
+            await ExpectStatusAsync(StatusCode.Unavailable, () => node.CallPeerAsync<Empty>(previous, new Empty(), stop));
+            Check(!stream.Output.Reader.TryPeek(out _), "An RPC for an old process was sent to its replacement.");
+
             var request = new StringValue { Value = "payload" };
-            var call = node.CallPeerAsync<StringValue>(duplicate, request, stop);
+            var call = node.CallPeerAsync<StringValue>(new PeerIdentity(duplicate, current.ZkNodeCreationId), request, stop);
             var frame = await stream.Output.Reader.ReadAsync(stop);
             Check(IdText.IsValid(frame.Request.RequestId) && frame.Request.Payload.Unpack<StringValue>().Equals(request),
                 "Direct RPC lost its request ID or changed its payload.");

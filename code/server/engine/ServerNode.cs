@@ -77,6 +77,19 @@ public partial class ServerNode
         return link.CallAsync<TReply>(request, idGenerator.GenId(), stop);
     }
 
+    // 登记和撤销必须发给原来确认的 Router 实例，不能落到同名重启后的连接上。
+    internal Task<TReply> CallPeerAsync<TReply>(PeerIdentity peer, IMessage request, CancellationToken stop)
+        where TReply : IMessage<TReply>, new()
+    {
+        stop.ThrowIfCancellationRequested();
+        if (!links.TryGetValue(peer.Process, out var link) || link.Identity != peer)
+        {
+            throw new RpcException(new Status(StatusCode.Unavailable, $"No connection to the requested instance of {peer.Name}."));
+        }
+
+        return link.CallAsync<TReply>(request, idGenerator.GenId(), stop);
+    }
+
     private Frame CreateHello() => new() { Hello = Name };
 
     private static void ReceiveFrame(Frame frame, PeerLink link, ChannelWriter<Frame> requests)
@@ -186,7 +199,7 @@ public partial class ServerNode
             throw new IOException($"Link to {peerName} closed before handshake.");
         }
 
-        var link = new PeerLink(process, peer, id, output, log);
+        var link = new PeerLink(process, peer, id, output, log, zkNodeCreationId);
         lock (linkChanges)
         {
             if (!sessions.Add(peer))
@@ -209,7 +222,7 @@ public partial class ServerNode
                 TryCompleteFirstLinks();
             }
 
-            await RunTransportAsync(new PeerIdentity(peer, zkNodeCreationId), link, input, stop);
+            await RunTransportAsync(link, input, stop);
         }
         finally
         {
@@ -223,7 +236,7 @@ public partial class ServerNode
         }
     }
 
-    private async Task RunTransportAsync(PeerIdentity peer, PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
+    private async Task RunTransportAsync(PeerLink link, IAsyncStreamReader<Frame> input, CancellationToken stop)
     {
         // 请求输出与接收分开，写入回包时仍可接收当前连接上的响应。
         using var transport = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -256,7 +269,7 @@ public partial class ServerNode
         {
             await foreach (var frame in queue.Reader.ReadAllAsync(transport.Token))
             {
-                var reply = await Methods.DispatchAsync(peer, frame.Request, transport.Token);
+                var reply = await Methods.DispatchAsync(link.Identity, frame.Request, transport.Token);
                 await link.WriteAsync(new Frame { Reply = reply }, transport.Token);
             }
         }
