@@ -52,11 +52,13 @@ internal static class IdGeneratorChecks
         session.StateChanged(Watcher.Event.KeeperState.SyncConnected);
         Expect<InvalidOperationException>(session.CheckActive);
 
-        foreach (var invalid in new[] { "", "0", "01", "-1", "+1", " 1", "1 ", "9223372036854775808", "body-1" })
+        foreach (var invalid in new[] { "", "0", "01", "-1", "+1", " 1", "1 ", "1\0", "340282366920938463463374607431768211456", "body-1" })
         {
             Check(!IdText.IsValid(invalid), "noncanonical ID accepted: " + invalid);
         }
 
+        Check(IdText.IsValid("9223372036854775808"), "ID was truncated to signed long.");
+        Check(IdText.IsValid(UInt128.MaxValue.ToString(CultureInfo.InvariantCulture)), "UInt128 max rejected.");
         Check(IdText.IsValid(first), "generated ID rejected");
         Console.WriteLine("PASS Snowflake layout, sequence exhaustion, rollback, 50000 concurrent IDs, session loss, disposal and ID validation.");
     }

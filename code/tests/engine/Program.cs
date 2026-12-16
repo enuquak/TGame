@@ -12,6 +12,12 @@ try
         return 0;
     }
 
+    if (args is ["--id"])
+    {
+        await IdGeneratorChecks.RunAsync();
+        return 0;
+    }
+
     if (args is ["--ioc"])
     {
         await IocChecks.RunAsync();
