@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Net;
 using System.Text;
 using System.Runtime.CompilerServices;
@@ -14,10 +15,13 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
     private readonly SemaphoreSlim lifecycle = new(1);
     private readonly ZooKeeperOptions options;
     private readonly ZooKeeperSession session = new();
+    private readonly Changed processChanges = new();
     private bool disposed;
     private volatile bool initialized;
     private volatile ServerProcess? claimedProcess;
     private int claiming;
+    private volatile FrozenDictionary<ServerProcess, DiscoveredProcess>? processSnapshot;
+    private int watching;
 
     public ZooKeeperProxy(ZooKeeperOptions options, GameLog log)
     {
@@ -137,32 +141,57 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
     }
 
     public async IAsyncEnumerable<IReadOnlyList<DiscoveredProcess>> WatchProcessesAsync(
-        [EnumeratorCancellation] CancellationToken stop)
+        ServerConfiguration configuration, [EnumeratorCancellation] CancellationToken stop)
     {
-        await EnsurePathAsync(options.DiscoveryRoot, stop).ConfigureAwait(false);
-        var changed = new Changed();
-        while (true)
+        var local = claimedProcess ?? throw new InvalidOperationException("Register the local process before discovery.");
+        if (Interlocked.Exchange(ref watching, 1) != 0)
         {
-            session.CheckActive();
-            stop.ThrowIfCancellationRequested();
-            var children = await Client.getChildrenAsync(options.DiscoveryRoot, changed).WaitAsync(stop).ConfigureAwait(false);
-            var processes = new List<DiscoveredProcess>();
-            foreach (var child in children.Children)
-            {
-                var process = await ReadDiscoveredProcessAsync(child, changed, stop).ConfigureAwait(false);
-                if (process is not null)
-                {
-                    processes.Add(process);
-                }
-            }
+            throw new InvalidOperationException("Process discovery is already running.");
+        }
 
-            session.CheckActive();
-            yield return processes;
-            await changed.WaitAsync(stop).ConfigureAwait(false);
+        try
+        {
+            while (true)
+            {
+                session.CheckActive();
+                stop.ThrowIfCancellationRequested();
+                var children = await Client.getChildrenAsync(options.DiscoveryRoot, processChanges).WaitAsync(stop).ConfigureAwait(false);
+                var peers = new List<DiscoveredProcess>();
+                foreach (var child in children.Children)
+                {
+                    var peer = await ReadDiscoveredProcessAsync(child, local, configuration, stop).ConfigureAwait(false);
+                    if (peer != null)
+                    {
+                        peers.Add(peer);
+                    }
+                }
+
+                // 整批替换，连接维护和并发查询看到同一批完整的进程记录。
+                var snapshot = peers.ToFrozenDictionary(peer => peer.Process);
+                session.CheckActive();
+                stop.ThrowIfCancellationRequested();
+                processSnapshot = snapshot;
+                yield return snapshot.Values;
+                await processChanges.WaitAsync(stop).ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            processSnapshot = null;
+            Volatile.Write(ref watching, 0);
         }
     }
 
-    private async Task<DiscoveredProcess?> ReadDiscoveredProcessAsync(string child, Watcher changed, CancellationToken stop)
+    internal DiscoveredProcess? FindProcess(ServerProcess process)
+    {
+        session.CheckActive();
+        // 监听尚未开始或已结束时，不能把缓存不可用解释为对端已退出。
+        var snapshot = processSnapshot ?? throw new InvalidOperationException("Process discovery has no active snapshot.");
+        return snapshot.GetValueOrDefault(process);
+    }
+
+    private async Task<DiscoveredProcess?> ReadDiscoveredProcessAsync(string child, ServerProcess local,
+        ServerConfiguration configuration, CancellationToken stop)
     {
         if (!child.StartsWith(NodePrefix, StringComparison.Ordinal))
         {
@@ -171,15 +200,21 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
 
         if (!ServerProcess.TryParse(child[NodePrefix.Length..], out var process))
         {
-            log.Error(ServerLogEvents.ZkDiscover, claimedProcess?.Role ?? nameof(ZooKeeperProxy),
+            log.Error(ServerLogEvents.ZkDiscover, local.Role,
                 detail: $"忽略非法进程节点 {child}");
+            return null;
+        }
+
+        // 主动和被动连接都需要对端身份。无关类型不读取数据，也不设置数据 Watch。
+        if (!configuration.Dials(local.Type, process.Type) && !configuration.Dials(process.Type, local.Type))
+        {
             return null;
         }
 
         try
         {
             // 同时监听地址变化；父节点 Watch 只覆盖成员增删。
-            var data = await Client.getDataAsync(ProcessPath(process), changed).WaitAsync(stop).ConfigureAwait(false);
+            var data = await Client.getDataAsync(ProcessPath(process), processChanges).WaitAsync(stop).ConfigureAwait(false);
             var address = ValidateAddress(process, Encoding.UTF8.GetString(data.Data));
             if (data.Stat.getEphemeralOwner() == 0)
             {
@@ -196,7 +231,7 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         catch (InvalidDataException error)
         {
             // 单条无效记录不能使已有健康连接停止；数据 Watch 保留以等待修正。
-            log.Error(ServerLogEvents.ZkDiscover, claimedProcess?.Role ?? nameof(ZooKeeperProxy),
+            log.Error(ServerLogEvents.ZkDiscover, local.Role,
                 peer: process.Name, detail: error.Message);
             return null;
         }

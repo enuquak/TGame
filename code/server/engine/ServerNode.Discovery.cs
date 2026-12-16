@@ -3,7 +3,7 @@ namespace TGame.Server.Engine;
 public partial class ServerNode
 {
     public Task MaintainConnectionsAsync(CancellationToken stop) =>
-        MaintainConnectionsAsync(zooKeeper.WatchProcessesAsync(stop), stop);
+        MaintainConnectionsAsync(zooKeeper.WatchProcessesAsync(configuration, stop), stop);
 
     internal async Task MaintainConnectionsAsync(IAsyncEnumerable<IReadOnlyList<DiscoveredProcess>> snapshots,
         CancellationToken stop)

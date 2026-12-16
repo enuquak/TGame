@@ -15,7 +15,8 @@ internal sealed class StartupPublicationChecks(TestServices services)
 {
     public async Task RunAsync(CancellationToken stop)
     {
-        var configured = ZooKeeperProxyChecks.LoadOptions();
+        var configuration = ServerConfiguration.LoadSelected();
+        var configured = configuration.ZooKeeperOptions;
         var options = configured with { DiscoveryRoot = configured.DiscoveryRoot + "/startup-check-" + Guid.NewGuid().ToString("N") };
         await using var proxy = new ZooKeeperProxy(options, services.Log);
         await proxy.InitializeAsync(stop);
@@ -26,7 +27,6 @@ internal sealed class StartupPublicationChecks(TestServices services)
         try
         {
             var process = new ServerProcess(ProcessType.RouterSvr, 1);
-            var configuration = TestNodes.LoadConfiguration();
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
@@ -40,8 +40,11 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 "A process must publish its address in the initial create.");
             await owner.createAsync(PathFor(persistent), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
             await owner.createAsync(PathFor(scene), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
-            await using var discovery = proxy.WatchProcessesAsync(stop).GetAsyncEnumerator(stop);
-            Check(await discovery.MoveNextAsync() && discovery.Current.Count == 2, "Unexpected registered peers.");
+            await using var discovery = proxy.WatchProcessesAsync(configuration, stop).GetAsyncEnumerator(stop);
+            Check(await discovery.MoveNextAsync(), "Missing the initial discovery snapshot.");
+            Check(discovery.Current.Count == 1 && discovery.Current[0].Process == scene,
+                "RouterSvr must discover incoming SceneSvr even when it has no outgoing targets.");
+            Check(proxy.FindProcess(persistent) == null, "A persistent node entered the process cache.");
             using (var connection = client.Connect(Headers(scene.Name), cancellationToken: stop))
             {
                 await connection.RequestStream.WriteAsync(new Frame { Hello = scene.Name }, stop);
