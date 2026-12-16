@@ -10,6 +10,9 @@ internal sealed class RouterSnapshot(RouterMember[] members)
 
     internal IReadOnlyList<RouterMember> Members { get; } = Array.AsReadOnly(members);
     internal Task Changed => changed.Task;
+
+    internal bool IsConnected(PeerIdentity peer) => Members.Any(member => member.Peer == peer && member.Connected);
+
     internal void SignalChange() => changed.TrySetResult();
 }
 

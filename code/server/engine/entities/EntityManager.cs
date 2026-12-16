@@ -1,14 +1,20 @@
 namespace TGame.Server.Engine;
 
-public sealed partial class EntityManager(LogicThread logicThread, IdGenerator idGenerator)
+public sealed partial class EntityManager(LogicThread logicThread, IdGenerator idGenerator, ServerNode serverNode)
 {
-    private readonly Dictionary<string, EntityBase> pendingEntities = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, EntityBase> activeEntities = new(StringComparer.Ordinal);
+    // 创建和激活共用一份记录。登记标识在补登记和撤销时保持不变。
+    private sealed record ManagedEntity(EntityBase Entity, string RegistrationId)
+    {
+        internal HashSet<PeerIdentity> ConfirmedRouters { get; } = [];
+    }
+
+    private readonly Dictionary<string, ManagedEntity> pendingEntities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ManagedEntity> activeEntities = new(StringComparer.Ordinal);
 
     public EntityBase? Find(string id)
     {
         logicThread.VerifyAccess();
-        return activeEntities.GetValueOrDefault(id);
+        return activeEntities.GetValueOrDefault(id)?.Entity;
     }
 
     internal T BeginCreation<T>(Func<string, T> factory) where T : EntityBase
@@ -22,7 +28,7 @@ public sealed partial class EntityManager(LogicThread logicThread, IdGenerator i
             throw new InvalidOperationException("The entity factory must retain its assigned ID.");
         }
 
-        pendingEntities.Add(id, entity);
+        pendingEntities.Add(id, new ManagedEntity(entity, idGenerator.GenId()));
         return entity;
     }
 
@@ -30,19 +36,19 @@ public sealed partial class EntityManager(LogicThread logicThread, IdGenerator i
     internal void Activate(EntityBase entity)
     {
         logicThread.VerifyAccess();
-        if (!ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))
+        if (!pendingEntities.TryGetValue(entity.Id, out var pending) || !ReferenceEquals(pending.Entity, entity))
         {
             throw new InvalidOperationException("The entity has no matching creation request.");
         }
 
-        activeEntities.Add(entity.Id, entity);
+        activeEntities.Add(entity.Id, pending);
         pendingEntities.Remove(entity.Id);
     }
 
     internal void StopCreation(EntityBase entity)
     {
         logicThread.VerifyAccess();
-        if (ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))
+        if (ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id)?.Entity, entity))
         {
             pendingEntities.Remove(entity.Id);
         }
