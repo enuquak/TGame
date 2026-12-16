@@ -221,7 +221,16 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
                 throw new InvalidDataException($"Process {process.Name} must use an ephemeral node.");
             }
 
-            return new DiscoveredProcess(process, address, data.Stat.getCzxid());
+            var zkNodeCreationId = data.Stat.getCzxid();
+            var previousPeer = processSnapshot?.GetValueOrDefault(process);
+            if (previousPeer is not null &&
+                previousPeer.Address == address &&
+                previousPeer.ZkNodeCreationId == zkNodeCreationId)
+            {
+                return previousPeer;
+            }
+
+            return new DiscoveredProcess(process, address, zkNodeCreationId);
         }
         catch (KeeperException.NoNodeException)
         {

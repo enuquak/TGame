@@ -141,7 +141,8 @@ internal static class ZooKeeperProxyChecks
                 Check(await discovery.MoveNextAsync(), "Discovery did not produce its initial snapshot.");
                 Check(discovery.Current.Count == 1 && discovery.Current.ContainsKey(Process),
                     "BaseSvr should see its outgoing RouterSvr, excluding itself and unrelated SceneSvr.");
-                Check(ReferenceEquals(proxy.FindProcess(Process), discovery.Current[Process]),
+                var router = discovery.Current[Process];
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
                     "Discovery and cache must share the same process record.");
                 Check(proxy.FindProcess(local) == null && proxy.FindProcess(scene) == null,
                     "The local process and unrelated types must not enter the cache.");
@@ -169,8 +170,9 @@ internal static class ZooKeeperProxyChecks
 
                 await owner.deleteAsync(gatePath).WaitAsync(stop);
                 await Until(items => !items.ContainsKey(gate));
-                Check(proxy.FindProcess(gate) == null && proxy.FindProcess(Process) != null,
-                    "Removing an incoming peer must leave the outgoing peer in the cache.");
+                Check(proxy.FindProcess(gate) == null, "The removed GateSvr remained in the cache.");
+                Check(ReferenceEquals(proxy.FindProcess(Process), router),
+                    "The unchanged RouterSvr must keep the same process record across GateSvr changes.");
 
                 async Task Until(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>, bool> predicate)
                 {
