@@ -52,6 +52,8 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         throw new DirectoryNotFoundException($"Runtime directory does not exist. Prepare it with the server scripts: {runDir}");
     }
 
+    // 启动器在连接 ZooKeeper 前就需要区分同一可执行文件的各个实例。
+    var identityKey = WriteProcessIdentity(runDir, process);
     log.Info(ServerLogEvents.InitStepCompleted, role, detail: "配置加载完成");
 
     await using var app = CreateApplication(configuration, log, process);
@@ -85,7 +87,6 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
             await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token);
         }
 
-        var identityKey = WriteProcessIdentity(runDir, process);
         log.OpenServer(process);
         log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"ZK 实例 {process.Name} 已登记");
         workers.Add(SuperviseAsync(WatchStopAsync(runDir, process.Name, identityKey, lifetime), lifetime));
@@ -136,9 +137,7 @@ static string WriteProcessIdentity(string runDir, ServerProcess process)
 {
     using var currentProcess = Process.GetCurrentProcess();
     var identityKey = ServerRunFiles.ProcessKey(Environment.ProcessId, currentProcess.StartTime.ToUniversalTime().Ticks);
-    var identityPath = Path.Combine(runDir, ServerRunFiles.IdentityPrefix + identityKey);
-    File.WriteAllText(identityPath + ".tmp", process.Name);
-    File.Move(identityPath + ".tmp", identityPath, true);
+    ServerRunFiles.WriteInstanceName(runDir, identityKey, process.Name);
     return identityKey;
 }
 

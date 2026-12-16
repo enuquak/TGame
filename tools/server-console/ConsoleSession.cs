@@ -52,9 +52,9 @@ internal sealed class ConsoleSession : IDisposable
             throw new InvalidDataException("控制台当前会话记录无效。");
         }
 
-        if (!File.Exists(Path.Combine(sessions, saved, ServerRunFiles.DynamicDiscoveryMarker)))
+        if (!File.Exists(Path.Combine(sessions, saved, ServerRunFiles.SharedExecutableMarker)))
         {
-            throw new InvalidDataException($"当前运行组不支持动态身份。请先用旧版控制台停止整组，再删除会话指针 {current} 后重新打开控制台。");
+            throw new InvalidDataException($"当前运行组使用旧版可执行文件。请先用旧版控制台停止整组，再删除会话指针 {current} 后重新打开控制台。");
         }
 
         var group = LoadSelectedConfiguration().Group;
@@ -138,7 +138,7 @@ internal sealed class ConsoleSession : IDisposable
         var configuration = LoadSelectedConfiguration();
         var group = configuration.Group;
         var configuredNames = group.Processes.Select(process => process.Name);
-        bool changed = !Instances.Select(instance => instance.SlotName).SequenceEqual(configuredNames);
+        bool changed = !Instances.Select(instance => instance.Name).SequenceEqual(configuredNames);
         var nextInstances = Instances;
         if (changed)
         {
@@ -152,12 +152,11 @@ internal sealed class ConsoleSession : IDisposable
         await Task.Run(() =>
         {
             var source = Path.Combine(root, "build", "bin", "TGame.Server", "debug");
-            var apphosts = nextInstances.Select(instance => Path.Combine(snapshot, instance.ExecutableName));
-            PrepareSnapshot(source, snapshot, apphosts);
+            PrepareSnapshot(source, snapshot);
         });
         Directory.CreateDirectory(runDir);
         File.WriteAllText(Path.Combine(runDir, SessionMarker), "");
-        File.WriteAllText(Path.Combine(runDir, ServerRunFiles.DynamicDiscoveryMarker), "");
+        File.WriteAllText(Path.Combine(runDir, ServerRunFiles.SharedExecutableMarker), "");
         var starts = nextInstances.Select(i => StartInfo(i, name)).ToArray();
         await Task.WhenAll(Instances.Select(i => i.StopAsync(Report)));
         if (changed)
@@ -198,7 +197,7 @@ internal sealed class ConsoleSession : IDisposable
         }
     }
 
-    internal static void PrepareSnapshot(string source, string snapshot, IEnumerable<string> apphosts)
+    internal static void PrepareSnapshot(string source, string snapshot)
     {
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
@@ -213,9 +212,10 @@ internal sealed class ConsoleSession : IDisposable
             File.Copy(file, dest);
         }
 
-        foreach (var apphost in apphosts)
+        var executable = Path.Combine(snapshot, ServerRunFiles.ExecutableName);
+        if (!File.Exists(executable))
         {
-            File.Copy(Path.Combine(snapshot, "TGame.Server.exe"), apphost);
+            throw new FileNotFoundException("构建快照中缺少服务器程序。", executable);
         }
     }
 
@@ -253,12 +253,12 @@ internal sealed class ConsoleSession : IDisposable
     private void Launch(ServerInstance instance, ProcessStartInfo start)
     {
         instance.Launch(start);
-        Report($"已启动 {instance.SlotName} · PID {instance.Pid}");
+        Report($"已启动 {instance.Name} · PID {instance.Pid}");
     }
 
     private ProcessStartInfo StartInfo(ServerInstance instance, string name)
     {
-        var info = NewProcess(Path.Combine(Snapshot(name), instance.ExecutableName));
+        var info = NewProcess(Path.Combine(Snapshot(name), ServerRunFiles.ExecutableName));
         info.ArgumentList.Add(instance.Role);
         info.ArgumentList.Add(instance.ChannelId.ToString(System.Globalization.CultureInfo.InvariantCulture));
         var config = SelectedConfigurationPath();

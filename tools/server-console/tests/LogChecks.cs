@@ -19,7 +19,7 @@ internal static class LogChecks
         var id = Guid.NewGuid().ToString("N");
         var run = Directory.CreateDirectory(Path.Combine(checkout, "build", "log-check", id)).FullName;
         var logs = Directory.CreateDirectory(Path.Combine(run, name)).FullName;
-        var exe = Path.Combine(run, name + ".exe");
+        var exe = Path.Combine(run, ServerRunFiles.ExecutableName);
         File.Copy(Path.Combine(Environment.SystemDirectory, "sort.exe"), exe);
         using var child = Process.Start(new ProcessStartInfo(exe)
         {

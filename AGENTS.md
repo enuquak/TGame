@@ -8,7 +8,7 @@
 
 进程名和类名遵循[命名约定](code/agents/项目协作规范.md#命名约定)。新增配置或类型映射时，遵循[配置与注册](code/agents/项目协作规范.md#配置与注册)约定。
 
-进程类型名统一以 `Svr` 结尾。实例统一使用“类型名 + 从 1 开始的编号”，首个或唯一实例也必须保留编号，例如 `RouterSvr1`、`RouterSvr2`；实例名通过引擎的 `ServerProcess.FormatName` 统一生成。脚本和控制台的可执行文件名统一使用“启动槽位名 + .exe”，例如 `LoginSvr1.exe`，不额外追加 `Server`，不保留旧类型名兼容层。
+进程类型名统一以 `Svr` 结尾。实例统一使用“类型名 + 从 1 开始的编号”，首个或唯一实例也必须保留编号，例如 `RouterSvr1`、`RouterSvr2`；实例名通过引擎的 `ServerProcess.FormatName` 统一生成。脚本和控制台在各自的每轮构建快照中共用一份 `TGame.Server.exe`，按顺序传入类型和实例编号，例如 `TGame.Server.exe BaseSvr 1`。不保留旧类型名兼容层。
 
 进程类型等业务标识必须引用已有常量或枚举，禁止在使用处硬编码；可变参数统一从配置读取。
 

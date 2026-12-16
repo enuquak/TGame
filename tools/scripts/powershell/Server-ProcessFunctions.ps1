@@ -4,50 +4,43 @@
 
 function Get-ServerRunProcesses([string]$Snapshot)
 {
-    if (!(Test-Path -LiteralPath $Snapshot -PathType Container))
+    $exe = Join-Path $Snapshot ([TGame.ServerRunFiles]::ExecutableName)
+    if (!(Test-Path -LiteralPath $exe -PathType Leaf))
     {
         return
     }
 
-    foreach ($file in Get-ChildItem -LiteralPath $Snapshot -Filter '*.exe')
+    $processName = [IO.Path]::GetFileNameWithoutExtension($exe)
+    foreach ($candidate in Get-Process -Name $processName -ErrorAction SilentlyContinue)
     {
-        $slot = $null
-        if (![TGame.ServerProcess]::TryParse($file.BaseName, [ref]$slot))
+        $keep = $false
+        try
         {
-            continue
+            # 先持有句柄并核对本轮完整路径，避免操作其他组的同名进程。
+            $null = $candidate.Handle
+            if ($candidate.HasExited)
+            {
+                continue
+            }
+
+            if ([string]::Equals($candidate.MainModule.FileName, $exe, [StringComparison]::OrdinalIgnoreCase))
+            {
+                $keep = $true
+                $candidate
+            }
         }
-
-        foreach ($candidate in Get-Process -Name $file.BaseName -ErrorAction SilentlyContinue)
+        catch
         {
-            $keep = $false
-            try
+            if (!$candidate.HasExited)
             {
-                # 持有内核句柄后核对完整路径，后续操作不重新按 PID 寻找目标。
-                $null = $candidate.Handle
-                if ($candidate.HasExited)
-                {
-                    continue
-                }
-
-                if ([string]::Equals($candidate.MainModule.FileName, $file.FullName, [StringComparison]::OrdinalIgnoreCase))
-                {
-                    $keep = $true
-                    [pscustomobject]@{ Slot = $slot; Process = $candidate }
-                }
+                throw
             }
-            catch
+        }
+        finally
+        {
+            if (!$keep)
             {
-                if (!$candidate.HasExited)
-                {
-                    throw
-                }
-            }
-            finally
-            {
-                if (!$keep)
-                {
-                    $candidate.Dispose()
-                }
+                $candidate.Dispose()
             }
         }
     }
@@ -88,14 +81,25 @@ function Open-ServerRun([string]$Root, [bool]$Starting, [bool]$NoBuild)
             }
 
             $context.Snapshot = Join-Path $Root "build/server-runs/$name"
+            $marker = Join-Path $context.RunDirectory ([TGame.ServerRunFiles]::SharedExecutableMarker)
+            if ([IO.Directory]::Exists($context.Snapshot) -and ![IO.File]::Exists($marker))
+            {
+                throw "旧运行组使用独立的可执行文件。请先用旧版脚本停止整组，再删除运行组指针 $currentFile。"
+            }
+
+            if (!$Starting)
+            {
+                return $context
+            }
+
             $live = @(Get-ServerRunProcesses $context.Snapshot)
             $alive = $live.Count -gt 0
             foreach ($item in $live)
             {
-                $item.Process.Dispose()
+                $item.Dispose()
             }
 
-            if (!$Starting -or $alive)
+            if ($alive)
             {
                 return $context
             }
@@ -118,7 +122,7 @@ function Open-ServerRun([string]$Root, [bool]$Starting, [bool]$NoBuild)
         }
 
         $source = Join-Path $Root 'build/bin/TGame.Server/debug'
-        if (!(Test-Path -LiteralPath (Join-Path $source 'TGame.Server.exe')))
+        if (!(Test-Path -LiteralPath (Join-Path $source ([TGame.ServerRunFiles]::ExecutableName))))
         {
             throw '没有可用的服务器编译产物，请去掉 -NoBuild 后重试。'
         }
@@ -138,6 +142,7 @@ function Open-ServerRun([string]$Root, [bool]$Starting, [bool]$NoBuild)
 
         $relativeRunDirectory = [IO.Path]::GetRelativePath($Root, $runDirectory)
         $null = [IO.Directory]::CreateDirectory($runDirectory)
+        [IO.File]::WriteAllText((Join-Path $runDirectory ([TGame.ServerRunFiles]::SharedExecutableMarker)), '')
 
         # 先发布当前组，再启动子进程；即使脚本中断，下次仍可接管。
         [IO.File]::WriteAllText($currentFile + '.tmp', $relativeRunDirectory)
@@ -158,10 +163,24 @@ function Start-ServerProcess([hashtable]$Context, [TGame.ProcessType]$Type, [int
     $live = @(Get-ServerRunProcesses $Context.Snapshot)
     try
     {
-        $used = @($live | Where-Object { $_.Slot.Type -eq $Type } | ForEach-Object { $_.Slot.ChannelId })
+        $used = foreach ($child in $live)
+        {
+            $name = [TGame.ServerRunFiles]::WaitForInstanceName($Context.RunDirectory, $child)
+            if (!$name)
+            {
+                continue
+            }
+
+            $instance = [TGame.ServerProcess]::Parse($name)
+            if ($instance.Type -eq $Type)
+            {
+                $instance.ChannelId
+            }
+        }
+
         if ($Slot -gt 0 -and $used -contains $Slot)
         {
-            Write-Output "$([TGame.ServerProcess]::FormatName($Type.ToString(), $Slot)) 启动槽位已运行。"
+            Write-Output "$([TGame.ServerProcess]::FormatName($Type.ToString(), $Slot)) 已运行。"
             return
         }
 
@@ -178,17 +197,12 @@ function Start-ServerProcess([hashtable]$Context, [TGame.ProcessType]$Type, [int
     {
         foreach ($item in $live)
         {
-            $item.Process.Dispose()
+            $item.Dispose()
         }
     }
 
     $slotName = [TGame.ServerProcess]::FormatName($Type.ToString(), $Slot)
-    $exe = Join-Path $Context.Snapshot "$slotName.exe"
-    if (!(Test-Path -LiteralPath $exe))
-    {
-        Copy-Item -LiteralPath (Join-Path $Context.Snapshot 'TGame.Server.exe') -Destination $exe
-    }
-
+    $exe = Join-Path $Context.Snapshot ([TGame.ServerRunFiles]::ExecutableName)
     $configKey = [TGame.EngineEnvironment]::Config
     $runKey = [TGame.EngineEnvironment]::RunDirectory
     $logKey = [TGame.EngineEnvironment]::LogRoot
@@ -234,9 +248,8 @@ function Stop-ServerProcesses([hashtable]$Context, [bool]$Force, [int]$TimeoutSe
     $live = @(Get-ServerRunProcesses $Context.Snapshot)
     try
     {
-        foreach ($item in $live)
+        foreach ($child in $live)
         {
-            $child = $item.Process
             if ($child.HasExited)
             {
                 continue
@@ -255,7 +268,7 @@ function Stop-ServerProcesses([hashtable]$Context, [bool]$Force, [int]$TimeoutSe
         }
 
         $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-        while (@($live | Where-Object { !$_.Process.HasExited }).Count -gt 0)
+        while (@($live | Where-Object { !$_.HasExited }).Count -gt 0)
         {
             if ([DateTime]::UtcNow -ge $deadline)
             {
@@ -269,7 +282,7 @@ function Stop-ServerProcesses([hashtable]$Context, [bool]$Force, [int]$TimeoutSe
     {
         foreach ($item in $live)
         {
-            $item.Process.Dispose()
+            $item.Dispose()
         }
     }
 }

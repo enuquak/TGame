@@ -30,8 +30,6 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
     private Process? process;
     private string runDir = "";
     private string logDir = "";
-    private string logRoot = "";
-    private bool identityResolved;
     private long startedUtcTicks;
     private RollingLog? log;
     private RollingLog? startupLog;
@@ -39,8 +37,7 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
 
     public string Role { get; } = role;
     public int ChannelId { get; } = channelId;
-    public string Name { get; private set; } = ServerProcess.FormatName(role, channelId);
-    internal string SlotName { get; } = ServerProcess.FormatName(role, channelId);
+    public string Name { get; } = ServerProcess.FormatName(role, channelId);
     public int? Pid
     {
         get; private set;
@@ -54,26 +51,21 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
     }
 
     internal bool Alive => process is { HasExited: false };
-    internal string ExecutableName => SlotName + ".exe";
-    private string IdentityPath => Path.Combine(runDir, SlotName + ".json");
-    private string LaunchMarker => Path.Combine(runDir, "starting-" + SlotName);
+    private string IdentityPath => Path.Combine(runDir, Name + ".json");
+    private string LaunchMarker => Path.Combine(runDir, "starting-" + Name);
 
     internal void Open(string directory, string logRoot, string snapshot)
     {
         Reset();
         runDir = directory;
-        this.logRoot = logRoot;
         logDir = Path.Combine(logRoot, Name);
-        var exe = Path.Combine(snapshot, ExecutableName);
-        var saved = File.Exists(IdentityPath)
-            ? JsonSerializer.Deserialize<Identity>(File.ReadAllText(IdentityPath)) ?? throw new InvalidDataException(IdentityPath)
-            : null;
+        var saved = ReadSavedIdentity();
         Pid = saved?.Pid;
         startedUtcTicks = saved?.StartedUtcTicks ?? 0;
         bool pending = File.Exists(LaunchMarker);
         if (pending || saved != null)
         {
-            RestoreProcess(exe, saved, pending);
+            RestoreProcess(Path.Combine(snapshot, ServerRunFiles.ExecutableName), saved, pending);
         }
 
         if (pending)
@@ -90,25 +82,51 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
         Refresh();
     }
 
+    private Identity? ReadSavedIdentity()
+    {
+        if (!File.Exists(IdentityPath))
+        {
+            return null;
+        }
+
+        var saved = JsonSerializer.Deserialize<Identity>(File.ReadAllText(IdentityPath))
+            ?? throw new InvalidDataException(IdentityPath);
+        var key = ServerRunFiles.ProcessKey(saved.Pid, saved.StartedUtcTicks);
+        var name = ServerRunFiles.ReadInstanceName(runDir, key);
+        // 配置加载失败时宿主还没写实例名，仍需按保存的 PID 和启动时间读取启动日志。
+        if (name != null && name != Name)
+        {
+            return null;
+        }
+
+        return saved;
+    }
+
     private void RestoreProcess(string exe, Identity? saved, bool pending)
     {
-        // The unique instance apphost also recovers a child if the UI closed between Start and saving its PID.
-        foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(ExecutableName)))
+        foreach (var candidate in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
         {
             try
             {
-                if (!pending && candidate.Id != saved!.Pid)
+                if (!pending && candidate.Id != saved?.Pid)
                 {
                     continue;
                 }
 
                 long ticks = candidate.StartTime.ToUniversalTime().Ticks;
-                if (!pending && ticks != saved!.StartedUtcTicks)
+                var actual = new Identity(candidate.Id, ticks);
+                if (!pending && actual != saved)
                 {
                     continue;
                 }
 
                 if (!string.Equals(candidate.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                // 控制台可能在启动进程后、保存 PID 前关闭。此时按宿主写下的实例名恢复。
+                if (actual != saved && ServerRunFiles.WaitForInstanceName(runDir, candidate) != Name)
                 {
                     continue;
                 }
@@ -121,7 +139,6 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
                 process = candidate;
                 Pid = candidate.Id;
                 startedUtcTicks = ticks;
-                var actual = new Identity(candidate.Id, ticks);
                 if (actual != saved)
                 {
                     Save(actual);
@@ -170,25 +187,6 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
             return;
         }
 
-        var processKey = ServerRunFiles.ProcessKey(Pid.Value, startedUtcTicks);
-        if (!identityResolved)
-        {
-            var identityPath = Path.Combine(runDir, ServerRunFiles.IdentityPrefix + processKey);
-            if (File.Exists(identityPath))
-            {
-                var assigned = ServerProcess.Parse(File.ReadAllText(identityPath));
-                if (assigned.Role != Role)
-                {
-                    throw new InvalidDataException("Claimed process type does not match its launch type.");
-                }
-
-                Name = assigned.Name;
-                logDir = Path.Combine(logRoot, Name);
-                log = new RollingLog(logDir, startedUtcTicks);
-                identityResolved = true;
-            }
-        }
-
         try
         {
             startupLog?.ReadAvailable(line => AddLine(line, Role));
@@ -204,8 +202,8 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
             lines.RemoveRange(0, lines.Count - MaxRetainedLines);
         }
 
-        var instanceName = identityResolved ? Name : null;
-        bool stopping = ServerRunFiles.IsStopRequested(runDir, instanceName, processKey);
+        var processKey = ServerRunFiles.ProcessKey(Pid.Value, startedUtcTicks);
+        bool stopping = ServerRunFiles.IsStopRequested(runDir, Name, processKey);
         if (failed)
         {
             Status = ServerStatus.Failed;
@@ -320,9 +318,6 @@ internal sealed class ServerInstance(string role, int channelId = 1) : IDisposab
         Dispose();
         process = null;
         Pid = null;
-        Name = SlotName;
-        identityResolved = false;
-        logDir = Path.Combine(logRoot, Name);
         log = null;
         startupLog = null;
         lines.Clear();

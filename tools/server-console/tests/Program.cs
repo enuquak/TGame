@@ -76,12 +76,12 @@ try
 
     await session.StartAsync();
     await UntilAsync("all processes ready", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
-    await CheckDynamicRegistrationAsync();
-    var pids = session.Instances.ToDictionary(i => i.SlotName, i => i.Pid);
+    await CheckAdditionalInstanceAsync();
+    var pids = session.Instances.ToDictionary(i => i.Name, i => i.Pid);
     using (var reopened = new ConsoleSession(checkout))
     {
         reopened.Refresh();
-        if (reopened.Instances.Any(i => i.Status != ServerStatus.Ready || pids[i.SlotName] != i.Pid))
+        if (reopened.Instances.Any(i => i.Status != ServerStatus.Ready || pids[i.Name] != i.Pid))
         {
             throw new InvalidOperationException("Reopening the console lost the active instance or its status.");
         }
@@ -99,7 +99,7 @@ try
     await session.StartAsync();
     await UntilAsync("BaseSvr rejoined", () => session.Instances.All(i => i.Status == ServerStatus.Ready));
 
-    if (selected.Pid == pids[selected.SlotName] || session.Instances.Any(i => i.Name != selected.Name && i.Pid != pids[i.SlotName]))
+    if (selected.Pid == pids[selected.Name] || session.Instances.Any(i => i.Name != selected.Name && i.Pid != pids[i.Name]))
     {
         throw new InvalidOperationException("Restoring BaseSvr disturbed another instance.");
     }
@@ -120,7 +120,7 @@ try
     // 编译失败不得破坏正在运行的进程组及其 PID 关联。
     var broken = Path.Combine(checkout, "code/server/app/BrokenCheck.cs");
     await File.WriteAllTextAsync(broken, "#error ServerConsole.Check");
-    pids = session.Instances.ToDictionary(i => i.SlotName, i => i.Pid);
+    pids = session.Instances.ToDictionary(i => i.Name, i => i.Pid);
     bool rejected = false;
     try
     {
@@ -137,7 +137,7 @@ try
     }
 
     session.Refresh();
-    if (!rejected || session.Instances.Any(i => i.Status != ServerStatus.Ready || i.Pid != pids[i.SlotName]))
+    if (!rejected || session.Instances.Any(i => i.Status != ServerStatus.Ready || i.Pid != pids[i.Name]))
     {
         throw new InvalidOperationException("A failed build disrupted the running group.");
     }
@@ -152,7 +152,7 @@ try
 
     await session.BuildAsync(restart: true);
     await UntilAsync("new group ready", () => session.Instances.All(i => i.Status == ServerStatus.Ready &&
-        (!pids.TryGetValue(i.SlotName, out var oldPid) || i.Pid != oldPid)));
+        (!pids.TryGetValue(i.Name, out var oldPid) || i.Pid != oldPid)));
     if (!instancesChanged || session.Instances.Count != expectedInstances)
     {
         throw new InvalidOperationException("Starting a new group did not apply the edited process counts.");
@@ -211,9 +211,10 @@ async Task UntilAsync(string stage, Func<bool> condition)
     throw new InvalidOperationException("Timed out or process failed: " + stage);
 }
 
-async Task CheckDynamicRegistrationAsync()
+async Task CheckAdditionalInstanceAsync()
 {
     const int StartupTimeoutSeconds = 10;
+    var additional = new ServerProcess(ProcessType.RouterSvr, 1_000_000);
     var router = session.Instances.First(instance => instance.Role == nameof(ProcessType.RouterSvr));
     using var original = Process.GetProcessById(router.Pid!.Value);
     var sessions = Path.Combine(checkout, "logs", "tools", "server-console");
@@ -224,34 +225,23 @@ async Task CheckDynamicRegistrationAsync()
         UseShellExecute = false,
         CreateNoWindow = true
     };
-    info.ArgumentList.Add(nameof(ProcessType.RouterSvr));
-    info.ArgumentList.Add("1000000");
+    info.ArgumentList.Add(additional.Role);
+    info.ArgumentList.Add(additional.ChannelId.ToString(System.Globalization.CultureInfo.InvariantCulture));
     info.Environment[EngineEnvironment.LogRoot] = Path.Combine(checkout, "dynamic-registration", "logs");
     info.Environment[EngineEnvironment.Config] = configuration;
     info.Environment[EngineEnvironment.RunDirectory] = directory;
     using var extra = Process.Start(info)!;
     try
     {
+        var name = ServerRunFiles.WaitForInstanceName(directory, extra);
+        if (name != additional.Name)
+        {
+            throw new InvalidOperationException("Additional RouterSvr did not use the requested number.");
+        }
+
         var key = ServerRunFiles.ProcessKey(extra.Id, extra.StartTime.ToUniversalTime().Ticks);
-        var identityPath = Path.Combine(directory, ServerRunFiles.IdentityPrefix + key);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(StartupTimeoutSeconds));
-        while (!File.Exists(identityPath))
-        {
-            if (extra.HasExited)
-            {
-                throw new InvalidOperationException("Additional RouterSvr failed before claiming an identity.");
-            }
-
-            await Task.Delay(20, timeout.Token);
-        }
-
-        var assigned = ServerProcess.Parse(File.ReadAllText(identityPath));
-        if (assigned.Type != ProcessType.RouterSvr || session.Instances.Any(instance => instance.Name == assigned.Name))
-        {
-            throw new InvalidOperationException("Additional RouterSvr did not claim a free identity.");
-        }
-
         File.WriteAllText(Path.Combine(directory, ServerRunFiles.StopProcessPrefix + key), "");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(StartupTimeoutSeconds));
         await extra.WaitForExitAsync(timeout.Token);
         if (extra.ExitCode != 0 || original.HasExited)
         {
@@ -267,5 +257,5 @@ async Task CheckDynamicRegistrationAsync()
         }
     }
 
-    Console.WriteLine("PASS dynamic RouterSvr startup claims a free number without a process-count file.");
+    Console.WriteLine("PASS additional RouterSvr startup with an explicit instance number.");
 }
