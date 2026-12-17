@@ -94,7 +94,7 @@ internal static class EntityManagerChecks
         return pending.Id;
     }
 
-    private static EntityChange Registration(EntityBase entity) => new() { EntityId = entity.Id, RegistrationId = "1" };
+    private static RouterEntityChange Registration(EntityBase entity) => new() { EntityId = entity.Id, RegistrationId = "1" };
 
     private static void CheckActivationRejected(EntityManager manager, EntityBase entity)
     {

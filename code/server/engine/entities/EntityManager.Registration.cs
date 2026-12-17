@@ -6,35 +6,46 @@ namespace TGame.Server.Engine;
 
 public sealed partial class EntityManager
 {
-    private sealed record Submission(EntityChange Change, EntityBase? Creation = null, TaskCompletionSource? Completion = null)
+    private sealed record PendingRouterChange(
+        RouterEntityChange Change,
+        EntityBase? PendingEntity = null,
+        TaskCompletionSource? Completion = null)
     {
-        internal bool Attempted { get; set; }
+        internal bool WasSent { get; set; }
     }
 
-    private sealed record Confirmed(long OperationId, EntityChange Change);
+    private sealed record ConfirmedRouterChange(long OperationId, RouterEntityChange Change);
 
     // 只有连接通知跨线程。归属、待确认请求和已确认历史全部由逻辑线程维护。
-    private readonly Channel<byte> wake = Channel.CreateBounded<byte>(1);
-    private readonly LinkedList<Submission> outgoing = [];
-    private readonly LinkedList<Confirmed> history = [];
-    private long? routerCreationId;
-    private long discardedThrough;
-    private bool resetOwner;
-    private bool maintaining;
+    private readonly Channel<byte> sendSignal = Channel.CreateBounded<byte>(1);
+    private readonly LinkedList<PendingRouterChange> pendingRouterChanges = [];
+    private readonly LinkedList<ConfirmedRouterChange> confirmedChanges = [];
+    private long? routerZkNodeCreationId;
+    // 低于该操作号，已丢弃的变更或上一次清理宿主的操作无法单靠历史重放。
+    private long historyFloorOperationId;
+    private bool clearHostRegistrations;
+    private bool registrationLoopRunning;
 
     public async Task<T> CreateAsync<T>(Func<string, T> factory, CancellationToken stop = default) where T : EntityBase
     {
-        VerifyHost(stop);
+        VerifyRegistrationAccess(stop);
         if (pendingEntities.Count >= options.MaxPendingCreations)
         {
             throw new RpcException(new Status(StatusCode.ResourceExhausted, "Too many pending entity creations."));
         }
 
+        // 本次登记单独发号，重试和撤销都必须沿用。实体 ID 由 BeginCreation 生成。
         var registrationId = idGenerator.GenId();
         var entity = BeginCreation(factory);
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var registration = new EntityChange { EntityId = entity.Id, RegistrationId = registrationId };
-        var pending = Enqueue(new Submission(registration, entity, completion));
+        var registration = new RouterEntityChange
+        {
+            EntityId = entity.Id,
+            RegistrationId = registrationId,
+            ChangeType = RouterEntityChangeType.Register
+        };
+
+        var pending = QueueRouterChange(new PendingRouterChange(registration, entity, completion));
         try
         {
             await completion.Task.WaitAsync(stop);
@@ -49,13 +60,13 @@ public sealed partial class EntityManager
             }
 
             StopCreation(entity);
-            if (!pending.Value.Attempted)
+            if (!pending.Value.WasSent)
             {
-                outgoing.Remove(pending);
+                pendingRouterChanges.Remove(pending);
             }
-            else if (maintaining)
+            else if (registrationLoopRunning)
             {
-                Enqueue(new Submission(Withdrawal(registration)));
+                QueueRouterChange(new PendingRouterChange(CreateCancellation(registration)));
             }
 
             throw;
@@ -69,7 +80,7 @@ public sealed partial class EntityManager
 
     public Task DestroyAsync(EntityBase entity, CancellationToken stop = default)
     {
-        VerifyHost(stop);
+        VerifyRegistrationAccess(stop);
         ArgumentNullException.ThrowIfNull(entity);
         var active = activeEntities.GetValueOrDefault(entity.Id);
         if (active is null || !ReferenceEquals(active.Entity, entity))
@@ -79,81 +90,83 @@ public sealed partial class EntityManager
 
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         activeEntities.Remove(entity.Id);
-        Enqueue(new Submission(Withdrawal(active.Registration), Completion: completion));
+        var cancellation = CreateCancellation(active.Registration);
+        QueueRouterChange(new PendingRouterChange(cancellation, Completion: completion));
+
         // 销毁已在本地生效。调用方取消只结束等待，不能丢失撤销请求。
         return completion.Task.WaitAsync(stop);
     }
 
-    private void VerifyHost(CancellationToken stop)
+    private void VerifyRegistrationAccess(CancellationToken stop)
     {
         logicThread.VerifyAccess();
         stop.ThrowIfCancellationRequested();
-        if (!maintaining)
+        if (!registrationLoopRunning)
         {
             throw new RpcException(new Status(StatusCode.Unavailable, "Entity registration is not running."));
         }
     }
 
-    private static EntityChange Withdrawal(EntityChange registration) => new()
+    private static RouterEntityChange CreateCancellation(RouterEntityChange registration) => new()
     {
         EntityId = registration.EntityId,
         RegistrationId = registration.RegistrationId,
-        Withdraw = true
+        ChangeType = RouterEntityChangeType.CancelRegister
     };
 
-    private LinkedListNode<Submission> Enqueue(Submission work)
+    private LinkedListNode<PendingRouterChange> QueueRouterChange(PendingRouterChange pendingChange)
     {
-        var item = outgoing.AddLast(work);
-        WakeSender();
+        var item = pendingRouterChanges.AddLast(pendingChange);
+        SignalRouterSender();
         return item;
     }
 
-    private void WakeSender() => wake.Writer.TryWrite(0);
+    private void SignalRouterSender() => sendSignal.Writer.TryWrite(0);
 
-    public async Task MaintainRegistrationsAsync(CancellationToken stop)
+    public async Task MaintainRouterRegistrationsAsync(CancellationToken stop)
     {
         logicThread.VerifyAccess();
-        if (maintaining)
+        if (registrationLoopRunning)
         {
             throw new InvalidOperationException("Entity registration is already running.");
         }
 
-        maintaining = true;
-        node.RouterConnected += WakeSender;
-        WakeSender();
+        registrationLoopRunning = true;
+        node.RouterConnected += SignalRouterSender;
+        SignalRouterSender();
         try
         {
             while (true)
             {
-                await wake.Reader.ReadAsync(stop);
-                await SendPendingAsync(stop);
+                await sendSignal.Reader.ReadAsync(stop);
+                await SendPendingChangesAsync(stop);
             }
         }
         finally
         {
-            node.RouterConnected -= WakeSender;
-            maintaining = false;
-            foreach (var item in outgoing)
+            node.RouterConnected -= SignalRouterSender;
+            registrationLoopRunning = false;
+            foreach (var item in pendingRouterChanges)
             {
                 item.Completion?.TrySetCanceled(stop);
             }
         }
     }
 
-    private async Task SendPendingAsync(CancellationToken stop)
+    private async Task SendPendingChangesAsync(CancellationToken stop)
     {
-        var limit = options.BatchSize;
+        var batchLimit = options.BatchSize;
         while (node.RouterLink is { } link)
         {
             stop.ThrowIfCancellationRequested();
-            PrepareRecovery(link);
-            if (!resetOwner && outgoing.Count == 0)
+            PrepareRouterRecovery(link);
+            if (!clearHostRegistrations && pendingRouterChanges.Count == 0)
             {
                 return;
             }
 
-            var batch = NextBatch(limit);
-            if (!batch.ResetOwner && batch.Changes.Count == 0)
+            var batch = BuildRegistrationBatch(batchLimit);
+            if (!batch.ClearHostRegistrations && batch.Changes.Count == 0)
             {
                 return;
             }
@@ -161,143 +174,176 @@ public sealed partial class EntityManager
             try
             {
                 // 使用提供恢复点的原连接。断线后绝不把旧批次直接转投新 Router。
-                var receipt = await link.CallAsync<EntityReceipt>(batch, idGenerator.GenId(), stop);
-                Confirm(batch, receipt.OperationId);
-                limit = options.BatchSize;
+                var response = await link.CallAsync<RspRouterEntityRegistration>(batch, idGenerator.GenId(), stop);
+                ConfirmRegistrationBatch(batch, response.OperationId);
+                batchLimit = options.BatchSize;
             }
             catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
             {
                 // 整批失败未写入，拆成单项定位冲突。已激活实体的冲突不能当作成功。
                 if (batch.Changes.Count > 1)
                 {
-                    limit = 1;
+                    batchLimit = 1;
                     continue;
                 }
 
-                if (outgoing.First?.Value is not { Creation: not null, Completion: { } completion })
+                var conflict = pendingRouterChanges.First?.Value;
+                if (conflict?.PendingEntity is null || conflict.Completion is null)
                 {
                     throw;
                 }
 
-                outgoing.RemoveFirst();
-                completion.TrySetException(error);
-                limit = options.BatchSize;
+                pendingRouterChanges.RemoveFirst();
+                conflict.Completion.TrySetException(error);
+                batchLimit = options.BatchSize;
             }
-            catch (Exception error) when (error is IOException or TimeoutException || error is RpcException
-                {
-                    StatusCode: StatusCode.Unavailable or StatusCode.ResourceExhausted or StatusCode.DeadlineExceeded
-                        or StatusCode.Cancelled
-                })
+            catch (Exception error) when (CanRetryRegistration(error))
             {
                 // 请求可能已落盘。保留原 registration_id 和顺序，错开各宿主的下一次尝试。
                 var jitter = Random.Shared.Next(options.RecoveryJitterMilliseconds);
-                await Task.Delay(TimeSpan.FromMilliseconds((long)options.RetryMilliseconds + jitter), stop);
+                var retryDelay = TimeSpan.FromMilliseconds((long)options.RetryMilliseconds + jitter);
+                await Task.Delay(retryDelay, stop);
             }
         }
     }
 
-    private void PrepareRecovery(PeerLink link)
+    private static bool CanRetryRegistration(Exception error)
     {
-        if (routerCreationId == link.ZkNodeCreationId)
+        if (error is IOException or TimeoutException)
+        {
+            return true;
+        }
+
+        if (error is not RpcException rpcError)
+        {
+            return false;
+        }
+
+        return rpcError.StatusCode is StatusCode.Unavailable
+            or StatusCode.ResourceExhausted
+            or StatusCode.DeadlineExceeded
+            or StatusCode.Cancelled;
+    }
+
+    private void PrepareRouterRecovery(PeerLink link)
+    {
+        if (routerZkNodeCreationId == link.ZkNodeCreationId)
         {
             return;
         }
 
-        routerCreationId = link.ZkNodeCreationId;
-        var recovered = link.RecoveredOperationId;
-        if (recovered < discardedThrough)
+        routerZkNodeCreationId = link.ZkNodeCreationId;
+        var recoveredOperationId = link.RecoveredOperationId;
+        if (recoveredOperationId < historyFloorOperationId)
         {
-            // 旧的补发项已不能覆盖缺口。保留尚在等待的创建和销毁请求，按当前活动表重建。
-            history.Clear();
-            discardedThrough = 0;
-            resetOwner = true;
-            while (outgoing.First?.Value is { Completion: null })
-            {
-                outgoing.RemoveFirst();
-            }
-
-            foreach (var active in activeEntities.Values)
-            {
-                outgoing.AddFirst(new Submission(active.Registration));
-            }
-
+            QueueFullHostRegistration();
             return;
         }
 
         // 全局操作号允许夹着其他进程的提交。倒序摘下后插到队首，保留本宿主的提交顺序。
-        while (history.Last is { } last && last.Value.OperationId > recovered)
+        while (confirmedChanges.Last is { } last && last.Value.OperationId > recoveredOperationId)
         {
             var change = last.Value.Change;
-            history.RemoveLast();
-            if (change.Withdraw || activeEntities.ContainsKey(change.EntityId))
+            confirmedChanges.RemoveLast();
+            if (change.ChangeType == RouterEntityChangeType.CancelRegister ||
+                activeEntities.ContainsKey(change.EntityId))
             {
-                outgoing.AddFirst(new Submission(change));
+                pendingRouterChanges.AddFirst(new PendingRouterChange(change));
             }
         }
     }
 
-    private EntityBatch NextBatch(int limit)
+    private void QueueFullHostRegistration()
     {
-        if (resetOwner)
+        confirmedChanges.Clear();
+        historyFloorOperationId = 0;
+        clearHostRegistrations = true;
+
+        // 丢掉队首过时的补发项，保留仍有调用方等待的创建和销毁请求。
+        while (pendingRouterChanges.First?.Value is { Completion: null })
         {
-            return new EntityBatch { ResetOwner = true };
+            pendingRouterChanges.RemoveFirst();
         }
 
-        var batch = new EntityBatch();
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        var current = outgoing.First;
-        while (current is not null && batch.Changes.Count < limit)
+        foreach (var active in activeEntities.Values)
         {
-            var work = current.Value;
+            pendingRouterChanges.AddFirst(new PendingRouterChange(active.Registration));
+        }
+    }
+
+    private ReqBatchChangeRouterEntities BuildRegistrationBatch(int batchLimit)
+    {
+        if (clearHostRegistrations)
+        {
+            return new ReqBatchChangeRouterEntities { ClearHostRegistrations = true };
+        }
+
+        var batch = new ReqBatchChangeRouterEntities();
+        var entityIdsInBatch = new HashSet<string>(StringComparer.Ordinal);
+        var current = pendingRouterChanges.First;
+        while (current is not null && batch.Changes.Count < batchLimit)
+        {
+            var pendingChange = current.Value;
             var next = current.Next;
-            var id = work.Change.EntityId;
-            if (!work.Change.Withdraw && !pendingEntities.ContainsKey(id) && !activeEntities.ContainsKey(id))
+            var entityId = pendingChange.Change.EntityId;
+            if (IsObsoleteRegistration(pendingChange.Change))
             {
                 // 排队时取消的创建或补发前已销毁的实体不应再注册。
-                outgoing.Remove(current);
+                pendingRouterChanges.Remove(current);
                 current = next;
                 continue;
             }
 
-            if (!seen.Add(id))
+            if (!entityIdsInBatch.Add(entityId))
             {
                 break;
             }
 
-            work.Attempted = true;
-            batch.Changes.Add(work.Change);
+            pendingChange.WasSent = true;
+            batch.Changes.Add(pendingChange.Change);
             current = next;
         }
 
         return batch;
     }
 
-    private void Confirm(EntityBatch batch, long operationId)
+    private bool IsObsoleteRegistration(RouterEntityChange change)
     {
-        if (operationId < 0 || (history.Last is { } last && operationId < last.Value.OperationId))
+        if (change.ChangeType != RouterEntityChangeType.Register)
+        {
+            return false;
+        }
+
+        return !pendingEntities.ContainsKey(change.EntityId) && !activeEntities.ContainsKey(change.EntityId);
+    }
+
+    private void ConfirmRegistrationBatch(ReqBatchChangeRouterEntities batch, long operationId)
+    {
+        var previousOperationId = confirmedChanges.Last?.Value.OperationId ?? 0;
+        if (operationId < previousOperationId)
         {
             throw new InvalidDataException("Router acknowledgement moved backwards.");
         }
 
-        if (batch.ResetOwner)
+        if (batch.ClearHostRegistrations)
         {
-            resetOwner = false;
-            discardedThrough = operationId;
+            clearHostRegistrations = false;
+            historyFloorOperationId = operationId;
             return;
         }
 
         foreach (var change in batch.Changes)
         {
-            var item = outgoing.First!.Value;
-            outgoing.RemoveFirst();
-            history.AddLast(new Confirmed(operationId, change));
-            if (history.Count > options.HistoryCapacity)
+            var item = pendingRouterChanges.First!.Value;
+            pendingRouterChanges.RemoveFirst();
+            confirmedChanges.AddLast(new ConfirmedRouterChange(operationId, change));
+            if (confirmedChanges.Count > options.HistoryCapacity)
             {
-                discardedThrough = history.First!.Value.OperationId;
-                history.RemoveFirst();
+                historyFloorOperationId = confirmedChanges.First!.Value.OperationId;
+                confirmedChanges.RemoveFirst();
             }
 
-            if (item.Creation is { } entity && pendingEntities.ContainsKey(entity.Id))
+            if (item.PendingEntity is { } entity && pendingEntities.ContainsKey(entity.Id))
             {
                 Activate(entity, change);
             }

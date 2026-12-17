@@ -27,7 +27,7 @@ internal sealed class RouterJournal : IDisposable
 
     internal long LastCut { get; private set; }
 
-    internal long Restore(Action<PeerIdentity, EntityBatch, bool> apply)
+    internal long Restore(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply)
     {
         var starts = SegmentStarts();
         if (!File.Exists(path))
@@ -47,7 +47,7 @@ internal sealed class RouterJournal : IDisposable
         return position;
     }
 
-    internal void Append(RouterCommit commit)
+    internal void Append(RouterJournalEntry commit)
     {
         WriteFrame(file!, commit.ToByteArray());
         file!.Flush(flushToDisk: true);
@@ -62,7 +62,7 @@ internal sealed class RouterJournal : IDisposable
     }
 
     // 同时只允许一次合并。最后一个日志段仍在写入，后台只读取它的文件名。
-    internal List<KeyValuePair<string, EntityRegistrationInfo>> Compact(long through,
+    internal List<KeyValuePair<string, RouterEntityRegistration>> Compact(long through,
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
         var starts = SegmentStarts();
@@ -88,7 +88,7 @@ internal sealed class RouterJournal : IDisposable
         return expired;
     }
 
-    private long Replay(long[] starts, Action<PeerIdentity, EntityBatch, bool> apply, bool recovering)
+    private long Replay(long[] starts, Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply, bool recovering)
     {
         // 旧版文件可能在快照末尾追加了提交。首次切段前允许修复其中未写完的尾帧。
         var legacy = starts.Length == 0;
@@ -134,7 +134,7 @@ internal sealed class RouterJournal : IDisposable
         return position;
     }
 
-    private long ReadSnapshot(Action<PeerIdentity, EntityBatch, bool> apply, bool legacy)
+    private long ReadSnapshot(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply, bool legacy)
     {
         using var input = OpenInput(path, legacy);
         var header = ReadFrame(input);
@@ -154,7 +154,7 @@ internal sealed class RouterJournal : IDisposable
     }
 
     private static long ReadRecords(FileStream file, long operationId, int remaining, bool repairTail,
-        Action<PeerIdentity, EntityBatch, bool> apply)
+        Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply)
     {
         while (file.Position < file.Length)
         {
@@ -174,7 +174,7 @@ internal sealed class RouterJournal : IDisposable
                 break;
             }
 
-            var commit = RouterCommit.Parser.ParseFrom(data);
+            var commit = RouterJournalEntry.Parser.ParseFrom(data);
             var snapshot = remaining > 0;
             if (!snapshot)
             {
@@ -209,7 +209,7 @@ internal sealed class RouterJournal : IDisposable
         return operationId;
     }
 
-    private void WriteSnapshot(long operationId, int count, IEnumerable<RouterCommit> records)
+    private void WriteSnapshot(long operationId, int count, IEnumerable<RouterJournalEntry> records)
     {
         var temp = path + ".tmp";
         using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))

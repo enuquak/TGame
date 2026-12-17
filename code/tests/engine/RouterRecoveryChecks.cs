@@ -25,6 +25,7 @@ internal static class RouterRecoveryChecks
                 RecoveryJitterMilliseconds = 0
             };
             CheckPublication();
+            CheckChangeTypes(stop);
             CheckStorage(options with { DataDirectory = Path.Combine(directory.FullName, "storage") }, stop);
             await CheckBackgroundCheckpointAsync(options with { DataDirectory = Path.Combine(directory.FullName, "checkpoint") }, stop);
             await CheckAdmissionAsync(options with { MaxConcurrentRequests = 1 }, stop);
@@ -65,31 +66,31 @@ internal static class RouterRecoveryChecks
     private static void CheckStorage(RouterOptions options, CancellationToken stop)
     {
         var peers = Snapshot();
-        var a = new EntityRegistration { EntityId = "101", RegistrationId = "301" };
-        var b = new EntityRegistration { EntityId = "102", RegistrationId = "302" };
-        var remove = new EntityWithdrawal { EntityId = a.EntityId, RegistrationId = a.RegistrationId };
-        EntityRouterRegistryManager Open() => new(() => peers, options);
+        var a = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "301" };
+        var b = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "302" };
+        var remove = new ReqCancelRegisterRouterEntity { EntityId = a.EntityId, RegistrationId = a.RegistrationId };
+        RouterEntityRegistry Open() => new(() => peers, options);
         using (var registry = Open())
         {
             Check(registry.Restore() == 0, "A fresh Router needs a zero recovery point.");
             using var duplicate = Open();
             Expect<IOException>(() => duplicate.Restore());
-            Check(registry.Register(Host, a, stop).OperationId == 1, "Register did not commit.");
-            Check(registry.Register(Host, a, stop).OperationId == 1, "Retry appended another registration.");
-            Check(registry.Withdraw(Other, remove, stop).OperationId == 1, "A foreign withdrawal committed.");
-            Check(registry.Register(Other, b, stop).OperationId == 2, "Snapshot boundary changed.");
-            var conflict = new EntityBatch
+            Check(registry.RegisterEntity(Host, a, stop).OperationId == 1, "Register did not commit.");
+            Check(registry.RegisterEntity(Host, a, stop).OperationId == 1, "Retry appended another registration.");
+            Check(registry.CancelEntityRegistration(Other, remove, stop).OperationId == 1, "A foreign withdrawal committed.");
+            Check(registry.RegisterEntity(Other, b, stop).OperationId == 2, "Snapshot boundary changed.");
+            var conflict = new ReqBatchChangeRouterEntities
             {
                 Changes =
                 {
-                    new EntityChange { EntityId = "103", RegistrationId = "303" },
-                    new EntityChange { EntityId = b.EntityId, RegistrationId = "304" }
+                    new RouterEntityChange { EntityId = "103", RegistrationId = "303" },
+                    new RouterEntityChange { EntityId = b.EntityId, RegistrationId = "304" }
                 }
             };
-            var error = Expect<RpcException>(() => registry.Commit(Host, conflict, stop));
+            var error = Expect<RpcException>(() => registry.ApplyRegistrationBatch(Host, conflict, stop));
             Check(error.StatusCode == StatusCode.AlreadyExists &&
                 registry.FindEntityRegistration("103", stop) is null, "A rejected batch committed a prefix.");
-            Check(registry.Withdraw(Host, remove, stop).OperationId == 3, "Withdrawal did not commit.");
+            Check(registry.CancelEntityRegistration(Host, remove, stop).OperationId == 3, "Withdrawal did not commit.");
         }
 
         var path = Directory.GetFiles(options.DataDirectory, "*.wal").Single();
@@ -104,7 +105,7 @@ internal static class RouterRecoveryChecks
             append.Write(intact);
         }
 
-        using (var upgraded = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = legacy.FullName }))
+        using (var upgraded = new RouterEntityRegistry(() => peers, options with { DataDirectory = legacy.FullName }))
         {
             Check(upgraded.Restore() == 3 && upgraded.FindEntityRegistration(a.EntityId, stop) is null,
                 "Recovery skipped the legacy file's log tail.");
@@ -124,7 +125,7 @@ internal static class RouterRecoveryChecks
         {
             Check(registry.Restore() == 2, "Torn WAL suffix advanced the recovery point.");
             Check(registry.FindEntityRegistration(a.EntityId, stop)?.Peer == Host, "Lost snapshot entry.");
-            registry.Withdraw(Host, remove, stop);
+            registry.CancelEntityRegistration(Host, remove, stop);
         }
 
         using (var registry = Open())
@@ -145,12 +146,12 @@ internal static class RouterRecoveryChecks
         using (var journal = new RouterJournal(options.DataDirectory))
         {
             var last = journal.Restore((_, _, _) => { });
-            journal.Append(new RouterCommit
+            journal.Append(new RouterJournalEntry
             {
                 OperationId = last + 2,
                 Process = Host.Name,
                 ZkNodeCreationId = Host.ZkNodeCreationId,
-                Batch = new EntityBatch { ResetOwner = true }
+                Batch = new ReqBatchChangeRouterEntities { ClearHostRegistrations = true }
             });
         }
 
@@ -160,20 +161,41 @@ internal static class RouterRecoveryChecks
         }
     }
 
+    private static void CheckChangeTypes(CancellationToken stop)
+    {
+        // 旧版日志中实体 1 的登记号为 2，字段 3 省略表示登记，值 1 表示撤销。
+        var registration = RouterEntityChange.Parser.ParseFrom(Convert.FromHexString("0A0131120132"));
+        var cancellation = RouterEntityChange.Parser.ParseFrom(Convert.FromHexString("0A01311201321801"));
+        Check(registration.ChangeType == RouterEntityChangeType.Register, "Legacy registration changed meaning.");
+        Check(cancellation.ChangeType == RouterEntityChangeType.CancelRegister, "Legacy cancellation changed meaning.");
+
+        using var registry = new RouterEntityRegistry(Snapshot);
+        var invalid = new RouterEntityChange
+        {
+            EntityId = "3",
+            RegistrationId = "4",
+            ChangeType = (RouterEntityChangeType)99
+        };
+        var batch = new ReqBatchChangeRouterEntities { Changes = { registration, invalid } };
+        var error = Expect<RpcException>(() => registry.ApplyRegistrationBatch(Host, batch, stop));
+        Check(error.StatusCode == StatusCode.InvalidArgument, "Unknown change type accepted.");
+        Check(registry.FindEntityRegistration(registration.EntityId, stop) is null, "Invalid batch partially applied.");
+    }
+
     private static async Task CheckBackgroundCheckpointAsync(RouterOptions options, CancellationToken stop)
     {
-        var a = new EntityRegistration { EntityId = "101", RegistrationId = "301" };
-        var b = new EntityRegistration { EntityId = "102", RegistrationId = "302" };
-        var takeover = new EntityRegistration { EntityId = a.EntityId, RegistrationId = "303" };
+        var a = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "301" };
+        var b = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "302" };
+        var takeover = new ReqRegisterRouterEntity { EntityId = a.EntityId, RegistrationId = "303" };
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var before = Path.Combine(options.DataDirectory, "before");
         var snapshot = Path.Combine(options.DataDirectory, "ownership.bin");
         using var release = new ManualResetEventSlim();
         var peers = Snapshot();
-        using (var registry = new EntityRouterRegistryManager(() => peers, options))
+        using (var registry = new RouterEntityRegistry(() => peers, options))
         {
             registry.Restore();
-            registry.Register(Other, a, stop);
+            registry.RegisterEntity(Other, a, stop);
             // 第二次提交拿到的进程快照中 Other 已失效。只有后台遍历副本才会检查这个旧宿主。
             var comparer = new PauseLookup(Other.Process, () =>
             {
@@ -181,7 +203,7 @@ internal static class RouterRecoveryChecks
                 release.Wait(stop);
             });
             peers = new Dictionary<ServerProcess, DiscoveredProcess>(comparer) { [Host.Process] = peers[Host.Process] };
-            registry.Register(Host, b, stop);
+            registry.RegisterEntity(Host, b, stop);
             var checkpoint = registry.Checkpoint;
             try
             {
@@ -189,9 +211,9 @@ internal static class RouterRecoveryChecks
                 peers = Snapshot();
                 peers.Remove(Other.Process);
                 Check(registry.FindEntityRegistration(b.EntityId, stop)?.Peer == Host, "Checkpoint blocked lookup.");
-                Check(registry.Register(Host, takeover, stop).OperationId == 3, "Checkpoint blocked takeover.");
-                var remove = new EntityWithdrawal { EntityId = b.EntityId, RegistrationId = b.RegistrationId };
-                Check(registry.Withdraw(Host, remove, stop).OperationId == 4, "Checkpoint blocked withdrawal.");
+                Check(registry.RegisterEntity(Host, takeover, stop).OperationId == 3, "Checkpoint blocked takeover.");
+                var remove = new ReqCancelRegisterRouterEntity { EntityId = b.EntityId, RegistrationId = b.RegistrationId };
+                Check(registry.CancelEntityRegistration(Host, remove, stop).OperationId == 4, "Checkpoint blocked withdrawal.");
                 Check(registry.Checkpoint == checkpoint && !checkpoint.IsCompleted, "Overlapping checkpoint jobs.");
 
                 // 模拟替换前崩溃，保存旧快照、封存段和仍在追加的日志段。
@@ -226,7 +248,7 @@ internal static class RouterRecoveryChecks
             torn.SetLength(torn.Length - 1);
         }
 
-        using (var broken = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = before }))
+        using (var broken = new RouterEntityRegistry(() => peers, options with { DataDirectory = before }))
         {
             Expect<InvalidDataException>(() => broken.Restore());
         }
@@ -237,7 +259,7 @@ internal static class RouterRecoveryChecks
 
         void CheckRecovered(string directory)
         {
-            using var registry = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = directory });
+            using var registry = new RouterEntityRegistry(() => peers, options with { DataDirectory = directory });
             Check(registry.Restore() == 4, "Checkpoint lost commits from the active segment.");
             Check(registry.FindEntityRegistration(a.EntityId, stop)?.RegistrationId == takeover.RegistrationId,
                 "Lost takeover after recovery.");
@@ -264,7 +286,7 @@ internal static class RouterRecoveryChecks
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        using var registry = new EntityRouterRegistryManager(() =>
+        using var registry = new RouterEntityRegistry(() =>
         {
             entered.TrySetResult();
             release.Wait(stop);
@@ -272,7 +294,7 @@ internal static class RouterRecoveryChecks
         }, options);
         var methods = new PeerRpcMethods();
         registry.Bind(methods);
-        var request = RpcFrames.Request(new EntityRegistration { EntityId = "111", RegistrationId = "222" }, "1");
+        var request = RpcFrames.Request(new ReqRegisterRouterEntity { EntityId = "111", RegistrationId = "222" }, "1");
         var first = Task.Run(() => methods.DispatchAsync(Host, request.Request, stop), stop);
         try
         {
@@ -283,7 +305,7 @@ internal static class RouterRecoveryChecks
         finally
         {
             release.Set();
-            PeerLink.ReadReply<EntityReceipt>(await first);
+            PeerLink.ReadReply<RspRouterEntityRegistration>(await first);
         }
     }
 
@@ -297,8 +319,8 @@ internal static class RouterRecoveryChecks
         await using var logic = new LogicThread(configuration);
         logic.Start();
         var entities = new EntityManager(logic, ids, node, options);
-        var worker = logic.InvokeAsync(() => entities.MaintainRegistrationsAsync(lifetime.Token));
-        var registry = new EntityRouterRegistryManager(() => peers, options);
+        var worker = logic.InvokeAsync(() => entities.MaintainRouterRegistrationsAsync(lifetime.Token));
+        var registry = new RouterEntityRegistry(() => peers, options);
         var methods = new PeerRpcMethods();
         var stream = new FrameStream();
         var link = Task.CompletedTask;
@@ -309,7 +331,7 @@ internal static class RouterRecoveryChecks
             var recovered = registry.RestoreAndBind(methods);
             Connect(++incarnation, recovered);
             var a = await CreateOneAsync();
-            registry.Register(Other, new EntityRegistration { EntityId = "101", RegistrationId = "201" }, stop);
+            registry.RegisterEntity(Other, new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" }, stop);
             await registry.Checkpoint.WaitAsync(stop);
             var backup = File.ReadAllBytes(Path.Combine(root, "ownership.bin"));
 
@@ -328,7 +350,8 @@ internal static class RouterRecoveryChecks
 
             Restart();
             var sent = await DispatchAsync(dropReply: true);
-            Check(sent.Changes.Single().Withdraw && sent.Changes[0].EntityId == a.Id,
+            var cancellation = sent.Changes.Single();
+            Check(cancellation.ChangeType == RouterEntityChangeType.CancelRegister && cancellation.EntityId == a.Id,
                 "A covered host must only send its pending withdrawal.");
             await DisconnectAsync();
             Restart();
@@ -340,7 +363,7 @@ internal static class RouterRecoveryChecks
             await DisconnectAsync();
             Restart(backup);
             var delta = await DispatchAsync();
-            Check(!delta.ResetOwner && delta.Changes.Count == 2 && delta.Changes[0].EntityId == b.Id &&
+            Check(!delta.ClearHostRegistrations && delta.Changes.Count == 2 && delta.Changes[0].EntityId == b.Id &&
                 delta.Changes[1].Equals(sent.Changes[0]), "Incorrect recovery delta.");
             Check(registry.FindEntityRegistration(a.Id, stop) is null, "An offline destroy was reversed.");
 
@@ -349,7 +372,7 @@ internal static class RouterRecoveryChecks
             var e = await CreateOneAsync();
             await DisconnectAsync();
             Restart(backup);
-            Check((await DispatchAsync()).ResetOwner, "Insufficient history did not rebuild the affected host.");
+            Check((await DispatchAsync()).ClearHostRegistrations, "Insufficient history did not rebuild the affected host.");
             Check(registry.FindEntityRegistration("101", stop)?.Peer == Other, "Rebuild erased a different host.");
             for (int i = 0; i < 2; i++)
             {
@@ -364,7 +387,7 @@ internal static class RouterRecoveryChecks
 
             // 先等本宿主消费完最后一批回执，再让其他宿主推进全局操作号。
             await CreateOneAsync();
-            registry.Register(Other, new EntityRegistration { EntityId = "102", RegistrationId = "202" }, stop);
+            registry.RegisterEntity(Other, new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "202" }, stop);
             await DisconnectAsync();
             Restart();
             // 恢复点更大也覆盖本宿主。以下一次正常注册作为屏障，不依赖 sleep 判定静默。
@@ -380,7 +403,8 @@ internal static class RouterRecoveryChecks
             await ExpectCancellationAsync(unsent);
             Restart();
             var withdrawal = (await DispatchAsync()).Changes.Single();
-            Check(withdrawal.Withdraw && withdrawal.EntityId == removable.Id, "Cancelled wait dropped a destroy.");
+            Check(withdrawal.ChangeType == RouterEntityChangeType.CancelRegister && withdrawal.EntityId == removable.Id,
+                "Cancelled wait dropped a destroy.");
 
             // 注册已落盘但回包未到。取消后只补同一生命周期的撤销，不能重新创建。
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
@@ -391,7 +415,9 @@ internal static class RouterRecoveryChecks
             await DisconnectAsync();
             Restart();
             var undo = (await DispatchAsync()).Changes.Single();
-            Check(undo.Withdraw && undo.EntityId == attempted.EntityId && undo.RegistrationId == attempted.RegistrationId,
+            Check(undo.ChangeType == RouterEntityChangeType.CancelRegister &&
+                undo.EntityId == attempted.EntityId &&
+                undo.RegistrationId == attempted.RegistrationId,
                 "Uncertain registration was not compensated.");
             Check(registry.FindEntityRegistration(undo.EntityId, stop) is null, "Cancelled creation retained an owner.");
         }
@@ -433,7 +459,7 @@ internal static class RouterRecoveryChecks
                 File.WriteAllBytes(Path.Combine(options.DataDirectory, "ownership.bin"), previous);
             }
 
-            registry = new EntityRouterRegistryManager(() => peers, options);
+            registry = new RouterEntityRegistry(() => peers, options);
             methods = new PeerRpcMethods();
             var position = registry.RestoreAndBind(methods);
             Connect(++incarnation, position);
@@ -444,16 +470,20 @@ internal static class RouterRecoveryChecks
             var creation = logic.InvokeAsync(() => entities.CreateAsync(id => new Probe(id), stop));
             var batch = await DispatchAsync();
             var entity = await creation.WaitAsync(stop);
-            Check(!batch.ResetOwner && batch.Changes.Single().EntityId == entity.Id, "Unexpected replay on a covered link.");
+            var registration = batch.Changes.Single();
+            Check(registration.ChangeType == RouterEntityChangeType.Register && registration.EntityId == entity.Id,
+                "Unexpected replay on a covered link.");
+            Check(IdText.IsValid(registration.RegistrationId) && registration.RegistrationId != entity.Id,
+                "The host did not generate a separate registration ID.");
             return entity;
         }
 
-        async Task<EntityBatch> DispatchAsync(bool dropReply = false)
+        async Task<ReqBatchChangeRouterEntities> DispatchAsync(bool dropReply = false)
         {
             var request = (await stream.Output.Reader.ReadAsync(stop)).Request;
-            var batch = request.Payload.Unpack<EntityBatch>();
+            var batch = request.Payload.Unpack<ReqBatchChangeRouterEntities>();
             var reply = await methods.DispatchAsync(Host, request, stop);
-            PeerLink.ReadReply<EntityReceipt>(reply);
+            PeerLink.ReadReply<RspRouterEntityRegistration>(reply);
             if (!dropReply)
             {
                 stream.Input.Writer.TryWrite(new Frame { Reply = reply });

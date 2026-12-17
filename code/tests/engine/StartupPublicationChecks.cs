@@ -28,7 +28,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
-            using var registry = new EntityRouterRegistryManager(proxy.GetProcessSnapshot);
+            using var registry = new RouterEntityRegistry(proxy.GetProcessSnapshot);
             registry.Bind(node.Methods);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
@@ -65,11 +65,11 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
                     "A ready process rejected a caller after the snapshot refresh.");
 
-                var registration = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
+                var registration = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
                 var request = RpcFrames.Request(registration, services.IdGenerator.GenId());
                 await connection.RequestStream.WriteAsync(request, stop);
                 Check(await connection.ResponseStream.MoveNext(stop), "Missing registration reply.");
-                PeerLink.ReadReply<EntityReceipt>(connection.ResponseStream.Current.Reply);
+                PeerLink.ReadReply<RspRouterEntityRegistration>(connection.ResponseStream.Current.Reply);
 
                 // 暂停发布下一份快照，确认查询不会绕过快照直接读取 ZooKeeper。
                 await owner.deleteAsync(PathFor(late)).WaitAsync(stop);

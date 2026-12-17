@@ -63,10 +63,10 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
 
     var node = app.Services.GetRequiredService<ServerNode>();
     long recoveredOperationId = 0;
-    EntityRouterRegistryManager? registry = null;
+    RouterEntityRegistry? registry = null;
     if (process == RouterOptions.Instance)
     {
-        registry = app.Services.GetRequiredService<EntityRouterRegistryManager>();
+        registry = app.Services.GetRequiredService<RouterEntityRegistry>();
         recoveredOperationId = registry.RestoreAndBind(node.Methods);
         log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"Router 本地恢复完成，操作号 {recoveredOperationId}");
     }
@@ -106,7 +106,7 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         else if (configuration.Dials(process.Type, ProcessType.RouterSvr))
         {
             var entities = app.Services.GetRequiredService<EntityManager>();
-            var registrations = logicThread.InvokeAsync(() => entities.MaintainRegistrationsAsync(stop), stop);
+            var registrations = logicThread.InvokeAsync(() => entities.MaintainRouterRegistrationsAsync(stop), stop);
             workers.Add(SuperviseAsync(registrations, lifetime));
         }
 

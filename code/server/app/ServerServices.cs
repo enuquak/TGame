@@ -17,7 +17,7 @@ internal static class ServerServices
         services.AddSingleton(process);
         services.AddSingleton<IdGenerator>();
         services.AddSingleton<ServerNode>();
-        services.AddSingleton<EntityRouterRegistryManager>();
+        services.AddSingleton<RouterEntityRegistry>();
         services.AddSingleton<LogicThread>();
         services.AddSingleton<EntityManager>();
     }

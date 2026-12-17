@@ -2,38 +2,46 @@ syntax = "proto3";
 package tgame.entity;
 option csharp_namespace = "TGame.Transport";
 
-// 归属取自已握手的进程连接。registration_id 区分同一持久实体的不同生命周期。
-message EntityRegistration {
+// 宿主向 Router 登记实体归属。宿主身份取自已握手的连接。
+// registration_id 由宿主为本次登记生成，重试和撤销时沿用。
+message ReqRegisterRouterEntity {
   string entity_id = 1;
   string registration_id = 2;
 }
 
-message EntityWithdrawal {
+message ReqCancelRegisterRouterEntity {
   string entity_id = 1;
   string registration_id = 2;
 }
 
-// 操作号表示 Router 已持久化的提交位置。同一批变更共用一个提交位置。
-message EntityReceipt {
+// 保留旧 WAL 中字段 3 的编码。原来省略或为 false 表示登记，true 表示撤销。
+enum RouterEntityChangeType {
+  ROUTER_ENTITY_CHANGE_TYPE_REGISTER = 0;
+  ROUTER_ENTITY_CHANGE_TYPE_CANCEL_REGISTER = 1;
+}
+
+message RouterEntityChange {
+  string entity_id = 1;
+  string registration_id = 2;
+  RouterEntityChangeType change_type = 3;
+}
+
+// 宿主正常发送和恢复补发都使用批量请求，变更按顺序整批生效。
+message ReqBatchChangeRouterEntities {
+  repeated RouterEntityChange changes = 1;
+  // 仅在历史不足时单独发送，只清理本宿主本次占号下的登记。
+  bool clear_host_registrations = 2;
+}
+
+// 上述三种 RPC 共用的响应。操作号表示 Router 已经刷盘的全局位置。
+message RspRouterEntityRegistration {
   int64 operation_id = 1;
 }
 
-message EntityChange {
-  string entity_id = 1;
-  string registration_id = 2;
-  bool withdraw = 3;
-}
-
-message EntityBatch {
-  repeated EntityChange changes = 1;
-  // 仅在本宿主的差量记录已被淘汰时使用，范围限定为该连接的进程及其占号。
-  bool reset_owner = 2;
-}
-
-// 仅用于本地日志，宿主身份由 Router 从连接填入。
-message RouterCommit {
+// 仅写入 Router 本地快照和 WAL。宿主身份由 Router 从连接填入。
+message RouterJournalEntry {
   int64 operation_id = 1;
   string process = 2;
   int64 zk_node_creation_id = 3;
-  EntityBatch batch = 4;
+  ReqBatchChangeRouterEntities batch = 4;
 }

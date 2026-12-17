@@ -4,7 +4,7 @@ namespace TGame.Server.Engine;
 
 public sealed partial class EntityManager(LogicThread logicThread, IdGenerator idGenerator, ServerNode node, RouterOptions options)
 {
-    private sealed record ActiveEntity(EntityBase Entity, EntityChange Registration);
+    private sealed record ActiveEntity(EntityBase Entity, RouterEntityChange Registration);
 
     private readonly Dictionary<string, EntityBase> pendingEntities = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ActiveEntity> activeEntities = new(StringComparer.Ordinal);
@@ -31,7 +31,7 @@ public sealed partial class EntityManager(LogicThread logicThread, IdGenerator i
     }
 
     // 完成初始化及登记后，才允许业务按 ID 查到该实例。
-    internal void Activate(EntityBase entity, EntityChange registration)
+    internal void Activate(EntityBase entity, RouterEntityChange registration)
     {
         logicThread.VerifyAccess();
         if (registration.EntityId != entity.Id || !ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))

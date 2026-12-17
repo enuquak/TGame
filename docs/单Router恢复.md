@@ -7,7 +7,7 @@
 | 关注点 | 代码 |
 | --- | --- |
 | 启动顺序和停服 | [App 入口](../code/server/app/Program.cs) |
-| 本地恢复与落盘 | [RouterJournal](../code/server/engine/router/RouterJournal.cs)、[归属表](../code/server/engine/router/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/router/EntityRouterRegistryManager.cs) |
+| 本地恢复与落盘 | [RouterJournal](../code/server/engine/router/RouterJournal.cs)、[归属表](../code/server/engine/router/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/router/RouterEntityRegistry.cs) |
 | 进程发布与连接 | [ZooKeeperProxy](../code/server/engine/ZooKeeperProxy.cs)、[ServerNode](../code/server/engine/ServerNode.cs) |
 | 宿主的创建、销毁与补发 | [EntityManager.Registration](../code/server/engine/entities/EntityManager.Registration.cs)、[协议](../code/server/engine/protocols/entity.proto) |
 | 离线故障用例 | [RouterRecoveryChecks](../code/tests/engine/RouterRecoveryChecks.cs) |
@@ -30,9 +30,23 @@
 | 标识 | 用途 |
 | --- | --- |
 | `EntityId` | 宿主创建实体时生成的雪花 ID |
-| `RegistrationId` | 一次登记生命周期。重试沿用原值，撤销必须匹配它和原宿主占号 |
+| `RegistrationId` | 宿主在 `CreateAsync` 里用 `idGenerator.GenId()` 为此次登记另取的雪花 ID。重试沿用原值，撤销必须匹配它和原宿主占号 |
 | `OperationId` | Router 全局提交序号。一个有效批次刷盘一次、递增一次，批内各项共用一个提交位置。幂等请求返回当前已提交位置 |
 | `RecoveredOperationId` | 这次启动完成文件恢复时的提交位置，在该临时节点存续期间固定 |
+
+## 宿主与 Router 的登记协议
+
+进程向 ZooKeeper 占号使用 `RegisterProcessAsync`。下表中的消息只处理实体归属，宿主身份取自已握手的连接。本地实体收到登记成功的回执后才由 `EntityManager.Activate` 放进活动表。
+
+| 消息 | 方向和用途 |
+| --- | --- |
+| `ReqRegisterRouterEntity` | 宿主向 Router 登记一个实体 |
+| `ReqCancelRegisterRouterEntity` | 宿主向 Router 撤销一次登记 |
+| `ReqBatchChangeRouterEntities` | 宿主的发送循环使用此请求批量登记和撤销。清理本宿主全部登记时单独发一批 |
+| `RspRouterEntityRegistration` | 以上请求共用的 RPC 响应体，放在 `RpcReply.Payload` 中，携带 `OperationId` |
+| `RouterJournalEntry` | 只保存在 Router 本地文件中，记录宿主占号、操作号和实际生效的变更 |
+
+`RouterEntityChange.ChangeType` 沿用旧 WAL 的字段号 3，登记为 0，撤销为 1。旧登记省略该字段时仍能正确读取。RPC 通过 Protobuf `Any` 中的消息全名分派，改名后需要一起更新宿主和 Router。
 
 ## 宿主如何决定发什么
 
@@ -47,6 +61,8 @@
 | 低于 A 已淘汰的历史位置 | 无法完整推导差量 | 仅清理 A 本次占号的旧归属，再分批登记 A 的活动实体。即使活动表为空也要清理 |
 
 已确认历史按宿主保留，操作号允许跳号。撤销和未确认的创建单独排队，不随历史淘汰。新恢复点之前的操作不重放，之后的操作按原序插到待确认队列前。已销毁实体跳过旧登记，保留撤销。全量重建期间该宿主尚未重登的实体暂时查不到，其他宿主不受清理影响。
+
+正常重启会回放完整 WAL，确认过的操作通常都在恢复点以内。假设宿主只保留两条已确认变更，依次收到 101、102、103 三个单项回执，101 已被淘汰。如果从旧备份恢复到 101，宿主能补发 102 和 103。如果只恢复到 100，宿主已经无法知道 101 是否撤销了某个旧实体，需要先清理自己这次占号下的归属，再按当前活动表重新登记。默认容量 4096 按变更项计算，一个批次可以占用多项。
 
 创建在收到确认后才进入本地活动表。断线时可以排队并通过调用方的取消令牌结束等待。取消已发出的创建时，宿主用原登记号补撤销。销毁会先移出活动表，调用方取消等待后，宿主仍保留撤销。宿主自身重启会失去内存队列，Router 查归属时用 ZK 当前快照校验原宿主的占号，过期归属不能被同名新进程继承。
 

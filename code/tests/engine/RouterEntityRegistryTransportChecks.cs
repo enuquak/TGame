@@ -2,7 +2,7 @@ using TGame;
 using TGame.Server.Engine;
 using TGame.Transport;
 
-internal static class EntityRouterRegistryManagerTransportChecks
+internal static class RouterEntityRegistryTransportChecks
 {
     internal static async Task RunAsync(TestServices services, CancellationToken stop)
     {
@@ -14,7 +14,7 @@ internal static class EntityRouterRegistryManagerTransportChecks
         {
             [host] = new(host, "http://127.0.0.1:12345", zkNodeCreationId)
         };
-        using var registry = new EntityRouterRegistryManager(() => snapshot);
+        using var registry = new RouterEntityRegistry(() => snapshot);
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();
@@ -23,11 +23,11 @@ internal static class EntityRouterRegistryManagerTransportChecks
         try
         {
             var id = UInt128.MaxValue.ToString(System.Globalization.CultureInfo.InvariantCulture);
-            var registration = new EntityRegistration { EntityId = id, RegistrationId = "9223372036854775808" };
+            var registration = new ReqRegisterRouterEntity { EntityId = id, RegistrationId = "9223372036854775808" };
             stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
             var response = await stream.Output.Reader.ReadAsync(stop);
-            var registrationReceipt = PeerLink.ReadReply<EntityReceipt>(response.Reply);
-            var expected = new EntityRegistrationInfo(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
+            var registrationReceipt = PeerLink.ReadReply<RspRouterEntityRegistration>(response.Reply);
+            var expected = new RouterEntityRegistration(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
             if (response.Reply.RequestId != "2" ||
                 registrationReceipt.OperationId != 1 ||
                 registry.FindEntityRegistration(id, stop) != expected)
@@ -35,9 +35,11 @@ internal static class EntityRouterRegistryManagerTransportChecks
                 throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
             }
 
-            stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = id, RegistrationId = registration.RegistrationId }, "3"));
-            var withdrawalReceipt = PeerLink.ReadReply<EntityReceipt>((await stream.Output.Reader.ReadAsync(stop)).Reply);
-            if (withdrawalReceipt.OperationId != 2 || registry.FindEntityRegistration(id, stop) is not null)
+            var cancellation = new ReqCancelRegisterRouterEntity { EntityId = id, RegistrationId = registration.RegistrationId };
+            stream.Input.Writer.TryWrite(RpcFrames.Request(cancellation, "3"));
+            var cancellationReply = await stream.Output.Reader.ReadAsync(stop);
+            var cancellationResponse = PeerLink.ReadReply<RspRouterEntityRegistration>(cancellationReply.Reply);
+            if (cancellationResponse.OperationId != 2 || registry.FindEntityRegistration(id, stop) is not null)
             {
                 throw new Exception("The withdrawal did not reach the router.");
             }

@@ -3,39 +3,60 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string RegistrationId);
+internal sealed record RouterEntityRegistration(PeerIdentity Peer, string RegistrationId);
 
 // 在线服务和后台回放使用相同的归属规则，各自持有独立的表。
 internal sealed class RouterOwnershipTable
 {
-    private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RouterEntityRegistration> registrationsByEntityId = new(StringComparer.Ordinal);
     // 宿主历史不足时只重建这次占号的归属，避免对每个恢复请求扫描全服实体。
-    private readonly Dictionary<PeerIdentity, HashSet<string>> owned = [];
+    private readonly Dictionary<PeerIdentity, HashSet<string>> entityIdsByHost = [];
 
-    internal int Count => registrations.Count;
-    internal bool HasOwner(PeerIdentity peer) => owned.ContainsKey(peer);
-    internal EntityRegistrationInfo? Find(string id) => registrations.GetValueOrDefault(id);
+    internal int Count => registrationsByEntityId.Count;
+    internal bool HasRegistrations(PeerIdentity peer) => entityIdsByHost.ContainsKey(peer);
+    internal RouterEntityRegistration? Find(string entityId) => registrationsByEntityId.GetValueOrDefault(entityId);
 
-    internal void Replay(PeerIdentity peer, EntityBatch batch, bool snapshot)
+    internal void Replay(PeerIdentity peer, ReqBatchChangeRouterEntities batch, bool snapshot)
     {
         ValidateBatch(batch, RouterOptions.MaximumBatchSize);
-        if (snapshot && (batch.ResetOwner || batch.Changes.Any(c => c.Withdraw || registrations.ContainsKey(c.EntityId))))
+        if (snapshot)
         {
-            throw new InvalidDataException("Invalid Router snapshot entry.");
+            ValidateSnapshotEntries(batch);
         }
 
         Apply(peer, batch);
     }
 
-    internal void Apply(PeerIdentity peer, EntityBatch batch)
+    private void ValidateSnapshotEntries(ReqBatchChangeRouterEntities batch)
     {
-        if (batch.ResetOwner)
+        if (batch.ClearHostRegistrations)
         {
-            if (owned.Remove(peer, out var previous))
+            throw new InvalidDataException("Router snapshot cannot clear host registrations.");
+        }
+
+        foreach (var change in batch.Changes)
+        {
+            if (change.ChangeType != RouterEntityChangeType.Register)
             {
-                foreach (var id in previous)
+                throw new InvalidDataException("Router snapshot cannot cancel a registration.");
+            }
+
+            if (registrationsByEntityId.ContainsKey(change.EntityId))
+            {
+                throw new InvalidDataException($"Duplicate Router snapshot entity {change.EntityId}.");
+            }
+        }
+    }
+
+    internal void Apply(PeerIdentity peer, ReqBatchChangeRouterEntities batch)
+    {
+        if (batch.ClearHostRegistrations)
+        {
+            if (entityIdsByHost.Remove(peer, out var previousEntityIds))
+            {
+                foreach (var entityId in previousEntityIds)
                 {
-                    registrations.Remove(id);
+                    registrationsByEntityId.Remove(entityId);
                 }
             }
 
@@ -44,104 +65,109 @@ internal sealed class RouterOwnershipTable
 
         foreach (var change in batch.Changes)
         {
-            var id = change.EntityId;
-            Remove(id);
-            if (change.Withdraw)
+            var entityId = change.EntityId;
+            Remove(entityId);
+            if (change.ChangeType == RouterEntityChangeType.CancelRegister)
             {
                 continue;
             }
 
-            registrations.Add(id, new EntityRegistrationInfo(peer, change.RegistrationId));
-            if (!owned.TryGetValue(peer, out var entries))
+            registrationsByEntityId.Add(entityId, new RouterEntityRegistration(peer, change.RegistrationId));
+            if (!entityIdsByHost.TryGetValue(peer, out var hostEntityIds))
             {
-                entries = new HashSet<string>(StringComparer.Ordinal);
-                owned.Add(peer, entries);
+                hostEntityIds = new HashSet<string>(StringComparer.Ordinal);
+                entityIdsByHost.Add(peer, hostEntityIds);
             }
 
-            entries.Add(id);
+            hostEntityIds.Add(entityId);
         }
     }
 
-    private void Remove(string id)
+    private void Remove(string entityId)
     {
-        if (!registrations.Remove(id, out var old))
+        if (!registrationsByEntityId.Remove(entityId, out var old))
         {
             return;
         }
 
-        var ids = owned[old.Peer];
-        ids.Remove(id);
-        if (ids.Count == 0)
+        var entityIds = entityIdsByHost[old.Peer];
+        entityIds.Remove(entityId);
+        if (entityIds.Count == 0)
         {
-            owned.Remove(old.Peer);
+            entityIdsByHost.Remove(old.Peer);
         }
     }
 
     // 只扫描回放得到的副本，保留失效登记的完整身份，供快照发布后清理在线缓存。
-    internal List<KeyValuePair<string, EntityRegistrationInfo>> ExcludeExpiredOwners(
+    internal List<KeyValuePair<string, RouterEntityRegistration>> ExcludeExpiredOwners(
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
-        var expired = new List<KeyValuePair<string, EntityRegistrationInfo>>();
-        foreach (var (peer, ids) in owned)
+        var expired = new List<KeyValuePair<string, RouterEntityRegistration>>();
+        foreach (var (peer, entityIds) in entityIdsByHost)
         {
             if (IsCurrent(peer, processes))
             {
                 continue;
             }
 
-            foreach (var id in ids)
+            foreach (var entityId in entityIds)
             {
-                expired.Add(new(id, registrations[id]));
-                registrations.Remove(id);
+                expired.Add(new(entityId, registrationsByEntityId[entityId]));
+                registrationsByEntityId.Remove(entityId);
             }
 
-            owned.Remove(peer);
+            entityIdsByHost.Remove(peer);
         }
 
         return expired;
     }
 
-    internal void RemoveIfUnchanged(string id, EntityRegistrationInfo old)
+    internal void RemoveIfUnchanged(string entityId, RouterEntityRegistration old)
     {
-        if (Find(id) == old)
+        if (Find(entityId) == old)
         {
-            Remove(id);
+            Remove(entityId);
         }
     }
 
-    internal IEnumerable<RouterCommit> Snapshot(long operationId)
+    internal IEnumerable<RouterJournalEntry> Snapshot(long operationId)
     {
-        foreach (var (peer, ids) in owned)
+        foreach (var (peer, entityIds) in entityIdsByHost)
         {
-            var batch = new EntityBatch();
-            foreach (var id in ids)
+            var batch = new ReqBatchChangeRouterEntities();
+            foreach (var entityId in entityIds)
             {
-                batch.Changes.Add(new EntityChange { EntityId = id, RegistrationId = registrations[id].RegistrationId });
+                batch.Changes.Add(new RouterEntityChange
+                {
+                    EntityId = entityId,
+                    RegistrationId = registrationsByEntityId[entityId].RegistrationId,
+                    ChangeType = RouterEntityChangeType.Register
+                });
                 if (batch.Changes.Count == RouterOptions.MaximumBatchSize)
                 {
-                    yield return MakeCommit(peer, batch, operationId);
-                    batch = new EntityBatch();
+                    yield return CreateJournalEntry(peer, batch, operationId);
+                    batch = new ReqBatchChangeRouterEntities();
                 }
             }
 
             if (batch.Changes.Count != 0)
             {
-                yield return MakeCommit(peer, batch, operationId);
+                yield return CreateJournalEntry(peer, batch, operationId);
             }
         }
     }
 
-    internal static RouterCommit MakeCommit(PeerIdentity peer, EntityBatch batch, long id) => new()
+    internal static RouterJournalEntry CreateJournalEntry(PeerIdentity peer, ReqBatchChangeRouterEntities batch, long operationId) => new()
     {
         Process = peer.Name,
         ZkNodeCreationId = peer.ZkNodeCreationId,
-        OperationId = id,
+        OperationId = operationId,
         Batch = batch
     };
 
-    internal static void ValidateBatch(EntityBatch batch, int limit)
+    internal static void ValidateBatch(ReqBatchChangeRouterEntities batch, int limit)
     {
-        if (batch.ResetOwner)
+        if (batch.ClearHostRegistrations)
         {
             if (batch.Changes.Count != 0)
             {
@@ -159,6 +185,11 @@ internal sealed class RouterOwnershipTable
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in batch.Changes)
         {
+            if (change.ChangeType is not (RouterEntityChangeType.Register or RouterEntityChangeType.CancelRegister))
+            {
+                throw new RpcException(new Status(StatusCode.InvalidArgument, "Unknown Router entity change type."));
+            }
+
             ValidateId(change.EntityId, nameof(change.EntityId));
             ValidateId(change.RegistrationId, nameof(change.RegistrationId));
             if (!seen.Add(change.EntityId))

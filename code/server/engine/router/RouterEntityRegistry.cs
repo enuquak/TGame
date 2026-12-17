@@ -3,7 +3,7 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-public sealed class EntityRouterRegistryManager : IDisposable
+public sealed class RouterEntityRegistry : IDisposable
 {
     private readonly RouterOwnershipTable table = new();
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
@@ -14,12 +14,12 @@ public sealed class EntityRouterRegistryManager : IDisposable
     private long operationId;
     private int requests;
 
-    public EntityRouterRegistryManager(ZooKeeperProxy zooKeeper, RouterOptions options)
+    public RouterEntityRegistry(ZooKeeperProxy zooKeeper, RouterOptions options)
         : this(zooKeeper.GetProcessSnapshot, options)
     {
     }
 
-    internal EntityRouterRegistryManager(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot,
+    internal RouterEntityRegistry(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot,
         RouterOptions? options = null)
     {
         this.getProcessSnapshot = getProcessSnapshot;
@@ -53,15 +53,15 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
     internal void Bind(PeerRpcMethods methods)
     {
-        methods.Bind<EntityRegistration, EntityReceipt>((peer, request, stop) =>
-            SubmitAsync(() => Register(peer, request, stop), stop));
-        methods.Bind<EntityWithdrawal, EntityReceipt>((peer, request, stop) =>
-            SubmitAsync(() => Withdraw(peer, request, stop), stop));
-        methods.Bind<EntityBatch, EntityReceipt>((peer, request, stop) =>
-            SubmitAsync(() => Commit(peer, request, stop), stop));
+        methods.Bind<ReqRegisterRouterEntity, RspRouterEntityRegistration>((peer, request, stop) =>
+            SubmitAsync(() => RegisterEntity(peer, request, stop), stop));
+        methods.Bind<ReqCancelRegisterRouterEntity, RspRouterEntityRegistration>((peer, request, stop) =>
+            SubmitAsync(() => CancelEntityRegistration(peer, request, stop), stop));
+        methods.Bind<ReqBatchChangeRouterEntities, RspRouterEntityRegistration>((peer, request, stop) =>
+            SubmitAsync(() => ApplyRegistrationBatch(peer, request, stop), stop));
     }
 
-    private async Task<EntityReceipt> SubmitAsync(Func<EntityReceipt> commit, CancellationToken stop)
+    private async Task<RspRouterEntityRegistration> SubmitAsync(Func<RspRouterEntityRegistration> applyChanges, CancellationToken stop)
     {
         var admitted = Interlocked.Increment(ref requests);
         try
@@ -75,7 +75,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
             await writer.WaitAsync(stop);
             try
             {
-                return commit();
+                return applyChanges();
             }
             finally
             {
@@ -88,31 +88,41 @@ public sealed class EntityRouterRegistryManager : IDisposable
         }
     }
 
-    internal EntityReceipt Register(PeerIdentity peer, EntityRegistration request, CancellationToken stop)
+    internal RspRouterEntityRegistration RegisterEntity(PeerIdentity peer, ReqRegisterRouterEntity request, CancellationToken stop)
     {
-        var change = new EntityChange { EntityId = request.EntityId, RegistrationId = request.RegistrationId };
-        return Commit(peer, new EntityBatch { Changes = { change } }, stop);
+        var change = new RouterEntityChange
+        {
+            EntityId = request.EntityId,
+            RegistrationId = request.RegistrationId,
+            ChangeType = RouterEntityChangeType.Register
+        };
+        return ApplyRegistrationBatch(peer, new ReqBatchChangeRouterEntities { Changes = { change } }, stop);
     }
 
-    internal EntityReceipt Withdraw(PeerIdentity peer, EntityWithdrawal request, CancellationToken stop)
+    internal RspRouterEntityRegistration CancelEntityRegistration(PeerIdentity peer, ReqCancelRegisterRouterEntity request, CancellationToken stop)
     {
-        var change = new EntityChange { EntityId = request.EntityId, RegistrationId = request.RegistrationId, Withdraw = true };
-        return Commit(peer, new EntityBatch { Changes = { change } }, stop);
+        var change = new RouterEntityChange
+        {
+            EntityId = request.EntityId,
+            RegistrationId = request.RegistrationId,
+            ChangeType = RouterEntityChangeType.CancelRegister
+        };
+        return ApplyRegistrationBatch(peer, new ReqBatchChangeRouterEntities { Changes = { change } }, stop);
     }
 
-    internal EntityReceipt Commit(PeerIdentity peer, EntityBatch request, CancellationToken stop)
+    internal RspRouterEntityRegistration ApplyRegistrationBatch(PeerIdentity peer, ReqBatchChangeRouterEntities request, CancellationToken stop)
     {
         RouterOwnershipTable.ValidateBatch(request, options.BatchSize);
         lock (table)
         {
             // 整批使用同一份进程快照。先排除冲突，避免失败的请求只生效一半。
             var snapshot = RequireCurrent(peer, stop);
-            var batch = new EntityBatch { ResetOwner = request.ResetOwner && table.HasOwner(peer) };
+            var batch = new ReqBatchChangeRouterEntities { ClearHostRegistrations = request.ClearHostRegistrations && table.HasRegistrations(peer) };
             foreach (var change in request.Changes)
             {
                 var current = table.Find(change.EntityId);
                 var matches = current?.Peer == peer && current.RegistrationId == change.RegistrationId;
-                if (change.Withdraw)
+                if (change.ChangeType == RouterEntityChangeType.CancelRegister)
                 {
                     if (!matches)
                     {
@@ -130,24 +140,24 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 }
 
                 // 日志只写入已校验的字段，避免把请求中未知的 protobuf 字段带入持久化文件。
-                batch.Changes.Add(new EntityChange
+                batch.Changes.Add(new RouterEntityChange
                 {
                     EntityId = change.EntityId,
                     RegistrationId = change.RegistrationId,
-                    Withdraw = change.Withdraw
+                    ChangeType = change.ChangeType
                 });
             }
 
-            if (batch.ResetOwner || batch.Changes.Count != 0)
+            if (batch.ClearHostRegistrations || batch.Changes.Count != 0)
             {
                 Persist(peer, batch, snapshot);
             }
 
-            return new EntityReceipt { OperationId = operationId };
+            return new RspRouterEntityRegistration { OperationId = operationId };
         }
     }
 
-    internal EntityRegistrationInfo? FindEntityRegistration(string id, CancellationToken stop)
+    internal RouterEntityRegistration? FindEntityRegistration(string id, CancellationToken stop)
     {
         RouterOwnershipTable.ValidateId(id, nameof(id));
         lock (table)
@@ -166,18 +176,23 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 return registration;
             }
 
-            var expired = new EntityChange { EntityId = id, RegistrationId = registration.RegistrationId, Withdraw = true };
-            Persist(registration.Peer, new EntityBatch { Changes = { expired } }, snapshot);
+            var expired = new RouterEntityChange
+            {
+                EntityId = id,
+                RegistrationId = registration.RegistrationId,
+                ChangeType = RouterEntityChangeType.CancelRegister
+            };
+            Persist(registration.Peer, new ReqBatchChangeRouterEntities { Changes = { expired } }, snapshot);
             return null;
         }
     }
 
-    private void Persist(PeerIdentity peer, EntityBatch batch, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> snapshot)
+    private void Persist(PeerIdentity peer, ReqBatchChangeRouterEntities batch, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> snapshot)
     {
         try
         {
             var next = checked(operationId + 1);
-            journal?.Append(RouterOwnershipTable.MakeCommit(peer, batch, next));
+            journal?.Append(RouterOwnershipTable.CreateJournalEntry(peer, batch, next));
             table.Apply(peer, batch);
             operationId = next;
 
