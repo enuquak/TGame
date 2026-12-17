@@ -3,13 +3,9 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string RegistrationId);
-
 public sealed class EntityRouterRegistryManager : IDisposable
 {
-    private readonly Dictionary<string, EntityRegistrationInfo> registrations = new(StringComparer.Ordinal);
-    // 宿主历史不足时只重建这次占号的归属，避免对每个恢复请求扫描全服实体。
-    private readonly Dictionary<PeerIdentity, HashSet<string>> owned = [];
+    private readonly RouterOwnershipTable table = new();
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
     private readonly RouterOptions options;
     private readonly SemaphoreSlim writer = new(1, 1);
@@ -30,6 +26,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
         this.options = options ?? new RouterOptions();
     }
 
+    internal Task Checkpoint { get; private set; } = Task.CompletedTask;
     public Task StorageFailure => storageFailure.Task;
 
     public long RestoreAndBind(PeerRpcMethods methods)
@@ -41,7 +38,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
     internal long Restore()
     {
-        lock (registrations)
+        lock (table)
         {
             if (journal is not null || operationId != 0)
             {
@@ -49,16 +46,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
             }
 
             journal = new RouterJournal(options.DataDirectory);
-            operationId = journal.Restore((peer, batch, snapshot) =>
-            {
-                ValidateBatch(batch, RouterOptions.MaximumBatchSize);
-                if (snapshot && (batch.ResetOwner || batch.Changes.Any(c => c.Withdraw || registrations.ContainsKey(c.EntityId))))
-                {
-                    throw new InvalidDataException("Invalid Router snapshot entry.");
-                }
-
-                Apply(peer, batch);
-            });
+            operationId = journal.Restore(table.Replay);
             return operationId;
         }
     }
@@ -114,15 +102,15 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
     internal EntityReceipt Commit(PeerIdentity peer, EntityBatch request, CancellationToken stop)
     {
-        ValidateBatch(request, options.BatchSize);
-        lock (registrations)
+        RouterOwnershipTable.ValidateBatch(request, options.BatchSize);
+        lock (table)
         {
             // 整批使用同一份进程快照。先排除冲突，避免失败的请求只生效一半。
             var snapshot = RequireCurrent(peer, stop);
-            var batch = new EntityBatch { ResetOwner = request.ResetOwner && owned.ContainsKey(peer) };
+            var batch = new EntityBatch { ResetOwner = request.ResetOwner && table.HasOwner(peer) };
             foreach (var change in request.Changes)
             {
-                var current = registrations.GetValueOrDefault(change.EntityId);
+                var current = table.Find(change.EntityId);
                 var matches = current?.Peer == peer && current.RegistrationId == change.RegistrationId;
                 if (change.Withdraw)
                 {
@@ -135,7 +123,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 {
                     continue;
                 }
-                else if (current is not null && IsCurrent(current.Peer, snapshot))
+                else if (current is not null && RouterOwnershipTable.IsCurrent(current.Peer, snapshot))
                 {
                     throw new RpcException(new Status(StatusCode.AlreadyExists,
                         $"Entity {change.EntityId} already has a live registration."));
@@ -161,18 +149,19 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
     internal EntityRegistrationInfo? FindEntityRegistration(string id, CancellationToken stop)
     {
-        ValidateId(id, nameof(id));
-        lock (registrations)
+        RouterOwnershipTable.ValidateId(id, nameof(id));
+        lock (table)
         {
             stop.ThrowIfCancellationRequested();
             EnsureAvailable();
-            if (!registrations.TryGetValue(id, out var registration))
+            var registration = table.Find(id);
+            if (registration is null)
             {
                 return null;
             }
 
             var snapshot = ReadProcessSnapshot(stop);
-            if (IsCurrent(registration.Peer, snapshot))
+            if (RouterOwnershipTable.IsCurrent(registration.Peer, snapshot))
             {
                 return registration;
             }
@@ -188,21 +177,15 @@ public sealed class EntityRouterRegistryManager : IDisposable
         try
         {
             var next = checked(operationId + 1);
-            journal?.Append(MakeCommit(peer, batch, next));
-            Apply(peer, batch);
+            journal?.Append(RouterOwnershipTable.MakeCommit(peer, batch, next));
+            table.Apply(peer, batch);
             operationId = next;
-            if (journal is not null && operationId % options.SnapshotInterval == 0)
-            {
-                // 即使某个旧实体以后再也没有被查询，也不会把失效的占号带入新快照。
-                foreach (var owner in owned.Keys.ToArray())
-                {
-                    if (!IsCurrent(owner, snapshot))
-                    {
-                        RemoveOwner(owner);
-                    }
-                }
 
-                journal.Checkpoint(operationId, registrations.Count, Snapshot());
+            // 上一次合并期间的变更继续写入当前日志。完成后若达到阈值，下一次提交就切段。
+            if (journal is { } storage && Checkpoint.IsCompleted && next - storage.LastCut >= options.SnapshotInterval)
+            {
+                storage.Rotate(next);
+                Checkpoint = Task.Run(() => Compact(storage, next, snapshot));
             }
         }
         catch (Exception error)
@@ -213,110 +196,26 @@ public sealed class EntityRouterRegistryManager : IDisposable
         }
     }
 
-    private void RemoveOwner(PeerIdentity peer)
+    private void Compact(RouterJournal storage, long through, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
-        if (owned.Remove(peer, out var previous))
+        try
         {
-            foreach (var id in previous)
+            var expired = storage.Compact(through, processes);
+            // 新快照已经发布。分批清理失效的在线记录，不能误删切段后接管的新宿主。
+            foreach (var batch in expired.Chunk(options.BatchSize))
             {
-                registrations.Remove(id);
-            }
-        }
-    }
-
-    private void Apply(PeerIdentity peer, EntityBatch batch)
-    {
-        if (batch.ResetOwner)
-        {
-            RemoveOwner(peer);
-            return;
-        }
-
-        foreach (var change in batch.Changes)
-        {
-            var id = change.EntityId;
-            if (registrations.Remove(id, out var old))
-            {
-                var ids = owned[old.Peer];
-                ids.Remove(id);
-                if (ids.Count == 0)
+                lock (table)
                 {
-                    owned.Remove(old.Peer);
+                    foreach (var (id, old) in batch)
+                    {
+                        table.RemoveIfUnchanged(id, old);
+                    }
                 }
             }
-
-            if (change.Withdraw)
-            {
-                continue;
-            }
-
-            registrations.Add(id, new EntityRegistrationInfo(peer, change.RegistrationId));
-            if (!owned.TryGetValue(peer, out var entries))
-            {
-                entries = new HashSet<string>(StringComparer.Ordinal);
-                owned.Add(peer, entries);
-            }
-
-            entries.Add(id);
         }
-    }
-
-    private IEnumerable<RouterCommit> Snapshot()
-    {
-        foreach (var (peer, ids) in owned)
+        catch (Exception error)
         {
-            var batch = new EntityBatch();
-            foreach (var id in ids)
-            {
-                batch.Changes.Add(new EntityChange { EntityId = id, RegistrationId = registrations[id].RegistrationId });
-                if (batch.Changes.Count == RouterOptions.MaximumBatchSize)
-                {
-                    yield return MakeCommit(peer, batch, operationId);
-                    batch = new EntityBatch();
-                }
-            }
-
-            if (batch.Changes.Count != 0)
-            {
-                yield return MakeCommit(peer, batch, operationId);
-            }
-        }
-    }
-
-    private static RouterCommit MakeCommit(PeerIdentity peer, EntityBatch batch, long id) => new()
-    {
-        Process = peer.Name,
-        ZkNodeCreationId = peer.ZkNodeCreationId,
-        OperationId = id,
-        Batch = batch
-    };
-
-    private static void ValidateBatch(EntityBatch batch, int limit)
-    {
-        if (batch.ResetOwner)
-        {
-            if (batch.Changes.Count != 0)
-            {
-                throw new RpcException(new Status(StatusCode.InvalidArgument, "Owner reset must be a separate request."));
-            }
-
-            return;
-        }
-
-        if (batch.Changes.Count == 0 || batch.Changes.Count > limit)
-        {
-            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid Router batch size."));
-        }
-
-        var seen = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var change in batch.Changes)
-        {
-            ValidateId(change.EntityId, nameof(change.EntityId));
-            ValidateId(change.RegistrationId, nameof(change.RegistrationId));
-            if (!seen.Add(change.EntityId))
-            {
-                throw new RpcException(new Status(StatusCode.InvalidArgument, "Duplicate entity in Router batch."));
-            }
+            storageFailure.TrySetException(error);
         }
     }
 
@@ -333,7 +232,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
         stop.ThrowIfCancellationRequested();
         EnsureAvailable();
         var snapshot = ReadProcessSnapshot(stop);
-        if (peer.ZkNodeCreationId <= 0 || !IsCurrent(peer, snapshot))
+        if (peer.ZkNodeCreationId <= 0 || !RouterOwnershipTable.IsCurrent(peer, snapshot))
         {
             throw new RpcException(new Status(StatusCode.Unavailable, $"Process {peer.Name} no longer holds its claim."));
         }
@@ -355,21 +254,10 @@ public sealed class EntityRouterRegistryManager : IDisposable
         }
     }
 
-    private static bool IsCurrent(PeerIdentity peer, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> snapshot)
-    {
-        return snapshot.GetValueOrDefault(peer.Process)?.ZkNodeCreationId == peer.ZkNodeCreationId;
-    }
-
-    private static void ValidateId(string value, string field)
-    {
-        if (!IdText.IsValid(value))
-        {
-            throw new RpcException(new Status(StatusCode.InvalidArgument, $"Invalid {field}."));
-        }
-    }
-
     public void Dispose()
     {
+        // 目录锁必须覆盖后台替换快照和清理旧日志的整个过程。
+        Checkpoint.GetAwaiter().GetResult();
         writer.Dispose();
         journal?.Dispose();
     }

@@ -1,58 +1,170 @@
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Security.Cryptography;
 using Google.Protobuf;
 using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-// 文件由快照头、指定数量的快照条目和连续的提交组成。调用方在归属表锁内串行读写。
+// ownership.bin 是最近一次发布的快照。ownership.N.wal 的第一条提交应为 N + 1。
 internal sealed class RouterJournal : IDisposable
 {
     private const int MaximumFrameBytes = 1024 * 1024;
     private const int HeaderBytes = 16;
     private const int LengthBytes = 8;
+    private readonly string directory;
     private readonly string path;
     private readonly FileStream lease;
     private FileStream? file;
 
     internal RouterJournal(string directory)
     {
-        Directory.CreateDirectory(directory);
-        path = Path.Combine(directory, "ownership.bin");
+        this.directory = Path.GetFullPath(directory);
+        Directory.CreateDirectory(this.directory);
+        path = Path.Combine(this.directory, "ownership.bin");
         lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
+    internal long LastCut { get; private set; }
+
     internal long Restore(Action<PeerIdentity, EntityBatch, bool> apply)
     {
+        var starts = SegmentStarts();
         if (!File.Exists(path))
         {
-            Checkpoint(0, 0, []);
-            return 0;
+            if (starts.Length != 0)
+            {
+                throw new InvalidDataException("Missing Router snapshot for existing logs.");
+            }
+
+            WriteSnapshot(0, 0, []);
         }
 
-        file = Open();
-        var header = ReadFrame(file);
+        var position = Replay(starts, apply, recovering: true);
+        var active = starts.Length == 0 ? position : starts[^1];
+        file = OpenSegment(active, starts.Length == 0 ? FileMode.CreateNew : FileMode.Open);
+        file.Seek(0, SeekOrigin.End);
+        return position;
+    }
+
+    internal void Append(RouterCommit commit)
+    {
+        WriteFrame(file!, commit.ToByteArray());
+        file!.Flush(flushToDisk: true);
+    }
+
+    // 调用者持有归属表锁。已确认的提交都已刷盘，只需关闭原日志并切换写入目标。
+    internal void Rotate(long position)
+    {
+        file!.Dispose();
+        file = OpenSegment(position, FileMode.CreateNew);
+        LastCut = position;
+    }
+
+    // 同时只允许一次合并。最后一个日志段仍在写入，后台只读取它的文件名。
+    internal List<KeyValuePair<string, EntityRegistrationInfo>> Compact(long through,
+        IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
+    {
+        var starts = SegmentStarts();
+        if (starts.Length == 0 || starts[^1] != through)
+        {
+            throw new InvalidDataException("Missing active Router log at checkpoint.");
+        }
+
+        var copy = new RouterOwnershipTable();
+        Replay(starts, copy.Replay, recovering: false);
+        var expired = copy.ExcludeExpiredOwners(processes);
+        WriteSnapshot(through, copy.Count, copy.Snapshot(through));
+
+        // 先发布完整的新快照。若在删除旧段期间退出，下次恢复按快照位置跳过已合并的段。
+        foreach (var start in starts)
+        {
+            if (start < through)
+            {
+                File.Delete(SegmentPath(start));
+            }
+        }
+
+        return expired;
+    }
+
+    private long Replay(long[] starts, Action<PeerIdentity, EntityBatch, bool> apply, bool recovering)
+    {
+        // 旧版文件可能在快照末尾追加了提交。首次切段前允许修复其中未写完的尾帧。
+        var legacy = starts.Length == 0;
+        var position = ReadSnapshot(apply, legacy);
+        if (recovering)
+        {
+            LastCut = position;
+        }
+
+        if (!legacy && starts[^1] < position)
+        {
+            throw new InvalidDataException("Router snapshot is ahead of all log segments.");
+        }
+
+        for (int i = 0; i < starts.Length; i++)
+        {
+            var start = starts[i];
+            if (start < position)
+            {
+                // 只有快照已覆盖的段可以忽略。已读段的末尾会在下方严格核对。
+                continue;
+            }
+
+            if (start != position)
+            {
+                throw new InvalidDataException("Missing Router log segment.");
+            }
+
+            var active = i == starts.Length - 1;
+            if (active && !recovering)
+            {
+                break;
+            }
+
+            using var input = OpenInput(SegmentPath(start), active);
+            position = ReadRecords(input, position, 0, active, apply);
+            if (!active && position != starts[i + 1])
+            {
+                throw new InvalidDataException("Router log does not reach the next segment boundary.");
+            }
+        }
+
+        return position;
+    }
+
+    private long ReadSnapshot(Action<PeerIdentity, EntityBatch, bool> apply, bool legacy)
+    {
+        using var input = OpenInput(path, legacy);
+        var header = ReadFrame(input);
         if (header is not { Length: HeaderBytes } || !header.AsSpan(0, 4).SequenceEqual("TGR1"u8))
         {
             throw new InvalidDataException("Invalid Router snapshot header.");
         }
 
-        var remaining = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
-        var operationId = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
-        if (remaining < 0 || operationId < 0 || (remaining > 0 && operationId == 0))
+        var count = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
+        var position = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
+        if (count < 0 || position < 0 || (count > 0 && position == 0))
         {
             throw new InvalidDataException("Invalid Router snapshot position.");
         }
 
+        return ReadRecords(input, position, count, legacy, apply);
+    }
+
+    private static long ReadRecords(FileStream file, long operationId, int remaining, bool repairTail,
+        Action<PeerIdentity, EntityBatch, bool> apply)
+    {
         while (file.Position < file.Length)
         {
             var position = file.Position;
             var data = ReadFrame(file);
             if (data is null)
             {
-                if (remaining > 0)
+                if (remaining > 0 || !repairTail)
                 {
-                    throw new InvalidDataException("Incomplete Router snapshot.");
+                    throw new InvalidDataException("Incomplete Router snapshot or sealed log.");
                 }
 
                 // 最后一次追加未写完，丢弃残帧后才能继续追加。完整帧校验失败不在此处理。
@@ -97,13 +209,7 @@ internal sealed class RouterJournal : IDisposable
         return operationId;
     }
 
-    internal void Append(RouterCommit commit)
-    {
-        WriteFrame(file!, commit.ToByteArray());
-        file!.Flush(flushToDisk: true);
-    }
-
-    internal void Checkpoint(long operationId, int count, IEnumerable<RouterCommit> records)
+    private void WriteSnapshot(long operationId, int count, IEnumerable<RouterCommit> records)
     {
         var temp = path + ".tmp";
         using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
@@ -127,14 +233,36 @@ internal sealed class RouterJournal : IDisposable
             output.Flush(flushToDisk: true);
         }
 
-        // 新文件完整落盘后，在同一目录替换旧快照及日志。独占锁跨越替换窗口。
-        file?.Dispose();
         File.Move(temp, path, overwrite: true);
-        file = Open();
-        file.Seek(0, SeekOrigin.End);
     }
 
-    private FileStream Open() => new(path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+    private string SegmentPath(long start) => Path.Combine(directory, $"ownership.{start.ToString(CultureInfo.InvariantCulture)}.wal");
+
+    private long[] SegmentStarts()
+    {
+        var starts = new List<long>();
+        foreach (var segment in Directory.EnumerateFiles(directory, "ownership.*.wal"))
+        {
+            var text = Path.GetExtension(Path.GetFileNameWithoutExtension(segment));
+            if (text.Length < 2 ||
+                !long.TryParse(text.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var start) ||
+                SegmentPath(start) != segment)
+            {
+                throw new InvalidDataException($"Invalid Router log name: {segment}.");
+            }
+
+            starts.Add(start);
+        }
+
+        starts.Sort();
+        return starts.ToArray();
+    }
+
+    private FileStream OpenSegment(long start, FileMode mode) =>
+        new(SegmentPath(start), mode, FileAccess.Write, FileShare.Read);
+
+    private static FileStream OpenInput(string name, bool repairTail) =>
+        new(name, FileMode.Open, repairTail ? FileAccess.ReadWrite : FileAccess.Read, FileShare.Read);
 
     private static void WriteFrame(Stream stream, ReadOnlySpan<byte> data)
     {

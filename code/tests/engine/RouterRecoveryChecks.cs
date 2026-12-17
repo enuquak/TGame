@@ -26,6 +26,7 @@ internal static class RouterRecoveryChecks
             };
             CheckPublication();
             CheckStorage(options with { DataDirectory = Path.Combine(directory.FullName, "storage") }, stop);
+            await CheckBackgroundCheckpointAsync(options with { DataDirectory = Path.Combine(directory.FullName, "checkpoint") }, stop);
             await CheckAdmissionAsync(options with { MaxConcurrentRequests = 1 }, stop);
             await CheckHostAsync(services, options, stop);
         }
@@ -91,8 +92,32 @@ internal static class RouterRecoveryChecks
             Check(registry.Withdraw(Host, remove, stop).OperationId == 3, "Withdrawal did not commit.");
         }
 
-        var path = Directory.GetFiles(options.DataDirectory, "*.bin").Single();
+        var path = Directory.GetFiles(options.DataDirectory, "*.wal").Single();
         var intact = File.ReadAllBytes(path);
+
+        // 旧版把同样的日志帧直接追加到快照后。升级时不能漏掉最后的撤销。
+        var legacy = Directory.CreateDirectory(Path.Combine(options.DataDirectory, "legacy"));
+        var legacyFile = Path.Combine(legacy.FullName, "ownership.bin");
+        File.Copy(Path.Combine(options.DataDirectory, "ownership.bin"), legacyFile);
+        using (var append = new FileStream(legacyFile, FileMode.Append))
+        {
+            append.Write(intact);
+        }
+
+        using (var upgraded = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = legacy.FullName }))
+        {
+            Check(upgraded.Restore() == 3 && upgraded.FindEntityRegistration(a.EntityId, stop) is null,
+                "Recovery skipped the legacy file's log tail.");
+        }
+
+        var damaged = (byte[])intact.Clone();
+        damaged[^1] ^= 1;
+        File.WriteAllBytes(path, damaged);
+        using (var corrupt = Open())
+        {
+            Expect<InvalidDataException>(() => corrupt.Restore());
+        }
+
         // 剪掉最后一帧的部分校验值，只能恢复到快照。再次追加必须覆盖残帧。
         File.WriteAllBytes(path, intact[..^3]);
         using (var registry = Open())
@@ -133,11 +158,106 @@ internal static class RouterRecoveryChecks
         {
             Expect<InvalidDataException>(() => gap.Restore());
         }
+    }
 
-        intact[^1] ^= 1;
-        File.WriteAllBytes(path, intact);
-        using var corrupt = Open();
-        Expect<InvalidDataException>(() => corrupt.Restore());
+    private static async Task CheckBackgroundCheckpointAsync(RouterOptions options, CancellationToken stop)
+    {
+        var a = new EntityRegistration { EntityId = "101", RegistrationId = "301" };
+        var b = new EntityRegistration { EntityId = "102", RegistrationId = "302" };
+        var takeover = new EntityRegistration { EntityId = a.EntityId, RegistrationId = "303" };
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var before = Path.Combine(options.DataDirectory, "before");
+        var snapshot = Path.Combine(options.DataDirectory, "ownership.bin");
+        using var release = new ManualResetEventSlim();
+        var peers = Snapshot();
+        using (var registry = new EntityRouterRegistryManager(() => peers, options))
+        {
+            registry.Restore();
+            registry.Register(Other, a, stop);
+            // 第二次提交拿到的进程快照中 Other 已失效。只有后台遍历副本才会检查这个旧宿主。
+            var comparer = new PauseLookup(Other.Process, () =>
+            {
+                entered.TrySetResult();
+                release.Wait(stop);
+            });
+            peers = new Dictionary<ServerProcess, DiscoveredProcess>(comparer) { [Host.Process] = peers[Host.Process] };
+            registry.Register(Host, b, stop);
+            var checkpoint = registry.Checkpoint;
+            try
+            {
+                await entered.Task.WaitAsync(stop);
+                peers = Snapshot();
+                peers.Remove(Other.Process);
+                Check(registry.FindEntityRegistration(b.EntityId, stop)?.Peer == Host, "Checkpoint blocked lookup.");
+                Check(registry.Register(Host, takeover, stop).OperationId == 3, "Checkpoint blocked takeover.");
+                var remove = new EntityWithdrawal { EntityId = b.EntityId, RegistrationId = b.RegistrationId };
+                Check(registry.Withdraw(Host, remove, stop).OperationId == 4, "Checkpoint blocked withdrawal.");
+                Check(registry.Checkpoint == checkpoint && !checkpoint.IsCompleted, "Overlapping checkpoint jobs.");
+
+                // 模拟替换前崩溃，保存旧快照、封存段和仍在追加的日志段。
+                Directory.CreateDirectory(before);
+                File.Copy(snapshot, Path.Combine(before, "ownership.bin"));
+                foreach (var path in Directory.GetFiles(options.DataDirectory, "*.wal"))
+                {
+                    using var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    using var output = File.Create(Path.Combine(before, Path.GetFileName(path)));
+                    source.CopyTo(output);
+                }
+            }
+            finally
+            {
+                release.Set();
+            }
+
+            await checkpoint.WaitAsync(stop);
+            Check(!registry.StorageFailure.IsCompleted, "Background checkpoint failed.");
+            Check(registry.FindEntityRegistration(a.EntityId, stop)?.RegistrationId == takeover.RegistrationId,
+                "Cleaning up the old owner erased the new registration.");
+        }
+
+        Check(Directory.GetFiles(options.DataDirectory, "*.wal").Length == 1, "Merged segment was not removed.");
+        CheckRecovered(options.DataDirectory);
+        CheckRecovered(before);
+
+        // 已封存段的末尾不允许截断，否则无法证明后续提交的连续性。
+        var sealedLog = Path.Combine(before, "ownership.0.wal");
+        using (var torn = File.OpenWrite(sealedLog))
+        {
+            torn.SetLength(torn.Length - 1);
+        }
+
+        using (var broken = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = before }))
+        {
+            Expect<InvalidDataException>(() => broken.Restore());
+        }
+
+        // 模拟快照已替换、旧段未删除。再次启动不能重放已覆盖的操作。
+        File.Copy(snapshot, Path.Combine(before, "ownership.bin"), overwrite: true);
+        CheckRecovered(before);
+
+        void CheckRecovered(string directory)
+        {
+            using var registry = new EntityRouterRegistryManager(() => peers, options with { DataDirectory = directory });
+            Check(registry.Restore() == 4, "Checkpoint lost commits from the active segment.");
+            Check(registry.FindEntityRegistration(a.EntityId, stop)?.RegistrationId == takeover.RegistrationId,
+                "Lost takeover after recovery.");
+            Check(registry.FindEntityRegistration(b.EntityId, stop) is null, "Recovery missed a withdrawal.");
+        }
+    }
+
+    private sealed class PauseLookup(ServerProcess target, Action pause) : IEqualityComparer<ServerProcess>
+    {
+        public bool Equals(ServerProcess? first, ServerProcess? second) => first == second;
+
+        public int GetHashCode(ServerProcess process)
+        {
+            if (process == target)
+            {
+                pause();
+            }
+
+            return process.GetHashCode();
+        }
     }
 
     private static async Task CheckAdmissionAsync(RouterOptions options, CancellationToken stop)
@@ -183,20 +303,15 @@ internal static class RouterRecoveryChecks
         var stream = new FrameStream();
         var link = Task.CompletedTask;
         var incarnation = 0L;
-        var path = "";
+        var root = options.DataDirectory;
         try
         {
             var recovered = registry.RestoreAndBind(methods);
             Connect(++incarnation, recovered);
             var a = await CreateOneAsync();
             registry.Register(Other, new EntityRegistration { EntityId = "101", RegistrationId = "201" }, stop);
-            path = Directory.GetFiles(options.DataDirectory, "*.bin").Single();
-            byte[] backup;
-            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
-            {
-                backup = new byte[reader.Length];
-                reader.ReadExactly(backup);
-            }
+            await registry.Checkpoint.WaitAsync(stop);
+            var backup = File.ReadAllBytes(Path.Combine(root, "ownership.bin"));
 
             await DisconnectAsync();
             Connect(incarnation, recovered);
@@ -313,7 +428,9 @@ internal static class RouterRecoveryChecks
             registry.Dispose();
             if (previous is not null)
             {
-                File.WriteAllBytes(path, previous);
+                var directory = Directory.CreateDirectory(Path.Combine(root, $"rollback-{incarnation}"));
+                options = options with { DataDirectory = directory.FullName };
+                File.WriteAllBytes(Path.Combine(options.DataDirectory, "ownership.bin"), previous);
             }
 
             registry = new EntityRouterRegistryManager(() => peers, options);

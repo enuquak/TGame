@@ -7,10 +7,18 @@
 | 关注点 | 代码 |
 | --- | --- |
 | 启动顺序和停服 | [App 入口](../code/server/app/Program.cs) |
-| 本地恢复与落盘 | [RouterJournal](../code/server/engine/entities/RouterJournal.cs)、[归属管理](../code/server/engine/entities/EntityRouterRegistryManager.cs) |
+| 本地恢复与落盘 | [RouterJournal](../code/server/engine/entities/RouterJournal.cs)、[归属表](../code/server/engine/entities/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/entities/EntityRouterRegistryManager.cs) |
 | 进程发布与连接 | [ZooKeeperProxy](../code/server/engine/ZooKeeperProxy.cs)、[ServerNode](../code/server/engine/ServerNode.cs) |
 | 宿主的创建、销毁与补发 | [EntityManager.Registration](../code/server/engine/entities/EntityManager.Registration.cs)、[协议](../code/server/engine/protocols/entity.proto) |
 | 离线故障用例 | [RouterRecoveryChecks](../code/tests/engine/RouterRecoveryChecks.cs) |
+
+## 固定实例编号的约束
+
+[RouterOptions.Instance](../code/server/engine/configuration/ServerConfiguration.cs) 将归属服务固定为 `new ServerProcess(ProcessType.RouterSvr, 1)`。这里的 `1` 是 `ChannelId`。仅比较 `ProcessType.RouterSvr` 会同时匹配所有编号。
+
+**补起时必须恢复 RouterSvr1，并复用本服组的数据目录。** `process.yaml` 的进程数量只决定初始启动数和首次连接门槛。即使仅连接 RouterSvr2 就能让宿主达到 `Ready`，RouterSvr2 也不会接管归属，创建和撤销仍在等待 RouterSvr1。
+
+以后调整编号、自动补起、主备切换或多 Router 部署时，需一并检查唯一写入者和数据目录、App 绑定、ZK 发布及解析、`ServerNode.RouterLink` 的连接选择、宿主补发和就绪判断。
 
 ## 启动与恢复点
 
@@ -42,13 +50,22 @@
 
 创建在收到确认后才进入本地活动表。断线时可以排队并通过调用方的取消令牌结束等待。取消已发出的创建时，宿主用原登记号补撤销。销毁会先移出活动表，调用方取消等待后，宿主仍保留撤销。宿主自身重启会失去内存队列，Router 查归属时用 ZK 当前快照校验原宿主的占号，过期归属不能被同名新进程继承。
 
+## 后台快照
+
+1. 每个有效批次写入当前日志并刷盘后才能确认。距上次切段达到 `snapshotInterval` 时，写入线程在锁内切换到新日志，把切段位置和当时的只读 ZK 进程快照交给后台任务。
+2. 例如在操作 100000 处切段，后续提交从 100001 起写入 `ownership.100000.wal`。后台仅回放上一份快照和已封存的日志段，在独立归属表中过滤失效宿主。它不读取正在追加的日志，也不复制在线归属表。
+3. 后台写入临时文件、刷盘并在同目录原子替换快照，之后删除已合并的日志段。最后分批核对失效登记，只有宿主占号和登记号都未变化的在线记录才会被清理。
+4. 同时只运行一个合并任务。合并期间再次达到阈值时，后续写入继续使用当前段，任务结束后的下一次有效提交再触发切段。正常停服会等后台工作结束，再释放目录锁。
+
+查询和写入无需等待整份快照生成。切段仍包含关闭、创建文件的短操作，每次有效提交仍同步刷盘。后台回放需要额外内存和磁盘带宽，实际延迟取决于负载和存储设备。
+
 ## 文件与故障边界
 
-- [ops.yaml](../code/server/config/ops.yaml) 的 `router.dataDirectory` 相对进程工作目录解析。默认文件为 `.local/router/test/ownership.bin`，跨启动轮次保留。同一服组补起必须复用同一目录，不同服组分别配置。临时文件和锁文件均在此目录。
-- 快照和追加日志共用一个文件。每帧校验长度及 SHA-256，日志提交号必须连续。末尾未写完的追加帧可以截断。快照不完整、完整帧校验失败或日志断档都会阻止发布。写入失败会使 Router 停服，宿主保留未确认请求。
-- 每 `snapshotInterval` 个有效批次在归属表锁内生成一次新快照，写完并刷盘后在同目录替换。快照期间写入需等待。快照清理当前 ZK 进程快照中已失效的宿主。
+- [ops.yaml](../code/server/config/ops.yaml) 的 `router.dataDirectory` 相对进程工作目录解析，默认目录为 `.local/router/test`。各服组独立配置。备份和恢复要保留同一时点的 `ownership.bin` 和所有 `ownership.N.wal`。升级时仍可读取旧版 `ownership.bin` 末尾已有的提交。
+- 替换前崩溃时，从旧快照回放封存段和当前段。替换后清理未完成时，按新快照位置跳过已合并的旧段。临时文件不参与恢复。
+- 每帧校验长度及 SHA-256。只允许修复当前日志末尾未写完的帧。快照或封存段缺损、完整帧校验失败、日志断档都会阻止发布。写入或合并失败会触发停服，宿主保留未确认请求。
 - 单机文件方案要求相同的服组和连续的提交历史。磁盘损坏、跨服组拷贝、任意回滚后复用操作号都超出保证范围。例如宿主错过了一次旧备份恢复，后续其他宿主写入覆盖了原操作号范围，再次重启时单个数字不能识别分叉。
-- 各进程需使用相同版本的节点格式和登记回执。配置仍允许发现额外的 RouterSvr 实例，只有 RouterSvr1 处理归属，额外实例不会接管。
+- 各进程需使用相同版本的节点格式和登记回执。旧程序无法读取新增的独立日志段。
 
 ## 负载与验证
 
