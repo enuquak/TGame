@@ -14,7 +14,7 @@ internal static class RouterEntityRegistryTransportChecks
         {
             [host] = new(host, "http://127.0.0.1:12345", zkNodeCreationId)
         };
-        using var registry = new RouterEntityRegistry(() => snapshot);
+        using var registry = new RouterEntityRegistry(() => snapshot, services.Log);
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();

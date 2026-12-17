@@ -11,6 +11,8 @@ public static class ServerLogEvents
     public const string LinkUp = "LINK_UP";
     public const string LinksReady = "LINKS_READY";
     public const string UnmatchedReply = "UNMATCHED_REPLY";
+    public const string RouterWalWriteFailed = "ROUTER_WAL_WRITE_FAILED";
+    public const string RouterSnapshotFailed = "ROUTER_SNAPSHOT_FAILED";
 }
 
 public static class ServerLogFields

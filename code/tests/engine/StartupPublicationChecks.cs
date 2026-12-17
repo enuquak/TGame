@@ -28,7 +28,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
-            using var registry = new RouterEntityRegistry(proxy.GetProcessSnapshot);
+            using var registry = new RouterEntityRegistry(proxy.GetProcessSnapshot, services.Log);
             registry.Bind(node.Methods);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());

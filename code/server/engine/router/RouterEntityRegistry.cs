@@ -9,25 +9,28 @@ public sealed class RouterEntityRegistry : IDisposable
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
     private readonly RouterOptions options;
     private readonly SemaphoreSlim writer = new(1, 1);
-    private readonly TaskCompletionSource storageFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly GameLog log;
+    private bool walFailureReported;
     private RouterJournal? journal;
     private long lastAppliedOperationId;
     private int inFlightRequests;
 
-    public RouterEntityRegistry(ZooKeeperProxy zooKeeper, RouterOptions options)
-        : this(zooKeeper.GetProcessSnapshot, options)
+    public RouterEntityRegistry(ZooKeeperProxy zooKeeper, GameLog log, RouterOptions options)
+        : this(zooKeeper.GetProcessSnapshot, log, options)
     {
     }
 
-    internal RouterEntityRegistry(Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot,
+    internal RouterEntityRegistry(
+        Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot,
+        GameLog log,
         RouterOptions? options = null)
     {
+        this.log = log;
         this.getProcessSnapshot = getProcessSnapshot;
         this.options = options ?? new RouterOptions();
     }
 
     internal Task SnapshotTask { get; private set; } = Task.CompletedTask;
-    public Task StorageFailure => storageFailure.Task;
 
     public long RestoreAndBind(PeerRpcMethods methods)
     {
@@ -130,10 +133,7 @@ public sealed class RouterEntityRegistry : IDisposable
         {
             var processes = GetProcessesForCurrentHost(host, stop);
             var changes = ownership.SelectEffectiveChanges(host, request, processes);
-            if (changes.ClearHostRegistrations || changes.Changes.Count > 0)
-            {
-                PersistRegistrationChanges(host, changes, processes);
-            }
+            PersistRegistrationChanges(host, changes, processes);
 
             return new RspRouterEntityRegistration { OperationId = lastAppliedOperationId };
         }
@@ -145,7 +145,6 @@ public sealed class RouterEntityRegistry : IDisposable
         lock (ownership)
         {
             stop.ThrowIfCancellationRequested();
-            EnsureAvailable();
             var registration = ownership.Find(entityId);
             if (registration is null)
             {
@@ -175,26 +174,39 @@ public sealed class RouterEntityRegistry : IDisposable
         ReqBatchChangeRouterEntities batch,
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
+        long nextOperationId;
         try
         {
-            var nextOperationId = checked(lastAppliedOperationId + 1);
+            // 即使这批变更无需落盘，也不能在旧的未确认帧仍可能生效时返回成功。
+            journal?.DiscardFailedAppend();
+            if (!batch.ClearHostRegistrations && batch.Changes.Count == 0)
+            {
+                return;
+            }
+
+            nextOperationId = checked(lastAppliedOperationId + 1);
             if (journal is not null)
             {
                 var entry = RouterOwnershipTable.CreateJournalEntry(host, batch, nextOperationId);
                 journal.AppendAndFlush(entry);
+                walFailureReported = false;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 多个宿主会不断重试。同一轮故障只报警一次，写入成功后重新允许报警。
+            if (!walFailureReported)
+            {
+                walFailureReported = true;
+                ReportStorageError(ServerLogEvents.RouterWalWriteFailed, lastAppliedOperationId, error);
             }
 
-            ownership.ApplyChanges(host, batch);
-            lastAppliedOperationId = nextOperationId;
+            throw new RpcException(new Status(StatusCode.Unavailable, "Router WAL write failed.", error));
+        }
 
-            StartSnapshotIfDue(processes);
-        }
-        catch (Exception error)
-        {
-            // 写入结果不确定时禁止再次写入或应答，由宿主停服后重新读盘。
-            storageFailure.TrySetException(error);
-            throw;
-        }
+        ownership.ApplyChanges(host, batch);
+        lastAppliedOperationId = nextOperationId;
+        StartSnapshotIfDue(processes);
     }
 
     private void StartSnapshotIfDue(IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
@@ -212,7 +224,17 @@ public sealed class RouterEntityRegistry : IDisposable
 
         // 固定切段位置，之后的提交只写入新段。
         var snapshotOperationId = lastAppliedOperationId;
-        journal.StartNextLogSegment(snapshotOperationId);
+        try
+        {
+            journal.StartNextLogSegment(snapshotOperationId);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // 本批已经刷盘，切段失败不影响本次回执。
+            ReportStorageError(ServerLogEvents.RouterSnapshotFailed, snapshotOperationId, error);
+            return;
+        }
+
         SnapshotTask = Task.Run(() => BuildSnapshot(journal, snapshotOperationId, processes));
     }
 
@@ -239,22 +261,19 @@ public sealed class RouterEntityRegistry : IDisposable
         }
         catch (Exception error)
         {
-            storageFailure.TrySetException(error);
+            ReportStorageError(ServerLogEvents.RouterSnapshotFailed, snapshotOperationId, error);
         }
     }
 
-    private void EnsureAvailable()
+    private void ReportStorageError(string eventName, long operationId, Exception error)
     {
-        if (StorageFailure.IsCompleted)
-        {
-            throw new RpcException(new Status(StatusCode.Unavailable, "Router storage failed."));
-        }
+        var detail = $"数据目录 {options.DataDirectory}，操作号 {operationId}，{error}";
+        log.Error(eventName, RouterOptions.Instance.Role, detail: detail, bothPrintConsole: true);
     }
 
     private IReadOnlyDictionary<ServerProcess, DiscoveredProcess> GetProcessesForCurrentHost(PeerIdentity host, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
-        EnsureAvailable();
         var processes = ReadProcessSnapshot(stop);
         if (host.ZkNodeCreationId <= 0 || !RouterOwnershipTable.HasCurrentClaim(host, processes))
         {

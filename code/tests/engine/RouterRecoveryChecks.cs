@@ -25,11 +25,15 @@ internal static class RouterRecoveryChecks
                 RecoveryJitterMilliseconds = 0
             };
             CheckPublication();
-            CheckChangeTypes(stop);
+            CheckChangeTypes(services.Log, stop);
             CheckSnapshotValidation();
-            CheckStorage(options with { DataDirectory = Path.Combine(directory.FullName, "storage") }, stop);
-            await CheckBackgroundCheckpointAsync(options with { DataDirectory = Path.Combine(directory.FullName, "checkpoint") }, stop);
-            await CheckAdmissionAsync(options with { MaxConcurrentRequests = 1 }, stop);
+            var storage = options with { DataDirectory = Path.Combine(directory.FullName, "storage") };
+            CheckStorage(services.Log, storage, stop);
+
+            var checkpoint = options with { DataDirectory = Path.Combine(directory.FullName, "checkpoint") };
+            await CheckBackgroundCheckpointAsync(services.Log, checkpoint, stop);
+            await CheckStorageAlarmsAsync(services.Log, options, stop);
+            await CheckAdmissionAsync(services.Log, options with { MaxConcurrentRequests = 1 }, stop);
             await CheckHostAsync(services, options, stop);
         }
         finally
@@ -64,13 +68,13 @@ internal static class RouterRecoveryChecks
         [Other.Process] = new(Other.Process, Address, Other.ZkNodeCreationId)
     };
 
-    private static void CheckStorage(RouterOptions options, CancellationToken stop)
+    private static void CheckStorage(GameLog log, RouterOptions options, CancellationToken stop)
     {
         var peers = Snapshot();
         var a = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "301" };
         var b = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "302" };
         var remove = new ReqCancelRegisterRouterEntity { EntityId = a.EntityId, RegistrationId = a.RegistrationId };
-        RouterEntityRegistry Open() => new(() => peers, options);
+        RouterEntityRegistry Open() => new(() => peers, log, options);
         using (var registry = Open())
         {
             Check(registry.Restore() == 0, "A fresh Router needs a zero recovery point.");
@@ -106,7 +110,7 @@ internal static class RouterRecoveryChecks
             append.Write(intact);
         }
 
-        using (var upgraded = new RouterEntityRegistry(() => peers, options with { DataDirectory = legacy.FullName }))
+        using (var upgraded = new RouterEntityRegistry(() => peers, log, options with { DataDirectory = legacy.FullName }))
         {
             Check(upgraded.Restore() == 3 && upgraded.FindEntityRegistration(a.EntityId, stop) is null,
                 "Recovery skipped the legacy file's log tail.");
@@ -162,7 +166,7 @@ internal static class RouterRecoveryChecks
         }
     }
 
-    private static void CheckChangeTypes(CancellationToken stop)
+    private static void CheckChangeTypes(GameLog log, CancellationToken stop)
     {
         // 旧版日志中实体 1 的登记号为 2，字段 3 省略表示登记，值 1 表示撤销。
         var registration = RouterEntityChange.Parser.ParseFrom(Convert.FromHexString("0A0131120132"));
@@ -170,7 +174,7 @@ internal static class RouterRecoveryChecks
         Check(registration.ChangeType == RouterEntityChangeType.Register, "Legacy registration changed meaning.");
         Check(cancellation.ChangeType == RouterEntityChangeType.CancelRegister, "Legacy cancellation changed meaning.");
 
-        using var registry = new RouterEntityRegistry(Snapshot);
+        using var registry = new RouterEntityRegistry(Snapshot, log);
         var invalid = new RouterEntityChange
         {
             EntityId = "3",
@@ -206,7 +210,7 @@ internal static class RouterRecoveryChecks
         Check(table.Find(registration.EntityId)?.Peer == Host, "Invalid snapshot modified a previous entry.");
     }
 
-    private static async Task CheckBackgroundCheckpointAsync(RouterOptions options, CancellationToken stop)
+    private static async Task CheckBackgroundCheckpointAsync(GameLog log, RouterOptions options, CancellationToken stop)
     {
         var a = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "301" };
         var b = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "302" };
@@ -216,7 +220,7 @@ internal static class RouterRecoveryChecks
         var snapshot = Path.Combine(options.DataDirectory, "ownership.bin");
         using var release = new ManualResetEventSlim();
         var peers = Snapshot();
-        using (var registry = new RouterEntityRegistry(() => peers, options))
+        using (var registry = new RouterEntityRegistry(() => peers, log, options))
         {
             registry.Restore();
             registry.RegisterEntity(Other, a, stop);
@@ -256,7 +260,6 @@ internal static class RouterRecoveryChecks
             }
 
             await checkpoint.WaitAsync(stop);
-            Check(!registry.StorageFailure.IsCompleted, "Background checkpoint failed.");
             Check(registry.FindEntityRegistration(a.EntityId, stop)?.RegistrationId == takeover.RegistrationId,
                 "Cleaning up the old owner erased the new registration.");
         }
@@ -272,7 +275,7 @@ internal static class RouterRecoveryChecks
             torn.SetLength(torn.Length - 1);
         }
 
-        using (var broken = new RouterEntityRegistry(() => peers, options with { DataDirectory = before }))
+        using (var broken = new RouterEntityRegistry(() => peers, log, options with { DataDirectory = before }))
         {
             Expect<InvalidDataException>(() => broken.Restore());
         }
@@ -283,12 +286,95 @@ internal static class RouterRecoveryChecks
 
         void CheckRecovered(string directory)
         {
-            using var registry = new RouterEntityRegistry(() => peers, options with { DataDirectory = directory });
+            using var registry = new RouterEntityRegistry(() => peers, log, options with { DataDirectory = directory });
             Check(registry.Restore() == 4, "Checkpoint lost commits from the active segment.");
             Check(registry.FindEntityRegistration(a.EntityId, stop)?.RegistrationId == takeover.RegistrationId,
                 "Lost takeover after recovery.");
             Check(registry.FindEntityRegistration(b.EntityId, stop) is null, "Recovery missed a withdrawal.");
         }
+    }
+
+    private static async Task CheckStorageAlarmsAsync(GameLog log, RouterOptions options, CancellationToken stop)
+    {
+        var originalError = Console.Error;
+        using var alarms = new StringWriter();
+        Console.SetError(alarms);
+        try
+        {
+            var snapshotOptions = options with
+            {
+                DataDirectory = Path.Combine(options.DataDirectory, "failed-snapshot"),
+                SnapshotInterval = 1
+            };
+            await CheckFailedSnapshotAsync(log, snapshotOptions, stop);
+            Check(alarms.ToString().Contains(ServerLogEvents.RouterSnapshotFailed), "Missing Router snapshot alarm.");
+
+            // Windows 的文件区间锁能让真实的 WAL 写入失败。其他平台的建议锁不能阻止写入。
+            if (OperatingSystem.IsWindows())
+            {
+                var walOptions = options with { DataDirectory = Path.Combine(options.DataDirectory, "failed-wal") };
+                CheckFailedWalWrite(log, walOptions, stop);
+                Check(alarms.ToString().Contains(ServerLogEvents.RouterWalWriteFailed), "Missing Router WAL alarm.");
+            }
+        }
+        finally
+        {
+            Console.SetError(originalError);
+        }
+    }
+
+    private static async Task CheckFailedSnapshotAsync(GameLog log, RouterOptions options, CancellationToken stop)
+    {
+        var first = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
+        var second = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "202" };
+        var third = new ReqRegisterRouterEntity { EntityId = "103", RegistrationId = "203" };
+        using (var registry = new RouterEntityRegistry(Snapshot, log, options))
+        {
+            registry.Restore();
+            // 用同名目录阻止创建新段，已刷盘的操作仍然需要成功回执。
+            var blockedSegment = Directory.CreateDirectory(Path.Combine(options.DataDirectory, "ownership.1.wal"));
+            Check(registry.RegisterEntity(Host, first, stop).OperationId == 1, "Rotation lost a durable commit.");
+            blockedSegment.Delete();
+
+            var blockedSnapshot = Directory.CreateDirectory(Path.Combine(options.DataDirectory, "ownership.bin.tmp"));
+            Check(registry.RegisterEntity(Host, second, stop).OperationId == 2, "Rotation closed the old log.");
+            await registry.SnapshotTask.WaitAsync(stop);
+            blockedSnapshot.Delete();
+            Check(registry.FindEntityRegistration(first.EntityId, stop)?.Peer == Host, "Snapshot failure disabled reads.");
+            Check(registry.RegisterEntity(Host, third, stop).OperationId == 3, "Snapshot failure disabled writes.");
+            await registry.SnapshotTask.WaitAsync(stop);
+        }
+
+        using var restarted = new RouterEntityRegistry(Snapshot, log, options);
+        Check(restarted.Restore() == 3, "Failed checkpoint lost durable registrations.");
+        Check(restarted.FindEntityRegistration(second.EntityId, stop)?.Peer == Host, "Registration missing after retry.");
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void CheckFailedWalWrite(GameLog log, RouterOptions options, CancellationToken stop)
+    {
+        var first = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
+        var second = new ReqRegisterRouterEntity { EntityId = "102", RegistrationId = "202" };
+        using (var registry = new RouterEntityRegistry(Snapshot, log, options))
+        {
+            registry.Restore();
+            registry.RegisterEntity(Host, first, stop);
+            var path = Path.Combine(options.DataDirectory, "ownership.0.wal");
+            using (var blocker = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                blocker.Lock(blocker.Length, 1);
+                var error = Expect<RpcException>(() => registry.RegisterEntity(Host, second, stop));
+                Check(error.StatusCode == StatusCode.Unavailable, "WAL failure must allow host retries.");
+                Check(registry.FindEntityRegistration(first.EntityId, stop)?.Peer == Host, "WAL failure disabled reads.");
+                Check(registry.FindEntityRegistration(second.EntityId, stop) is null, "Failed write became visible.");
+            }
+
+            Check(registry.RegisterEntity(Host, second, stop).OperationId == 2, "WAL retry did not resume in sequence.");
+        }
+
+        using var restarted = new RouterEntityRegistry(Snapshot, log, options);
+        Check(restarted.Restore() == 2, "WAL retry left a gap or a duplicate.");
+        Check(restarted.FindEntityRegistration(second.EntityId, stop)?.Peer == Host, "WAL retry was not durable.");
     }
 
     private sealed class PauseLookup(ServerProcess target, Action pause) : IEqualityComparer<ServerProcess>
@@ -306,7 +392,7 @@ internal static class RouterRecoveryChecks
         }
     }
 
-    private static async Task CheckAdmissionAsync(RouterOptions options, CancellationToken stop)
+    private static async Task CheckAdmissionAsync(GameLog log, RouterOptions options, CancellationToken stop)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
@@ -315,7 +401,7 @@ internal static class RouterRecoveryChecks
             entered.TrySetResult();
             release.Wait(stop);
             return Snapshot();
-        }, options);
+        }, log, options);
         var methods = new PeerRpcMethods();
         registry.Bind(methods);
         var request = RpcFrames.Request(new ReqRegisterRouterEntity { EntityId = "111", RegistrationId = "222" }, "1");
@@ -344,7 +430,7 @@ internal static class RouterRecoveryChecks
         logic.Start();
         var entities = new EntityManager(logic, ids, node, options);
         var worker = logic.InvokeAsync(() => entities.MaintainRouterRegistrationsAsync(lifetime.Token));
-        var registry = new RouterEntityRegistry(() => peers, options);
+        var registry = new RouterEntityRegistry(() => peers, services.Log, options);
         var methods = new PeerRpcMethods();
         var stream = new FrameStream();
         var link = Task.CompletedTask;
@@ -483,7 +569,7 @@ internal static class RouterRecoveryChecks
                 File.WriteAllBytes(Path.Combine(options.DataDirectory, "ownership.bin"), previous);
             }
 
-            registry = new RouterEntityRegistry(() => peers, options);
+            registry = new RouterEntityRegistry(() => peers, services.Log, options);
             methods = new PeerRpcMethods();
             var position = registry.RestoreAndBind(methods);
             Connect(++incarnation, position);

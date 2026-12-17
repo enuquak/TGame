@@ -5,7 +5,7 @@ using TGame.Transport;
 
 internal static class RouterEntityRegistryChecks
 {
-    internal static async Task RunAsync(CancellationToken stop)
+    internal static async Task RunAsync(GameLog log, CancellationToken stop)
     {
         var host = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 1), 11);
         var other = new PeerIdentity(new ServerProcess(ProcessType.BaseSvr, 2), 22);
@@ -22,7 +22,7 @@ internal static class RouterEntityRegistryChecks
             reads++;
             onRead?.Invoke();
             return snapshot;
-        });
+        }, log);
 
         var first = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
         var next = new ReqRegisterRouterEntity { EntityId = first.EntityId, RegistrationId = "202" };

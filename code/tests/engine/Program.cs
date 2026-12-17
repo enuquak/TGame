@@ -59,7 +59,7 @@ try
     if (args is ["--router-ownership"])
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(TestTimeoutSeconds));
-        await RouterEntityRegistryChecks.RunAsync(timeout.Token);
+        await RouterEntityRegistryChecks.RunAsync(services.Log, timeout.Token);
         await RouterEntityRegistryTransportChecks.RunAsync(services, timeout.Token);
         return 0;
     }

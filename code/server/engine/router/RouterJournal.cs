@@ -16,6 +16,7 @@ internal sealed class RouterJournal : IDisposable
     private readonly string snapshotPath;
     private readonly FileStream directoryLock;
     private FileStream? activeLog;
+    private long? unconfirmedFrameStart;
 
     internal RouterJournal(string directory)
     {
@@ -54,18 +55,39 @@ internal sealed class RouterJournal : IDisposable
         return lastOperationId;
     }
 
+    // 刷盘失败时帧可能只写了一部分，也可能已完整写入。下一次应答前先退到最后一次确认的位置。
+    internal void DiscardFailedAppend()
+    {
+        if (unconfirmedFrameStart is not { } frameStart)
+        {
+            return;
+        }
+
+        var log = activeLog!;
+        log.SetLength(frameStart);
+        log.Position = frameStart;
+        log.Flush(flushToDisk: true);
+        unconfirmedFrameStart = null;
+    }
+
     internal void AppendAndFlush(RouterJournalEntry entry)
     {
-        WriteFrame(activeLog!, entry.ToByteArray());
-        activeLog!.Flush(flushToDisk: true);
+        var log = activeLog!;
+        var data = entry.ToByteArray();
+        unconfirmedFrameStart = log.Position;
+        WriteFrame(log, data);
+        log.Flush(flushToDisk: true);
+        unconfirmedFrameStart = null;
     }
 
     // 调用者持有归属表锁。已确认的提交都已刷盘，只需关闭原日志并切换写入目标。
     internal void StartNextLogSegment(long lastOperationId)
     {
-        activeLog!.Dispose();
+        // 新段创建失败时，旧段仍可安全追加。
+        var sealedLog = activeLog!;
         activeLog = OpenSegment(lastOperationId, FileMode.CreateNew);
         LastSegmentBoundary = lastOperationId;
+        sealedLog.Dispose();
     }
 
     // 同时只允许一次合并。最后一个日志段仍在写入，后台只读取它的文件名。
