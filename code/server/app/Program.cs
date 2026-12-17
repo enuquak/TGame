@@ -62,9 +62,12 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
     await zooKeeper.InitializeAsync();
 
     var node = app.Services.GetRequiredService<ServerNode>();
-    if (process.Type == ProcessType.RouterSvr)
+    long recoveredOperationId = 0;
+    if (process == RouterOptions.Instance)
     {
-        app.Services.GetRequiredService<EntityRouterRegistryManager>().Bind(node.Methods);
+        var registry = app.Services.GetRequiredService<EntityRouterRegistryManager>();
+        recoveredOperationId = registry.RestoreAndBind(node.Methods);
+        log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"Router 本地恢复完成，操作号 {recoveredOperationId}");
     }
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
@@ -84,7 +87,7 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         using (var registration = CancellationTokenSource.CreateLinkedTokenSource(stop))
         {
             registration.CancelAfter(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
-            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token);
+            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token, recoveredOperationId);
         }
 
         log.OpenServer(process);

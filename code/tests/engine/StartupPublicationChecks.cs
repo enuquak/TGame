@@ -1,5 +1,4 @@
 using System.Net;
-using Google.Protobuf.WellKnownTypes;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Microsoft.AspNetCore.Builder;
@@ -29,7 +28,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
         {
             var process = new ServerProcess(ProcessType.RouterSvr, 1);
             var node = new ServerNode(process, configuration, services.Startup, proxy, services.IdGenerator, services.Log);
-            var registry = new EntityRouterRegistryManager(proxy);
+            using var registry = new EntityRouterRegistryManager(proxy, configuration.Router, services.Log);
             registry.Bind(node.Methods);
             await using var app = await StartAsync(node, proxy, stop);
             using var channel = GrpcChannel.ForAddress(app.Urls.Single());
@@ -39,10 +38,12 @@ internal sealed class StartupPublicationChecks(TestServices services)
             await ExpectUnavailableAsync(client, scene.Name, stop);
             await proxy.RegisterProcessAsync(process, app.Urls.Single(), stop);
             var data = await owner.getDataAsync(PathFor(process)).WaitAsync(stop);
-            Check(data.Stat.getVersion() == 0 && System.Text.Encoding.UTF8.GetString(data.Data) == app.Urls.Single(),
-                "A process must publish its address in the initial create.");
-            await owner.createAsync(PathFor(persistent), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
-            await owner.createAsync(PathFor(scene), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            var published = ZooKeeperProxy.DecodePublication(process, data.Data, data.Stat.getCzxid());
+            Check(data.Stat.getVersion() == 0 && published.Address == app.Urls.Single() && published.RecoveredOperationId == 0,
+                "A process must publish its address and recovery position in the initial create.");
+            var address = System.Text.Encoding.UTF8.GetBytes(app.Urls.Single());
+            await owner.createAsync(PathFor(persistent), address, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT).WaitAsync(stop);
+            await owner.createAsync(PathFor(scene), address, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
 
             // 对端已有临时节点，首份快照发布前仍应拒绝握手。
             await ExpectUnavailableAsync(client, scene.Name, stop);
@@ -54,7 +55,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
             await ExpectUnavailableAsync(client, persistent.Name, stop);
 
             // 暂不拉取下一份快照，确认缓存未命中时不会回查 ZooKeeper。
-            await owner.createAsync(PathFor(late), data.Data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            await owner.createAsync(PathFor(late), address, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
             await ExpectUnavailableAsync(client, late.Name, stop);
             Check(await discovery.MoveNextAsync() && discovery.Current.ContainsKey(late),
                 "Discovery did not publish the new caller.");
@@ -64,21 +65,21 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
                     "A ready process rejected a caller after the snapshot refresh.");
 
-                var registration = new EntityRegistration { EntityId = "101", RegistrationId = "201" };
+                var registration = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
                 var request = RpcFrames.Request(registration, services.IdGenerator.GenId());
                 await connection.RequestStream.WriteAsync(request, stop);
                 Check(await connection.ResponseStream.MoveNext(stop), "Missing registration reply.");
-                PeerLink.ReadReply<Empty>(connection.ResponseStream.Current.Reply);
+                PeerLink.ReadReply<RspRegisterRouterEntity>(connection.ResponseStream.Current.Reply);
 
                 // 暂停发布下一份快照，确认查询不会绕过快照直接读取 ZooKeeper。
                 await owner.deleteAsync(PathFor(late)).WaitAsync(stop);
                 var peer = new PeerIdentity(late, discovery.Current[late].ZkNodeCreationId);
-                Check(registry.FindEntityRegistration(registration.EntityId, stop)?.Peer == peer,
-                    "The registration did not use the same snapshot as the handshake.");
+                var registered = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);
+                Check(registered?.Peer == peer, "The registration did not use the same snapshot as the handshake.");
                 Check(await discovery.MoveNextAsync() && !discovery.Current.ContainsKey(late),
                     "Discovery did not remove the caller.");
-                Check(registry.FindEntityRegistration(registration.EntityId, stop) is null,
-                    "The registration outlived its host in the refreshed snapshot.");
+                var expired = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);
+                Check(expired is null, "The registration outlived its host in the refreshed snapshot.");
             }
 
             await app.StopAsync(stop);

@@ -25,6 +25,7 @@ public sealed class ServerConfiguration
     public string RunDirectory { get; }
     public ServerLogLevel LoggingMinimumLevel { get; }
     public int LogicThreadQueueCapacity { get; }
+    public RouterOptions Router { get; }
     public MongoStorageSettings? Mongo { get; }
     public RedisStorageSettings? Redis { get; }
     public ZooKeeperOptions ZooKeeperOptions { get; }
@@ -43,6 +44,8 @@ public sealed class ServerConfiguration
         RunDirectory = document.RunDirectory;
         LoggingMinimumLevel = document.LoggingMinimumLevel;
         LogicThreadQueueCapacity = document.LogicThreadQueueCapacity;
+        Router = document.Router ?? throw new InvalidDataException("Invalid router configuration.");
+        Router.Validate();
         Mongo = document.Mongo;
         Redis = document.Redis;
         ZooKeeperOptions = document.ZooKeeperOptions;
@@ -356,6 +359,7 @@ public sealed class ServerConfiguration
 
         public ServerLogLevel LoggingMinimumLevel { get; init; } = ServerLogLevel.Info;
         public int LogicThreadQueueCapacity { get; init; } = DefaultLogicThreadQueueCapacity;
+        public RouterOptions Router { get; init; } = new();
 
         public Dictionary<string, int> Processes { get; init; } = new(StringComparer.Ordinal);
         public Dictionary<string, string[]> Connections { get; init; } = new(StringComparer.Ordinal);
@@ -368,5 +372,35 @@ public sealed class ServerConfiguration
             ConnectTimeoutMilliseconds = 0
         };
 
+    }
+}
+
+public sealed record RouterOptions
+{
+    public static readonly ServerProcess Instance = new(ProcessType.RouterSvr, 1);
+    public const int MaximumBatchSize = 1024;
+
+    public string DataDirectory { get; init; } = ".local/router/default";
+    public int SnapshotInterval { get; init; } = 100000;
+    public int HistoryCapacity { get; init; } = 4096;
+    public int MaxPendingCreations { get; init; } = 1024;
+    public int BatchSize { get; init; } = 128;
+    public int RetryMilliseconds { get; init; } = 250;
+    public int RecoveryJitterMilliseconds { get; init; } = 500;
+    public int MaxConcurrentRequests { get; init; } = 16;
+
+    internal void Validate()
+    {
+        if (string.IsNullOrWhiteSpace(DataDirectory) ||
+            SnapshotInterval <= 0 ||
+            HistoryCapacity <= 0 ||
+            MaxPendingCreations <= 0 ||
+            BatchSize is < 1 or > MaximumBatchSize ||
+            RetryMilliseconds <= 0 ||
+            RecoveryJitterMilliseconds < 0 ||
+            MaxConcurrentRequests <= 0)
+        {
+            throw new InvalidDataException("Invalid router configuration.");
+        }
     }
 }

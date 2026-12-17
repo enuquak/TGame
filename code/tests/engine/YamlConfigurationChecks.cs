@@ -36,6 +36,12 @@ internal static class YamlConfigurationChecks
             _ = new ServerConfiguration(entry);
             WriteEntry("logicThreadQueueCapacity: 0");
             ExpectInvalid(() => new ServerConfiguration(entry), "logicThreadQueueCapacity");
+            WriteEntry("router: {batchSize: 0}");
+            ExpectInvalid(() => new ServerConfiguration(entry), "router");
+            WriteEntry("router: {historyCapacity: 0}");
+            ExpectInvalid(() => new ServerConfiguration(entry), "router");
+            WriteEntry("router: {retryMilliseconds: -1}");
+            ExpectInvalid(() => new ServerConfiguration(entry), "router");
 
             WriteEntry("include: [first, second]");
             var configuration = new ServerConfiguration(entry);
