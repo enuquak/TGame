@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using System.Globalization;
 using System.Net;
 using System.Text;
 using System.Runtime.CompilerServices;
@@ -102,10 +103,11 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         }
     }
 
-    public async Task RegisterProcessAsync(ServerProcess process, string address, CancellationToken stop)
+    public async Task RegisterProcessAsync(ServerProcess process, string address, CancellationToken stop,
+        long recoveredOperationId = 0)
     {
         _ = process.ProcessId;
-        var endpoint = ValidateAddress(process, address);
+        var data = EncodePublication(process, address, recoveredOperationId);
         var client = Client;
         session.CheckActive();
         if (Interlocked.Exchange(ref claiming, 1) != 0)
@@ -116,7 +118,6 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         try
         {
             await EnsurePathAsync(options.DiscoveryRoot, stop).ConfigureAwait(false);
-            var data = Encoding.UTF8.GetBytes(endpoint);
             try
             {
                 await client.createAsync(ProcessPath(process), data, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL)
@@ -137,7 +138,7 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
             throw;
         }
 
-        log.Info(ServerLogEvents.ZkRegister, process.Role, detail: endpoint);
+        log.Info(ServerLogEvents.ZkRegister, process.Role, detail: address);
     }
 
     public async IAsyncEnumerable<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> WatchProcessesAsync(
@@ -217,22 +218,14 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
         {
             // 同时监听地址变化；父节点 Watch 只覆盖成员增删。
             var data = await Client.getDataAsync(ProcessPath(process), processChanges).WaitAsync(stop).ConfigureAwait(false);
-            var address = ValidateAddress(process, Encoding.UTF8.GetString(data.Data));
             if (data.Stat.getEphemeralOwner() == 0)
             {
                 throw new InvalidDataException($"Process {process.Name} must use an ephemeral node.");
             }
 
-            var zkNodeCreationId = data.Stat.getCzxid();
+            var peer = DecodePublication(process, data.Data, data.Stat.getCzxid());
             var previousPeer = processSnapshot?.GetValueOrDefault(process);
-            if (previousPeer is not null &&
-                previousPeer.Address == address &&
-                previousPeer.ZkNodeCreationId == zkNodeCreationId)
-            {
-                return previousPeer;
-            }
-
-            return new DiscoveredProcess(process, address, zkNodeCreationId);
+            return peer == previousPeer ? previousPeer : peer;
         }
         catch (KeeperException.NoNodeException)
         {
@@ -250,9 +243,46 @@ public sealed class ZooKeeperProxy : IAsyncDisposable
 
     private string ProcessPath(ServerProcess process) => $"{options.DiscoveryRoot}/{NodePrefix}{process.Name}";
 
+    // 单 Router 的临时节点在创建时一次写入两行。恢复点在这次占号期间保持不变。
+    internal static byte[] EncodePublication(ServerProcess process, string address, long recoveredOperationId)
+    {
+        var endpoint = ValidateAddress(process, address);
+        if (recoveredOperationId < 0 || (process != RouterOptions.Instance && recoveredOperationId != 0))
+        {
+            throw new ArgumentOutOfRangeException(nameof(recoveredOperationId));
+        }
+
+        if (process == RouterOptions.Instance)
+        {
+            endpoint += "\n" + recoveredOperationId.ToString(CultureInfo.InvariantCulture);
+        }
+
+        return Encoding.UTF8.GetBytes(endpoint);
+    }
+
+    internal static DiscoveredProcess DecodePublication(ServerProcess process, byte[] data, long creationId)
+    {
+        long recovered = 0;
+        var address = Encoding.UTF8.GetString(data);
+        if (process == RouterOptions.Instance)
+        {
+            var index = address.IndexOf('\n');
+            if (index < 0 || !long.TryParse(address.AsSpan(index + 1), NumberStyles.None, CultureInfo.InvariantCulture, out recovered))
+            {
+                throw new InvalidDataException("Invalid Router recovery position.");
+            }
+
+            address = address[..index];
+        }
+
+        return new DiscoveredProcess(process, ValidateAddress(process, address), creationId, recovered);
+    }
+
     private static string ValidateAddress(ServerProcess process, string address)
     {
-        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
+        if (address.Contains('\n') ||
+            address.Contains('\r') ||
+            !Uri.TryCreate(address, UriKind.Absolute, out var uri) ||
             uri.Host != IPAddress.Loopback.ToString() ||
             uri.Scheme != Uri.UriSchemeHttp ||
             uri.UserInfo.Length != 0 ||

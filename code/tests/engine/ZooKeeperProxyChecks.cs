@@ -119,13 +119,14 @@ internal static class ZooKeeperProxyChecks
                 }
             }
 
-            await owner.createAsync(path, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
+            var publication = ZooKeeperProxy.EncodePublication(Process, Address, 42);
+            await owner.createAsync(path, publication, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
             await using var duplicate = new ZooKeeperProxy(options, log);
             await duplicate.InitializeAsync(stop);
             await ExpectAsync<InvalidOperationException>(() => duplicate.RegisterProcessAsync(Process, ReplacementAddress, stop));
             Check(!duplicate.IsRegistered, "A duplicate registration switched channels.");
             var original = await owner.getDataAsync(path).WaitAsync(stop);
-            Check(Encoding.UTF8.GetString(original.Data) == Address, "Registration changed another process's address.");
+            Check(original.Data.SequenceEqual(publication), "Registration changed another process's publication.");
 
             var scenePath = options.DiscoveryRoot + "/server-" + scene.Name;
             await owner.createAsync(scenePath, Encoding.UTF8.GetBytes(Address), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL).WaitAsync(stop);
@@ -144,6 +145,7 @@ internal static class ZooKeeperProxyChecks
                 Check(ReferenceEquals(proxy.GetProcessSnapshot(), discovery.Current),
                     "Process lookups must use the published snapshot.");
                 var router = discovery.Current[Process];
+                Check(router.Address == Address && router.RecoveredOperationId == 42, "Lost Router recovery position.");
                 Check(ReferenceEquals(proxy.FindProcess(Process), router),
                     "Discovery and cache must share the same process record.");
                 Check(proxy.FindProcess(local) == null && proxy.FindProcess(scene) == null,

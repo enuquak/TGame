@@ -17,7 +17,7 @@ internal static class EntityRouterRegistryManagerChecks
         };
         var reads = 0;
         Action? onRead = null;
-        var registry = new EntityRouterRegistryManager(() =>
+        using var registry = new EntityRouterRegistryManager(() =>
         {
             reads++;
             onRead?.Invoke();

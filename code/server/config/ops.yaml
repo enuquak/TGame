@@ -6,6 +6,17 @@
 # 每个进程可等待执行的逻辑工作数，正在执行的一项不占队列容量。
 logicThreadQueueCapacity: 1024
 
+# 与每轮启动目录分开，补起时复用同一份数据。不同服组使用独立目录。
+router:
+  dataDirectory: .local/router/test
+  snapshotInterval: 100000
+  historyCapacity: 4096
+  maxPendingCreations: 1024
+  batchSize: 128
+  retryMilliseconds: 250
+  recoveryJitterMilliseconds: 500
+  maxConcurrentRequests: 16
+
 mongo:
   endpoint: "127.0.0.1:37017"
   databaseName: &mongoDatabase tgame_test

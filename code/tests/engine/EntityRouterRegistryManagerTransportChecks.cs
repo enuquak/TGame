@@ -1,4 +1,3 @@
-using Google.Protobuf.WellKnownTypes;
 using TGame;
 using TGame.Server.Engine;
 using TGame.Transport;
@@ -15,7 +14,7 @@ internal static class EntityRouterRegistryManagerTransportChecks
         {
             [host] = new(host, "http://127.0.0.1:12345", zkNodeCreationId)
         };
-        var registry = new EntityRouterRegistryManager(() => snapshot);
+        using var registry = new EntityRouterRegistryManager(() => snapshot);
         registry.Bind(node.Methods);
 
         var stream = new FrameStream();
@@ -27,16 +26,18 @@ internal static class EntityRouterRegistryManagerTransportChecks
             var registration = new EntityRegistration { EntityId = id, RegistrationId = "9223372036854775808" };
             stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
             var response = await stream.Output.Reader.ReadAsync(stop);
-            PeerLink.ReadReply<Empty>(response.Reply);
+            var registrationReceipt = PeerLink.ReadReply<EntityReceipt>(response.Reply);
             var expected = new EntityRegistrationInfo(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
-            if (response.Reply.RequestId != "2" || registry.FindEntityRegistration(id, stop) != expected)
+            if (response.Reply.RequestId != "2" ||
+                registrationReceipt.OperationId != 1 ||
+                registry.FindEntityRegistration(id, stop) != expected)
             {
                 throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
             }
 
             stream.Input.Writer.TryWrite(RpcFrames.Request(new EntityWithdrawal { EntityId = id, RegistrationId = registration.RegistrationId }, "3"));
-            PeerLink.ReadReply<Empty>((await stream.Output.Reader.ReadAsync(stop)).Reply);
-            if (registry.FindEntityRegistration(id, stop) is not null)
+            var withdrawalReceipt = PeerLink.ReadReply<EntityReceipt>((await stream.Output.Reader.ReadAsync(stop)).Reply);
+            if (withdrawalReceipt.OperationId != 2 || registry.FindEntityRegistration(id, stop) is not null)
             {
                 throw new Exception("The withdrawal did not reach the router.");
             }

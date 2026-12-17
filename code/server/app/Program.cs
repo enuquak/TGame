@@ -62,9 +62,13 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
     await zooKeeper.InitializeAsync();
 
     var node = app.Services.GetRequiredService<ServerNode>();
-    if (process.Type == ProcessType.RouterSvr)
+    long recoveredOperationId = 0;
+    EntityRouterRegistryManager? registry = null;
+    if (process == RouterOptions.Instance)
     {
-        app.Services.GetRequiredService<EntityRouterRegistryManager>().Bind(node.Methods);
+        registry = app.Services.GetRequiredService<EntityRouterRegistryManager>();
+        recoveredOperationId = registry.RestoreAndBind(node.Methods);
+        log.Info(ServerLogEvents.InitStepCompleted, role, detail: $"Router 本地恢复完成，操作号 {recoveredOperationId}");
     }
 
     log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: $"{nameof(ServerNode)} 节点创建完成");
@@ -84,7 +88,7 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         using (var registration = CancellationTokenSource.CreateLinkedTokenSource(stop))
         {
             registration.CancelAfter(TimeSpan.FromSeconds(RegistrationTimeoutSeconds));
-            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token);
+            await zooKeeper.RegisterProcessAsync(process, app.Urls.Single(), registration.Token, recoveredOperationId);
         }
 
         log.OpenServer(process);
@@ -94,6 +98,11 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
 
         workers.Add(SuperviseAsync(WatchZooKeeperSessionAsync(zooKeeper, stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "ZooKeeper 会话监控已启动");
+
+        if (registry is not null)
+        {
+            workers.Add(SuperviseAsync(registry.StorageFailure.WaitAsync(stop), lifetime));
+        }
 
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");

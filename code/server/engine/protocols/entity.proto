@@ -12,3 +12,28 @@ message EntityWithdrawal {
   string entity_id = 1;
   string registration_id = 2;
 }
+
+// 操作号表示 Router 已持久化的提交位置。同一批变更共用一个提交位置。
+message EntityReceipt {
+  int64 operation_id = 1;
+}
+
+message EntityChange {
+  string entity_id = 1;
+  string registration_id = 2;
+  bool withdraw = 3;
+}
+
+message EntityBatch {
+  repeated EntityChange changes = 1;
+  // 仅在本宿主的差量记录已被淘汰时使用，范围限定为该连接的进程及其占号。
+  bool reset_owner = 2;
+}
+
+// 仅用于本地日志，宿主身份由 Router 从连接填入。
+message RouterCommit {
+  int64 operation_id = 1;
+  string process = 2;
+  int64 zk_node_creation_id = 3;
+  EntityBatch batch = 4;
+}
