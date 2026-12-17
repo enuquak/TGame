@@ -7,7 +7,7 @@
 | 关注点 | 代码 |
 | --- | --- |
 | 启动顺序和停服 | [App 入口](../code/server/app/Program.cs) |
-| 本地恢复与落盘 | [RouterJournal](../code/server/engine/entities/RouterJournal.cs)、[归属表](../code/server/engine/entities/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/entities/EntityRouterRegistryManager.cs) |
+| 本地恢复与落盘 | [RouterJournal](../code/server/engine/router/RouterJournal.cs)、[归属表](../code/server/engine/router/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/router/EntityRouterRegistryManager.cs) |
 | 进程发布与连接 | [ZooKeeperProxy](../code/server/engine/ZooKeeperProxy.cs)、[ServerNode](../code/server/engine/ServerNode.cs) |
 | 宿主的创建、销毁与补发 | [EntityManager.Registration](../code/server/engine/entities/EntityManager.Registration.cs)、[协议](../code/server/engine/protocols/entity.proto) |
 | 离线故障用例 | [RouterRecoveryChecks](../code/tests/engine/RouterRecoveryChecks.cs) |
