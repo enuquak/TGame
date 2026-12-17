@@ -7,7 +7,8 @@
 | 关注点 | 代码 |
 | --- | --- |
 | 启动顺序和停服 | [App 入口](../code/server/app/Program.cs) |
-| 本地恢复与落盘 | [RouterJournal](../code/server/engine/router/RouterJournal.cs)、[归属表](../code/server/engine/router/RouterOwnershipTable.cs)、[归属管理](../code/server/engine/router/RouterEntityRegistry.cs) |
+| 请求与写入 | [RouterEntityRegistry](../code/server/engine/router/RouterEntityRegistry.cs)、[RouterRegistrationWriter](../code/server/engine/router/RouterRegistrationWriter.cs) |
+| 本地恢复与落盘 | [RouterJournal](../code/server/engine/router/RouterJournal.cs)、[归属表](../code/server/engine/router/RouterOwnershipTable.cs) |
 | 进程发布与连接 | [ZooKeeperProxy](../code/server/engine/ZooKeeperProxy.cs)、[ServerNode](../code/server/engine/ServerNode.cs) |
 | 宿主的创建、销毁与补发 | [EntityManager.Registration](../code/server/engine/entities/EntityManager.Registration.cs)、[协议](../code/server/engine/protocols/entity.proto) |
 | 离线故障用例 | [RouterRecoveryChecks](../code/tests/engine/RouterRecoveryChecks.cs) |
@@ -66,14 +67,16 @@
 
 创建在收到确认后才进入本地活动表。断线时可以排队并通过调用方的取消令牌结束等待。取消已发出的创建时，宿主用原登记号补撤销。销毁会先移出活动表，调用方取消等待后，宿主仍保留撤销。宿主自身重启会失去内存队列，Router 查归属时用 ZK 当前快照校验原宿主的占号，过期归属不能被同名新进程继承。
 
-## 后台快照
+## 写入线程与后台快照
+
+宿主逻辑线程维护实体和重试队列，异步等待 Router 应答。Router 连接处理函数将请求交给 `RouterRegistrationWriter`，第一条请求到达时启动一条专用线程。登记校验、WAL 追加和刷盘、更新在线归属、分配操作号都按队列顺序执行。查询发现宿主已经失效时也会写入撤销日志，因此查询走同一队列。排队时被取消的请求跳过执行。已经开始写入的请求即使丢失回执，宿主也可以用原登记号重试。
 
 1. 每个有效批次写入当前日志并刷盘后才能确认。距上次切段达到 `snapshotInterval` 时，写入线程在锁内切换到新日志，把切段位置和当时的只读 ZK 进程快照交给后台任务。
 2. 例如在操作 100000 处切段，后续提交从 100001 起写入 `ownership.100000.wal`。后台仅回放上一份快照和已封存的日志段，在独立归属表中过滤失效宿主。它不读取正在追加的日志，也不复制在线归属表。
 3. 后台写入临时文件、刷盘并在同目录原子替换快照，之后删除已合并的日志段。最后分批核对失效登记，只有宿主占号和登记号都未变化的在线记录才会被清理。
 4. 同时只运行一个合并任务。合并期间再次达到阈值时，后续写入继续使用当前段，任务结束后的下一次有效提交再触发切段。正常停服会等后台工作结束，再释放目录锁。
 
-查询和写入无需等待整份快照生成。切段仍包含关闭、创建文件的短操作，每次有效提交仍同步刷盘。后台回放需要额外内存和磁盘带宽，实际延迟取决于负载和存储设备。
+查询和写入无需等待整份快照生成。单个批次同步刷盘或切段耗时较长时，后续请求会排队，宿主逻辑线程和 Router 的连接处理线程可以继续调度。后台回放需要额外内存和磁盘带宽，实际延迟取决于负载和存储设备。
 
 ## 文件与故障边界
 

@@ -8,12 +8,11 @@ public sealed class RouterEntityRegistry : IDisposable
     private readonly RouterOwnershipTable ownership = new();
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
     private readonly RouterOptions options;
-    private readonly SemaphoreSlim writer = new(1, 1);
+    private readonly RouterRegistrationWriter writer;
     private readonly GameLog log;
     private bool walFailureReported;
     private RouterJournal? journal;
     private long lastAppliedOperationId;
-    private int inFlightRequests;
 
     public RouterEntityRegistry(ZooKeeperProxy zooKeeper, GameLog log, RouterOptions options)
         : this(zooKeeper.GetProcessSnapshot, log, options)
@@ -28,6 +27,7 @@ public sealed class RouterEntityRegistry : IDisposable
         this.log = log;
         this.getProcessSnapshot = getProcessSnapshot;
         this.options = options ?? new RouterOptions();
+        writer = new RouterRegistrationWriter(this.options);
     }
 
     internal Task SnapshotTask { get; private set; } = Task.CompletedTask;
@@ -56,42 +56,12 @@ public sealed class RouterEntityRegistry : IDisposable
 
     internal void Bind(PeerRpcMethods methods)
     {
-        methods.Bind<ReqRegisterRouterEntity, RspRouterEntityRegistration>((host, request, stop) =>
-            SubmitRegistrationAsync(() => RegisterEntity(host, request, stop), stop));
-        methods.Bind<ReqCancelRegisterRouterEntity, RspRouterEntityRegistration>((host, request, stop) =>
-            SubmitRegistrationAsync(() => CancelEntityRegistration(host, request, stop), stop));
-        methods.Bind<ReqBatchChangeRouterEntities, RspRouterEntityRegistration>((host, request, stop) =>
-            SubmitRegistrationAsync(() => ApplyRegistrationBatch(host, request, stop), stop));
+        methods.Bind<ReqRegisterRouterEntity, RspRouterEntityRegistration>(RegisterEntityAsync);
+        methods.Bind<ReqCancelRegisterRouterEntity, RspRouterEntityRegistration>(CancelEntityRegistrationAsync);
+        methods.Bind<ReqBatchChangeRouterEntities, RspRouterEntityRegistration>(ApplyRegistrationBatchAsync);
     }
 
-    private async Task<RspRouterEntityRegistration> SubmitRegistrationAsync(Func<RspRouterEntityRegistration> applyChanges, CancellationToken stop)
-    {
-        var admitted = Interlocked.Increment(ref inFlightRequests);
-        try
-        {
-            if (admitted > options.MaxConcurrentRequests)
-            {
-                throw new RpcException(new Status(StatusCode.ResourceExhausted, "Router is busy."));
-            }
-
-            // 单写者刷盘。其余连接异步等待，不占用处理网络读写的线程。
-            await writer.WaitAsync(stop);
-            try
-            {
-                return applyChanges();
-            }
-            finally
-            {
-                writer.Release();
-            }
-        }
-        finally
-        {
-            Interlocked.Decrement(ref inFlightRequests);
-        }
-    }
-
-    internal RspRouterEntityRegistration RegisterEntity(
+    internal Task<RspRouterEntityRegistration> RegisterEntityAsync(
         PeerIdentity host,
         ReqRegisterRouterEntity request,
         CancellationToken stop)
@@ -104,10 +74,10 @@ public sealed class RouterEntityRegistry : IDisposable
         };
 
         var batch = new ReqBatchChangeRouterEntities { Changes = { change } };
-        return ApplyRegistrationBatch(host, batch, stop);
+        return ApplyRegistrationBatchAsync(host, batch, stop);
     }
 
-    internal RspRouterEntityRegistration CancelEntityRegistration(
+    internal Task<RspRouterEntityRegistration> CancelEntityRegistrationAsync(
         PeerIdentity host,
         ReqCancelRegisterRouterEntity request,
         CancellationToken stop)
@@ -120,10 +90,18 @@ public sealed class RouterEntityRegistry : IDisposable
         };
 
         var batch = new ReqBatchChangeRouterEntities { Changes = { change } };
-        return ApplyRegistrationBatch(host, batch, stop);
+        return ApplyRegistrationBatchAsync(host, batch, stop);
     }
 
-    internal RspRouterEntityRegistration ApplyRegistrationBatch(
+    internal Task<RspRouterEntityRegistration> ApplyRegistrationBatchAsync(
+        PeerIdentity host,
+        ReqBatchChangeRouterEntities request,
+        CancellationToken stop)
+    {
+        return writer.EnqueueAsync(() => ApplyRegistrationBatch(host, request, stop), stop);
+    }
+
+    private RspRouterEntityRegistration ApplyRegistrationBatch(
         PeerIdentity host,
         ReqBatchChangeRouterEntities request,
         CancellationToken stop)
@@ -139,7 +117,13 @@ public sealed class RouterEntityRegistry : IDisposable
         }
     }
 
-    internal RouterEntityRegistration? FindEntityRegistration(string entityId, CancellationToken stop)
+    internal Task<RouterEntityRegistration?> FindEntityRegistrationAsync(string entityId, CancellationToken stop)
+    {
+        // 查询发现宿主失效时也要写撤销日志，和登记共用同一写入顺序。
+        return writer.EnqueueAsync(() => FindCurrentRegistration(entityId, stop), stop);
+    }
+
+    private RouterEntityRegistration? FindCurrentRegistration(string entityId, CancellationToken stop)
     {
         RouterOwnershipTable.ValidateId(entityId, nameof(entityId));
         lock (ownership)
@@ -299,9 +283,9 @@ public sealed class RouterEntityRegistry : IDisposable
 
     public void Dispose()
     {
-        // 目录锁必须覆盖后台替换快照和清理旧日志的整个过程。
-        SnapshotTask.GetAwaiter().GetResult();
+        // 最后一批写入也可能触发快照，先排空写入，再等待快照并释放目录锁。
         writer.Dispose();
+        SnapshotTask.GetAwaiter().GetResult();
         journal?.Dispose();
     }
 }

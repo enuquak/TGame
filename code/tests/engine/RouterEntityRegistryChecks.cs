@@ -26,26 +26,35 @@ internal static class RouterEntityRegistryChecks
 
         var first = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
         var next = new ReqRegisterRouterEntity { EntityId = first.EntityId, RegistrationId = "202" };
-        var removeFirst = new ReqCancelRegisterRouterEntity { EntityId = first.EntityId, RegistrationId = first.RegistrationId };
-        var removeNext = new ReqCancelRegisterRouterEntity { EntityId = next.EntityId, RegistrationId = next.RegistrationId };
+        var removeFirst = new ReqCancelRegisterRouterEntity
+        {
+            EntityId = first.EntityId,
+            RegistrationId = first.RegistrationId
+        };
+        var removeNext = new ReqCancelRegisterRouterEntity
+        {
+            EntityId = next.EntityId,
+            RegistrationId = next.RegistrationId
+        };
 
-        ExpectStatus(StatusCode.InvalidArgument, () => registry.RegisterEntity(host, new ReqRegisterRouterEntity(), stop));
-        registry.RegisterEntity(host, first, stop);
-        registry.RegisterEntity(host with { }, first.Clone(), stop);
+        var invalid = new ReqRegisterRouterEntity();
+        await ExpectStatusAsync(StatusCode.InvalidArgument, () => registry.RegisterEntityAsync(host, invalid, stop));
+        await registry.RegisterEntityAsync(host, first, stop);
+        await registry.RegisterEntityAsync(host with { }, first.Clone(), stop);
         var readsBeforeConflict = reads;
-        ExpectStatus(StatusCode.AlreadyExists, () => registry.RegisterEntity(other, first, stop));
+        await ExpectStatusAsync(StatusCode.AlreadyExists, () => registry.RegisterEntityAsync(other, first, stop));
         if (reads != readsBeforeConflict + 1)
         {
             throw new Exception("The caller and the existing owner must be checked against one process snapshot.");
         }
 
-        ExpectStatus(StatusCode.AlreadyExists, () => registry.RegisterEntity(host, next, stop));
-        registry.CancelEntityRegistration(other, removeFirst, stop);
+        await ExpectStatusAsync(StatusCode.AlreadyExists, () => registry.RegisterEntityAsync(host, next, stop));
+        await registry.CancelEntityRegistrationAsync(other, removeFirst, stop);
         using var cancelRead = CancellationTokenSource.CreateLinkedTokenSource(stop);
         onRead = cancelRead.Cancel;
         try
         {
-            registry.CancelEntityRegistration(host, removeFirst, cancelRead.Token);
+            await registry.CancelEntityRegistrationAsync(host, removeFirst, cancelRead.Token);
             throw new Exception("Withdrawal succeeded after cancellation during the snapshot read.");
         }
         catch (OperationCanceledException error) when (error.CancellationToken == cancelRead.Token)
@@ -54,36 +63,36 @@ internal static class RouterEntityRegistryChecks
 
         // 无法读取快照时不能把宿主当作已退出，也不能允许其他进程接管。
         onRead = () => throw new InvalidOperationException("Process discovery is unavailable.");
-        ExpectStatus(StatusCode.Unavailable, () => registry.FindEntityRegistration(first.EntityId, stop));
-        ExpectStatus(StatusCode.Unavailable, () => registry.RegisterEntity(other, first, stop));
-        ExpectStatus(StatusCode.Unavailable, () => registry.CancelEntityRegistration(host, removeFirst, stop));
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.FindEntityRegistrationAsync(first.EntityId, stop));
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.RegisterEntityAsync(other, first, stop));
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.CancelEntityRegistrationAsync(host, removeFirst, stop));
         onRead = null;
 
-        ExpectRegisteredHost(host);
-        registry.CancelEntityRegistration(host, removeFirst, stop);
-        registry.CancelEntityRegistration(host, removeFirst, stop);
-        ExpectRegisteredHost(null);
-        registry.RegisterEntity(host, next, stop);
-        registry.CancelEntityRegistration(host, removeFirst, stop);
-        ExpectRegisteredHost(host);
+        await ExpectRegisteredHostAsync(host);
+        await registry.CancelEntityRegistrationAsync(host, removeFirst, stop);
+        await registry.CancelEntityRegistrationAsync(host, removeFirst, stop);
+        await ExpectRegisteredHostAsync(null);
+        await registry.RegisterEntityAsync(host, next, stop);
+        await registry.CancelEntityRegistrationAsync(host, removeFirst, stop);
+        await ExpectRegisteredHostAsync(host);
 
         await CheckConcurrentRegistrationAsync(registry, host, other, stop);
         snapshot[host.Process] = snapshot[host.Process] with { Address = "http://127.0.0.1:12347" };
-        ExpectRegisteredHost(host);
+        await ExpectRegisteredHostAsync(host);
         snapshot[host.Process] = snapshot[host.Process] with { ZkNodeCreationId = restarted.ZkNodeCreationId };
-        registry.RegisterEntity(restarted, next, stop);
-        ExpectStatus(StatusCode.Unavailable, () => registry.RegisterEntity(host, next, stop));
-        ExpectStatus(StatusCode.Unavailable, () => registry.CancelEntityRegistration(host, removeNext, stop));
-        ExpectRegisteredHost(restarted);
+        await registry.RegisterEntityAsync(restarted, next, stop);
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.RegisterEntityAsync(host, next, stop));
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.CancelEntityRegistrationAsync(host, removeNext, stop));
+        await ExpectRegisteredHostAsync(restarted);
 
         snapshot.Remove(host.Process);
-        ExpectStatus(StatusCode.Unavailable, () => registry.RegisterEntity(restarted, next, stop));
-        registry.RegisterEntity(other, first, stop);
-        ExpectRegisteredHost(other);
+        await ExpectStatusAsync(StatusCode.Unavailable, () => registry.RegisterEntityAsync(restarted, next, stop));
+        await registry.RegisterEntityAsync(other, first, stop);
+        await ExpectRegisteredHostAsync(other);
         snapshot.Remove(other.Process);
-        ExpectRegisteredHost(null);
+        await ExpectRegisteredHostAsync(null);
         var readsAfterExpiry = reads;
-        ExpectRegisteredHost(null);
+        await ExpectRegisteredHostAsync(null);
         if (reads != readsAfterExpiry)
         {
             throw new Exception("Resolving an expired entry left its registration in the registry.");
@@ -91,9 +100,10 @@ internal static class RouterEntityRegistryChecks
 
         Console.WriteLine("PASS E04 router registration, shared snapshot, takeover, expiry, concurrency and cancellation.");
 
-        void ExpectRegisteredHost(PeerIdentity? expected)
+        async Task ExpectRegisteredHostAsync(PeerIdentity? expected)
         {
-            var actual = registry.FindEntityRegistration(first.EntityId, stop)?.Peer;
+            var registration = await registry.FindEntityRegistrationAsync(first.EntityId, stop);
+            var actual = registration?.Peer;
             if (actual != expected)
             {
                 throw new Exception($"Expected entity owner [{expected}], got [{actual}].");
@@ -111,7 +121,8 @@ internal static class RouterEntityRegistryChecks
         start.SetResult();
         var results = await Task.WhenAll(first, second);
         var winner = results.Single(peer => peer is not null);
-        if (registry.FindEntityRegistration(request.EntityId, stop)?.Peer != winner)
+        var registration = await registry.FindEntityRegistrationAsync(request.EntityId, stop);
+        if (registration?.Peer != winner)
         {
             throw new Exception("Concurrent registration lost the successful caller.");
         }
@@ -121,7 +132,7 @@ internal static class RouterEntityRegistryChecks
             await start.Task.WaitAsync(stop);
             try
             {
-                registry.RegisterEntity(peer, request, stop);
+                await registry.RegisterEntityAsync(peer, request, stop);
                 return peer;
             }
             catch (RpcException error) when (error.StatusCode == StatusCode.AlreadyExists)
@@ -131,11 +142,11 @@ internal static class RouterEntityRegistryChecks
         }
     }
 
-    private static void ExpectStatus(StatusCode expected, Action operation)
+    private static async Task ExpectStatusAsync(StatusCode expected, Func<Task> operation)
     {
         try
         {
-            operation();
+            await operation();
         }
         catch (RpcException error) when (error.StatusCode == expected)
         {

@@ -26,20 +26,27 @@ internal static class RouterEntityRegistryTransportChecks
             var registration = new ReqRegisterRouterEntity { EntityId = id, RegistrationId = "9223372036854775808" };
             stream.Input.Writer.TryWrite(RpcFrames.Request(registration, "2"));
             var response = await stream.Output.Reader.ReadAsync(stop);
-            var registrationReceipt = PeerLink.ReadReply<RspRouterEntityRegistration>(response.Reply);
-            var expected = new RouterEntityRegistration(new PeerIdentity(host, zkNodeCreationId), registration.RegistrationId);
+            var registrationResponse = PeerLink.ReadReply<RspRouterEntityRegistration>(response.Reply);
+            var hostIdentity = new PeerIdentity(host, zkNodeCreationId);
+            var expected = new RouterEntityRegistration(hostIdentity, registration.RegistrationId);
+            var actual = await registry.FindEntityRegistrationAsync(id, stop);
             if (response.Reply.RequestId != "2" ||
-                registrationReceipt.OperationId != 1 ||
-                registry.FindEntityRegistration(id, stop) != expected)
+                registrationResponse.OperationId != 1 ||
+                actual != expected)
             {
                 throw new Exception("The transport lost the registering peer or its ZooKeeper node creation ID.");
             }
 
-            var cancellation = new ReqCancelRegisterRouterEntity { EntityId = id, RegistrationId = registration.RegistrationId };
+            var cancellation = new ReqCancelRegisterRouterEntity
+            {
+                EntityId = id,
+                RegistrationId = registration.RegistrationId
+            };
             stream.Input.Writer.TryWrite(RpcFrames.Request(cancellation, "3"));
             var cancellationReply = await stream.Output.Reader.ReadAsync(stop);
             var cancellationResponse = PeerLink.ReadReply<RspRouterEntityRegistration>(cancellationReply.Reply);
-            if (cancellationResponse.OperationId != 2 || registry.FindEntityRegistration(id, stop) is not null)
+            var afterCancellation = await registry.FindEntityRegistrationAsync(id, stop);
+            if (cancellationResponse.OperationId != 2 || afterCancellation is not null)
             {
                 throw new Exception("The withdrawal did not reach the router.");
             }

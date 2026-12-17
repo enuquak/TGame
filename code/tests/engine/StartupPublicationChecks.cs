@@ -74,12 +74,12 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 // 暂停发布下一份快照，确认查询不会绕过快照直接读取 ZooKeeper。
                 await owner.deleteAsync(PathFor(late)).WaitAsync(stop);
                 var peer = new PeerIdentity(late, discovery.Current[late].ZkNodeCreationId);
-                Check(registry.FindEntityRegistration(registration.EntityId, stop)?.Peer == peer,
-                    "The registration did not use the same snapshot as the handshake.");
+                var registered = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);
+                Check(registered?.Peer == peer, "The registration did not use the same snapshot as the handshake.");
                 Check(await discovery.MoveNextAsync() && !discovery.Current.ContainsKey(late),
                     "Discovery did not remove the caller.");
-                Check(registry.FindEntityRegistration(registration.EntityId, stop) is null,
-                    "The registration outlived its host in the refreshed snapshot.");
+                var expired = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);
+                Check(expired is null, "The registration outlived its host in the refreshed snapshot.");
             }
 
             await app.StopAsync(stop);
