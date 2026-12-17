@@ -5,14 +5,14 @@ namespace TGame.Server.Engine;
 
 public sealed class RouterEntityRegistry : IDisposable
 {
-    private readonly RouterOwnershipTable table = new();
+    private readonly RouterOwnershipTable ownership = new();
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
     private readonly RouterOptions options;
     private readonly SemaphoreSlim writer = new(1, 1);
     private readonly TaskCompletionSource storageFailure = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private RouterJournal? journal;
-    private long operationId;
-    private int requests;
+    private long lastAppliedOperationId;
+    private int inFlightRequests;
 
     public RouterEntityRegistry(ZooKeeperProxy zooKeeper, RouterOptions options)
         : this(zooKeeper.GetProcessSnapshot, options)
@@ -26,44 +26,44 @@ public sealed class RouterEntityRegistry : IDisposable
         this.options = options ?? new RouterOptions();
     }
 
-    internal Task Checkpoint { get; private set; } = Task.CompletedTask;
+    internal Task SnapshotTask { get; private set; } = Task.CompletedTask;
     public Task StorageFailure => storageFailure.Task;
 
     public long RestoreAndBind(PeerRpcMethods methods)
     {
-        var recovered = Restore();
+        var recoveredOperationId = Restore();
         Bind(methods);
-        return recovered;
+        return recoveredOperationId;
     }
 
     internal long Restore()
     {
-        lock (table)
+        lock (ownership)
         {
-            if (journal is not null || operationId != 0)
+            if (journal is not null || lastAppliedOperationId != 0)
             {
                 throw new InvalidOperationException("Router recovery must run once, before binding.");
             }
 
             journal = new RouterJournal(options.DataDirectory);
-            operationId = journal.Restore(table.Replay);
-            return operationId;
+            lastAppliedOperationId = journal.RestoreInto(ownership);
+            return lastAppliedOperationId;
         }
     }
 
     internal void Bind(PeerRpcMethods methods)
     {
-        methods.Bind<ReqRegisterRouterEntity, RspRouterEntityRegistration>((peer, request, stop) =>
-            SubmitAsync(() => RegisterEntity(peer, request, stop), stop));
-        methods.Bind<ReqCancelRegisterRouterEntity, RspRouterEntityRegistration>((peer, request, stop) =>
-            SubmitAsync(() => CancelEntityRegistration(peer, request, stop), stop));
-        methods.Bind<ReqBatchChangeRouterEntities, RspRouterEntityRegistration>((peer, request, stop) =>
-            SubmitAsync(() => ApplyRegistrationBatch(peer, request, stop), stop));
+        methods.Bind<ReqRegisterRouterEntity, RspRouterEntityRegistration>((host, request, stop) =>
+            SubmitRegistrationAsync(() => RegisterEntity(host, request, stop), stop));
+        methods.Bind<ReqCancelRegisterRouterEntity, RspRouterEntityRegistration>((host, request, stop) =>
+            SubmitRegistrationAsync(() => CancelEntityRegistration(host, request, stop), stop));
+        methods.Bind<ReqBatchChangeRouterEntities, RspRouterEntityRegistration>((host, request, stop) =>
+            SubmitRegistrationAsync(() => ApplyRegistrationBatch(host, request, stop), stop));
     }
 
-    private async Task<RspRouterEntityRegistration> SubmitAsync(Func<RspRouterEntityRegistration> applyChanges, CancellationToken stop)
+    private async Task<RspRouterEntityRegistration> SubmitRegistrationAsync(Func<RspRouterEntityRegistration> applyChanges, CancellationToken stop)
     {
-        var admitted = Interlocked.Increment(ref requests);
+        var admitted = Interlocked.Increment(ref inFlightRequests);
         try
         {
             if (admitted > options.MaxConcurrentRequests)
@@ -84,11 +84,14 @@ public sealed class RouterEntityRegistry : IDisposable
         }
         finally
         {
-            Interlocked.Decrement(ref requests);
+            Interlocked.Decrement(ref inFlightRequests);
         }
     }
 
-    internal RspRouterEntityRegistration RegisterEntity(PeerIdentity peer, ReqRegisterRouterEntity request, CancellationToken stop)
+    internal RspRouterEntityRegistration RegisterEntity(
+        PeerIdentity host,
+        ReqRegisterRouterEntity request,
+        CancellationToken stop)
     {
         var change = new RouterEntityChange
         {
@@ -96,10 +99,15 @@ public sealed class RouterEntityRegistry : IDisposable
             RegistrationId = request.RegistrationId,
             ChangeType = RouterEntityChangeType.Register
         };
-        return ApplyRegistrationBatch(peer, new ReqBatchChangeRouterEntities { Changes = { change } }, stop);
+
+        var batch = new ReqBatchChangeRouterEntities { Changes = { change } };
+        return ApplyRegistrationBatch(host, batch, stop);
     }
 
-    internal RspRouterEntityRegistration CancelEntityRegistration(PeerIdentity peer, ReqCancelRegisterRouterEntity request, CancellationToken stop)
+    internal RspRouterEntityRegistration CancelEntityRegistration(
+        PeerIdentity host,
+        ReqCancelRegisterRouterEntity request,
+        CancellationToken stop)
     {
         var change = new RouterEntityChange
         {
@@ -107,101 +115,79 @@ public sealed class RouterEntityRegistry : IDisposable
             RegistrationId = request.RegistrationId,
             ChangeType = RouterEntityChangeType.CancelRegister
         };
-        return ApplyRegistrationBatch(peer, new ReqBatchChangeRouterEntities { Changes = { change } }, stop);
+
+        var batch = new ReqBatchChangeRouterEntities { Changes = { change } };
+        return ApplyRegistrationBatch(host, batch, stop);
     }
 
-    internal RspRouterEntityRegistration ApplyRegistrationBatch(PeerIdentity peer, ReqBatchChangeRouterEntities request, CancellationToken stop)
+    internal RspRouterEntityRegistration ApplyRegistrationBatch(
+        PeerIdentity host,
+        ReqBatchChangeRouterEntities request,
+        CancellationToken stop)
     {
         RouterOwnershipTable.ValidateBatch(request, options.BatchSize);
-        lock (table)
+        lock (ownership)
         {
-            // 整批使用同一份进程快照。先排除冲突，避免失败的请求只生效一半。
-            var snapshot = RequireCurrent(peer, stop);
-            var batch = new ReqBatchChangeRouterEntities { ClearHostRegistrations = request.ClearHostRegistrations && table.HasRegistrations(peer) };
-            foreach (var change in request.Changes)
+            var processes = GetProcessesForCurrentHost(host, stop);
+            var changes = ownership.SelectEffectiveChanges(host, request, processes);
+            if (changes.ClearHostRegistrations || changes.Changes.Count > 0)
             {
-                var current = table.Find(change.EntityId);
-                var matches = current?.Peer == peer && current.RegistrationId == change.RegistrationId;
-                if (change.ChangeType == RouterEntityChangeType.CancelRegister)
-                {
-                    if (!matches)
-                    {
-                        continue;
-                    }
-                }
-                else if (matches)
-                {
-                    continue;
-                }
-                else if (current is not null && RouterOwnershipTable.IsCurrent(current.Peer, snapshot))
-                {
-                    throw new RpcException(new Status(StatusCode.AlreadyExists,
-                        $"Entity {change.EntityId} already has a live registration."));
-                }
-
-                // 日志只写入已校验的字段，避免把请求中未知的 protobuf 字段带入持久化文件。
-                batch.Changes.Add(new RouterEntityChange
-                {
-                    EntityId = change.EntityId,
-                    RegistrationId = change.RegistrationId,
-                    ChangeType = change.ChangeType
-                });
+                PersistRegistrationChanges(host, changes, processes);
             }
 
-            if (batch.ClearHostRegistrations || batch.Changes.Count != 0)
-            {
-                Persist(peer, batch, snapshot);
-            }
-
-            return new RspRouterEntityRegistration { OperationId = operationId };
+            return new RspRouterEntityRegistration { OperationId = lastAppliedOperationId };
         }
     }
 
-    internal RouterEntityRegistration? FindEntityRegistration(string id, CancellationToken stop)
+    internal RouterEntityRegistration? FindEntityRegistration(string entityId, CancellationToken stop)
     {
-        RouterOwnershipTable.ValidateId(id, nameof(id));
-        lock (table)
+        RouterOwnershipTable.ValidateId(entityId, nameof(entityId));
+        lock (ownership)
         {
             stop.ThrowIfCancellationRequested();
             EnsureAvailable();
-            var registration = table.Find(id);
+            var registration = ownership.Find(entityId);
             if (registration is null)
             {
                 return null;
             }
 
-            var snapshot = ReadProcessSnapshot(stop);
-            if (RouterOwnershipTable.IsCurrent(registration.Peer, snapshot))
+            var processes = ReadProcessSnapshot(stop);
+            if (RouterOwnershipTable.HasCurrentClaim(registration.Peer, processes))
             {
                 return registration;
             }
 
             var expired = new RouterEntityChange
             {
-                EntityId = id,
+                EntityId = entityId,
                 RegistrationId = registration.RegistrationId,
                 ChangeType = RouterEntityChangeType.CancelRegister
             };
-            Persist(registration.Peer, new ReqBatchChangeRouterEntities { Changes = { expired } }, snapshot);
+            var cancellation = new ReqBatchChangeRouterEntities { Changes = { expired } };
+            PersistRegistrationChanges(registration.Peer, cancellation, processes);
             return null;
         }
     }
 
-    private void Persist(PeerIdentity peer, ReqBatchChangeRouterEntities batch, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> snapshot)
+    private void PersistRegistrationChanges(
+        PeerIdentity host,
+        ReqBatchChangeRouterEntities batch,
+        IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
         try
         {
-            var next = checked(operationId + 1);
-            journal?.Append(RouterOwnershipTable.CreateJournalEntry(peer, batch, next));
-            table.Apply(peer, batch);
-            operationId = next;
-
-            // 上一次合并期间的变更继续写入当前日志。完成后若达到阈值，下一次提交就切段。
-            if (journal is { } storage && Checkpoint.IsCompleted && next - storage.LastCut >= options.SnapshotInterval)
+            var nextOperationId = checked(lastAppliedOperationId + 1);
+            if (journal is not null)
             {
-                storage.Rotate(next);
-                Checkpoint = Task.Run(() => Compact(storage, next, snapshot));
+                var entry = RouterOwnershipTable.CreateJournalEntry(host, batch, nextOperationId);
+                journal.AppendAndFlush(entry);
             }
+
+            ownership.ApplyChanges(host, batch);
+            lastAppliedOperationId = nextOperationId;
+
+            StartSnapshotIfDue(processes);
         }
         catch (Exception error)
         {
@@ -211,19 +197,42 @@ public sealed class RouterEntityRegistry : IDisposable
         }
     }
 
-    private void Compact(RouterJournal storage, long through, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
+    private void StartSnapshotIfDue(IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
+    {
+        if (journal is null || !SnapshotTask.IsCompleted)
+        {
+            return;
+        }
+
+        var operationsSinceLastCut = lastAppliedOperationId - journal.LastSegmentBoundary;
+        if (operationsSinceLastCut < options.SnapshotInterval)
+        {
+            return;
+        }
+
+        // 固定切段位置，之后的提交只写入新段。
+        var snapshotOperationId = lastAppliedOperationId;
+        journal.StartNextLogSegment(snapshotOperationId);
+        SnapshotTask = Task.Run(() => BuildSnapshot(journal, snapshotOperationId, processes));
+    }
+
+    private void BuildSnapshot(
+        RouterJournal storage,
+        long snapshotOperationId,
+        IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
         try
         {
-            var expired = storage.Compact(through, processes);
+            var expiredRegistrations = storage.MergeSealedSegments(snapshotOperationId, processes);
+
             // 新快照已经发布。分批清理失效的在线记录，不能误删切段后接管的新宿主。
-            foreach (var batch in expired.Chunk(options.BatchSize))
+            foreach (var batch in expiredRegistrations.Chunk(options.BatchSize))
             {
-                lock (table)
+                lock (ownership)
                 {
-                    foreach (var (id, old) in batch)
+                    foreach (var (entityId, previousRegistration) in batch)
                     {
-                        table.RemoveIfUnchanged(id, old);
+                        ownership.RemoveExpiredRegistrationIfUnchanged(entityId, previousRegistration);
                     }
                 }
             }
@@ -242,26 +251,26 @@ public sealed class RouterEntityRegistry : IDisposable
         }
     }
 
-    private IReadOnlyDictionary<ServerProcess, DiscoveredProcess> RequireCurrent(PeerIdentity peer, CancellationToken stop)
+    private IReadOnlyDictionary<ServerProcess, DiscoveredProcess> GetProcessesForCurrentHost(PeerIdentity host, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();
         EnsureAvailable();
-        var snapshot = ReadProcessSnapshot(stop);
-        if (peer.ZkNodeCreationId <= 0 || !RouterOwnershipTable.IsCurrent(peer, snapshot))
+        var processes = ReadProcessSnapshot(stop);
+        if (host.ZkNodeCreationId <= 0 || !RouterOwnershipTable.HasCurrentClaim(host, processes))
         {
-            throw new RpcException(new Status(StatusCode.Unavailable, $"Process {peer.Name} no longer holds its claim."));
+            throw new RpcException(new Status(StatusCode.Unavailable, $"Process {host.Name} no longer holds its claim."));
         }
 
-        return snapshot;
+        return processes;
     }
 
     private IReadOnlyDictionary<ServerProcess, DiscoveredProcess> ReadProcessSnapshot(CancellationToken stop)
     {
         try
         {
-            var snapshot = getProcessSnapshot();
+            var processes = getProcessSnapshot();
             stop.ThrowIfCancellationRequested();
-            return snapshot;
+            return processes;
         }
         catch (InvalidOperationException error)
         {
@@ -272,7 +281,7 @@ public sealed class RouterEntityRegistry : IDisposable
     public void Dispose()
     {
         // 目录锁必须覆盖后台替换快照和清理旧日志的整个过程。
-        Checkpoint.GetAwaiter().GetResult();
+        SnapshotTask.GetAwaiter().GetResult();
         writer.Dispose();
         journal?.Dispose();
     }

@@ -26,6 +26,7 @@ internal static class RouterRecoveryChecks
             };
             CheckPublication();
             CheckChangeTypes(stop);
+            CheckSnapshotValidation();
             CheckStorage(options with { DataDirectory = Path.Combine(directory.FullName, "storage") }, stop);
             await CheckBackgroundCheckpointAsync(options with { DataDirectory = Path.Combine(directory.FullName, "checkpoint") }, stop);
             await CheckAdmissionAsync(options with { MaxConcurrentRequests = 1 }, stop);
@@ -145,8 +146,8 @@ internal static class RouterRecoveryChecks
 
         using (var journal = new RouterJournal(options.DataDirectory))
         {
-            var last = journal.Restore((_, _, _) => { });
-            journal.Append(new RouterJournalEntry
+            var last = journal.RestoreInto(new RouterOwnershipTable());
+            journal.AppendAndFlush(new RouterJournalEntry
             {
                 OperationId = last + 2,
                 Process = Host.Name,
@@ -182,6 +183,29 @@ internal static class RouterRecoveryChecks
         Check(registry.FindEntityRegistration(registration.EntityId, stop) is null, "Invalid batch partially applied.");
     }
 
+    private static void CheckSnapshotValidation()
+    {
+        var table = new RouterOwnershipTable();
+        var registration = new RouterEntityChange
+        {
+            EntityId = "101",
+            RegistrationId = "201",
+            ChangeType = RouterEntityChangeType.Register
+        };
+        var batch = new ReqBatchChangeRouterEntities { Changes = { registration } };
+        table.ReplayEntry(Host, batch, isSnapshotEntry: true);
+        Expect<InvalidDataException>(() => table.ReplayEntry(Other, batch, isSnapshotEntry: true));
+
+        var cancellation = registration.Clone();
+        cancellation.ChangeType = RouterEntityChangeType.CancelRegister;
+        var cancelBatch = new ReqBatchChangeRouterEntities { Changes = { cancellation } };
+        Expect<InvalidDataException>(() => table.ReplayEntry(Host, cancelBatch, isSnapshotEntry: true));
+
+        var clearHost = new ReqBatchChangeRouterEntities { ClearHostRegistrations = true };
+        Expect<InvalidDataException>(() => table.ReplayEntry(Host, clearHost, isSnapshotEntry: true));
+        Check(table.Find(registration.EntityId)?.Peer == Host, "Invalid snapshot modified a previous entry.");
+    }
+
     private static async Task CheckBackgroundCheckpointAsync(RouterOptions options, CancellationToken stop)
     {
         var a = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "301" };
@@ -204,7 +228,7 @@ internal static class RouterRecoveryChecks
             });
             peers = new Dictionary<ServerProcess, DiscoveredProcess>(comparer) { [Host.Process] = peers[Host.Process] };
             registry.RegisterEntity(Host, b, stop);
-            var checkpoint = registry.Checkpoint;
+            var checkpoint = registry.SnapshotTask;
             try
             {
                 await entered.Task.WaitAsync(stop);
@@ -214,7 +238,7 @@ internal static class RouterRecoveryChecks
                 Check(registry.RegisterEntity(Host, takeover, stop).OperationId == 3, "Checkpoint blocked takeover.");
                 var remove = new ReqCancelRegisterRouterEntity { EntityId = b.EntityId, RegistrationId = b.RegistrationId };
                 Check(registry.CancelEntityRegistration(Host, remove, stop).OperationId == 4, "Checkpoint blocked withdrawal.");
-                Check(registry.Checkpoint == checkpoint && !checkpoint.IsCompleted, "Overlapping checkpoint jobs.");
+                Check(registry.SnapshotTask == checkpoint && !checkpoint.IsCompleted, "Overlapping checkpoint jobs.");
 
                 // 模拟替换前崩溃，保存旧快照、封存段和仍在追加的日志段。
                 Directory.CreateDirectory(before);
@@ -332,7 +356,7 @@ internal static class RouterRecoveryChecks
             Connect(++incarnation, recovered);
             var a = await CreateOneAsync();
             registry.RegisterEntity(Other, new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" }, stop);
-            await registry.Checkpoint.WaitAsync(stop);
+            await registry.SnapshotTask.WaitAsync(stop);
             var backup = File.ReadAllBytes(Path.Combine(root, "ownership.bin"));
 
             await DisconnectAsync();

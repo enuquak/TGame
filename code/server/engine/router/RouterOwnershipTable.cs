@@ -13,18 +13,80 @@ internal sealed class RouterOwnershipTable
     private readonly Dictionary<PeerIdentity, HashSet<string>> entityIdsByHost = [];
 
     internal int Count => registrationsByEntityId.Count;
-    internal bool HasRegistrations(PeerIdentity peer) => entityIdsByHost.ContainsKey(peer);
     internal RouterEntityRegistration? Find(string entityId) => registrationsByEntityId.GetValueOrDefault(entityId);
 
-    internal void Replay(PeerIdentity peer, ReqBatchChangeRouterEntities batch, bool snapshot)
+    // 整批核对完毕才能写 WAL。相同登记的重试和不匹配的撤销都无需再写。
+    internal ReqBatchChangeRouterEntities SelectEffectiveChanges(
+        PeerIdentity host,
+        ReqBatchChangeRouterEntities request,
+        IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
+    {
+        var effectiveChanges = new ReqBatchChangeRouterEntities();
+        if (request.ClearHostRegistrations)
+        {
+            effectiveChanges.ClearHostRegistrations = entityIdsByHost.ContainsKey(host);
+            return effectiveChanges;
+        }
+
+        foreach (var change in request.Changes)
+        {
+            if (!ShouldApplyChange(host, change, processes))
+            {
+                continue;
+            }
+
+            // 不把来自网络的未知 protobuf 字段带入本地文件。
+            effectiveChanges.Changes.Add(new RouterEntityChange
+            {
+                EntityId = change.EntityId,
+                RegistrationId = change.RegistrationId,
+                ChangeType = change.ChangeType
+            });
+        }
+
+        return effectiveChanges;
+    }
+
+    private bool ShouldApplyChange(
+        PeerIdentity host,
+        RouterEntityChange change,
+        IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
+    {
+        var current = Find(change.EntityId);
+        if (current is null)
+        {
+            return change.ChangeType == RouterEntityChangeType.Register;
+        }
+
+        var sameRegistration = current.Peer == host && current.RegistrationId == change.RegistrationId;
+        if (change.ChangeType == RouterEntityChangeType.CancelRegister)
+        {
+            return sameRegistration;
+        }
+
+        if (sameRegistration)
+        {
+            return false;
+        }
+
+        if (HasCurrentClaim(current.Peer, processes))
+        {
+            throw new RpcException(new Status(StatusCode.AlreadyExists,
+                $"Entity {change.EntityId} already has a live registration."));
+        }
+
+        return true;
+    }
+
+    internal void ReplayEntry(PeerIdentity host, ReqBatchChangeRouterEntities batch, bool isSnapshotEntry)
     {
         ValidateBatch(batch, RouterOptions.MaximumBatchSize);
-        if (snapshot)
+        if (isSnapshotEntry)
         {
             ValidateSnapshotEntries(batch);
         }
 
-        Apply(peer, batch);
+        ApplyChanges(host, batch);
     }
 
     private void ValidateSnapshotEntries(ReqBatchChangeRouterEntities batch)
@@ -48,53 +110,59 @@ internal sealed class RouterOwnershipTable
         }
     }
 
-    internal void Apply(PeerIdentity peer, ReqBatchChangeRouterEntities batch)
+    internal void ApplyChanges(PeerIdentity host, ReqBatchChangeRouterEntities batch)
     {
         if (batch.ClearHostRegistrations)
         {
-            if (entityIdsByHost.Remove(peer, out var previousEntityIds))
-            {
-                foreach (var entityId in previousEntityIds)
-                {
-                    registrationsByEntityId.Remove(entityId);
-                }
-            }
-
+            ClearHostRegistrations(host);
             return;
         }
 
         foreach (var change in batch.Changes)
         {
             var entityId = change.EntityId;
-            Remove(entityId);
+            RemoveRegistration(entityId);
             if (change.ChangeType == RouterEntityChangeType.CancelRegister)
             {
                 continue;
             }
 
-            registrationsByEntityId.Add(entityId, new RouterEntityRegistration(peer, change.RegistrationId));
-            if (!entityIdsByHost.TryGetValue(peer, out var hostEntityIds))
+            registrationsByEntityId.Add(entityId, new RouterEntityRegistration(host, change.RegistrationId));
+            if (!entityIdsByHost.TryGetValue(host, out var hostEntityIds))
             {
                 hostEntityIds = new HashSet<string>(StringComparer.Ordinal);
-                entityIdsByHost.Add(peer, hostEntityIds);
+                entityIdsByHost.Add(host, hostEntityIds);
             }
 
             hostEntityIds.Add(entityId);
         }
     }
 
-    private void Remove(string entityId)
+    private void ClearHostRegistrations(PeerIdentity host)
     {
-        if (!registrationsByEntityId.Remove(entityId, out var old))
+        if (!entityIdsByHost.Remove(host, out var entityIds))
         {
             return;
         }
 
-        var entityIds = entityIdsByHost[old.Peer];
+        foreach (var entityId in entityIds)
+        {
+            registrationsByEntityId.Remove(entityId);
+        }
+    }
+
+    private void RemoveRegistration(string entityId)
+    {
+        if (!registrationsByEntityId.Remove(entityId, out var previousRegistration))
+        {
+            return;
+        }
+
+        var entityIds = entityIdsByHost[previousRegistration.Peer];
         entityIds.Remove(entityId);
         if (entityIds.Count == 0)
         {
-            entityIdsByHost.Remove(old.Peer);
+            entityIdsByHost.Remove(previousRegistration.Peer);
         }
     }
 
@@ -103,9 +171,9 @@ internal sealed class RouterOwnershipTable
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
         var expired = new List<KeyValuePair<string, RouterEntityRegistration>>();
-        foreach (var (peer, entityIds) in entityIdsByHost)
+        foreach (var (host, entityIds) in entityIdsByHost)
         {
-            if (IsCurrent(peer, processes))
+            if (HasCurrentClaim(host, processes))
             {
                 continue;
             }
@@ -116,23 +184,23 @@ internal sealed class RouterOwnershipTable
                 registrationsByEntityId.Remove(entityId);
             }
 
-            entityIdsByHost.Remove(peer);
+            entityIdsByHost.Remove(host);
         }
 
         return expired;
     }
 
-    internal void RemoveIfUnchanged(string entityId, RouterEntityRegistration old)
+    internal void RemoveExpiredRegistrationIfUnchanged(string entityId, RouterEntityRegistration previousRegistration)
     {
-        if (Find(entityId) == old)
+        if (Find(entityId) == previousRegistration)
         {
-            Remove(entityId);
+            RemoveRegistration(entityId);
         }
     }
 
-    internal IEnumerable<RouterJournalEntry> Snapshot(long operationId)
+    internal IEnumerable<RouterJournalEntry> CreateSnapshotEntries(long operationId)
     {
-        foreach (var (peer, entityIds) in entityIdsByHost)
+        foreach (var (host, entityIds) in entityIdsByHost)
         {
             var batch = new ReqBatchChangeRouterEntities();
             foreach (var entityId in entityIds)
@@ -145,27 +213,27 @@ internal sealed class RouterOwnershipTable
                 });
                 if (batch.Changes.Count == RouterOptions.MaximumBatchSize)
                 {
-                    yield return CreateJournalEntry(peer, batch, operationId);
+                    yield return CreateJournalEntry(host, batch, operationId);
                     batch = new ReqBatchChangeRouterEntities();
                 }
             }
 
             if (batch.Changes.Count != 0)
             {
-                yield return CreateJournalEntry(peer, batch, operationId);
+                yield return CreateJournalEntry(host, batch, operationId);
             }
         }
     }
 
-    internal static RouterJournalEntry CreateJournalEntry(PeerIdentity peer, ReqBatchChangeRouterEntities batch, long operationId) => new()
+    internal static RouterJournalEntry CreateJournalEntry(PeerIdentity host, ReqBatchChangeRouterEntities batch, long operationId) => new()
     {
-        Process = peer.Name,
-        ZkNodeCreationId = peer.ZkNodeCreationId,
+        Process = host.Name,
+        ZkNodeCreationId = host.ZkNodeCreationId,
         OperationId = operationId,
         Batch = batch
     };
 
-    internal static void ValidateBatch(ReqBatchChangeRouterEntities batch, int limit)
+    internal static void ValidateBatch(ReqBatchChangeRouterEntities batch, int batchSizeLimit)
     {
         if (batch.ClearHostRegistrations)
         {
@@ -177,12 +245,12 @@ internal sealed class RouterOwnershipTable
             return;
         }
 
-        if (batch.Changes.Count == 0 || batch.Changes.Count > limit)
+        if (batch.Changes.Count == 0 || batch.Changes.Count > batchSizeLimit)
         {
             throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid Router batch size."));
         }
 
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var entityIdsInBatch = new HashSet<string>(StringComparer.Ordinal);
         foreach (var change in batch.Changes)
         {
             if (change.ChangeType is not (RouterEntityChangeType.Register or RouterEntityChangeType.CancelRegister))
@@ -192,16 +260,16 @@ internal sealed class RouterOwnershipTable
 
             ValidateId(change.EntityId, nameof(change.EntityId));
             ValidateId(change.RegistrationId, nameof(change.RegistrationId));
-            if (!seen.Add(change.EntityId))
+            if (!entityIdsInBatch.Add(change.EntityId))
             {
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Duplicate entity in Router batch."));
             }
         }
     }
 
-    internal static bool IsCurrent(PeerIdentity peer, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> snapshot)
+    internal static bool HasCurrentClaim(PeerIdentity host, IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
-        return snapshot.GetValueOrDefault(peer.Process)?.ZkNodeCreationId == peer.ZkNodeCreationId;
+        return processes.GetValueOrDefault(host.Process)?.ZkNodeCreationId == host.ZkNodeCreationId;
     }
 
     internal static void ValidateId(string value, string field)

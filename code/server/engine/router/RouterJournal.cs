@@ -13,26 +13,26 @@ internal sealed class RouterJournal : IDisposable
     private const int HeaderBytes = 16;
     private const int LengthBytes = 8;
     private readonly string directory;
-    private readonly string path;
-    private readonly FileStream lease;
-    private FileStream? file;
+    private readonly string snapshotPath;
+    private readonly FileStream directoryLock;
+    private FileStream? activeLog;
 
     internal RouterJournal(string directory)
     {
         this.directory = Path.GetFullPath(directory);
         Directory.CreateDirectory(this.directory);
-        path = Path.Combine(this.directory, "ownership.bin");
-        lease = new FileStream(path + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
+        snapshotPath = Path.Combine(this.directory, "ownership.bin");
+        directoryLock = new FileStream(snapshotPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
-    internal long LastCut { get; private set; }
+    internal long LastSegmentBoundary { get; private set; }
 
-    internal long Restore(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply)
+    internal long RestoreInto(RouterOwnershipTable targetTable)
     {
-        var starts = SegmentStarts();
-        if (!File.Exists(path))
+        var segmentStarts = ReadSegmentStarts();
+        if (!File.Exists(snapshotPath))
         {
-            if (starts.Length != 0)
+            if (segmentStarts.Length != 0)
             {
                 throw new InvalidDataException("Missing Router snapshot for existing logs.");
             }
@@ -40,168 +40,186 @@ internal sealed class RouterJournal : IDisposable
             WriteSnapshot(0, 0, []);
         }
 
-        var position = Replay(starts, apply, recovering: true);
-        var active = starts.Length == 0 ? position : starts[^1];
-        file = OpenSegment(active, starts.Length == 0 ? FileMode.CreateNew : FileMode.Open);
-        file.Seek(0, SeekOrigin.End);
-        return position;
+        var lastOperationId = ReplaySnapshotAndLogs(segmentStarts, targetTable, includeActiveLog: true);
+        if (segmentStarts.Length == 0)
+        {
+            activeLog = OpenSegment(lastOperationId, FileMode.CreateNew);
+        }
+        else
+        {
+            activeLog = OpenSegment(segmentStarts[^1], FileMode.Open);
+        }
+
+        activeLog.Seek(0, SeekOrigin.End);
+        return lastOperationId;
     }
 
-    internal void Append(RouterJournalEntry commit)
+    internal void AppendAndFlush(RouterJournalEntry entry)
     {
-        WriteFrame(file!, commit.ToByteArray());
-        file!.Flush(flushToDisk: true);
+        WriteFrame(activeLog!, entry.ToByteArray());
+        activeLog!.Flush(flushToDisk: true);
     }
 
     // 调用者持有归属表锁。已确认的提交都已刷盘，只需关闭原日志并切换写入目标。
-    internal void Rotate(long position)
+    internal void StartNextLogSegment(long lastOperationId)
     {
-        file!.Dispose();
-        file = OpenSegment(position, FileMode.CreateNew);
-        LastCut = position;
+        activeLog!.Dispose();
+        activeLog = OpenSegment(lastOperationId, FileMode.CreateNew);
+        LastSegmentBoundary = lastOperationId;
     }
 
     // 同时只允许一次合并。最后一个日志段仍在写入，后台只读取它的文件名。
-    internal List<KeyValuePair<string, RouterEntityRegistration>> Compact(long through,
+    internal List<KeyValuePair<string, RouterEntityRegistration>> MergeSealedSegments(long snapshotOperationId,
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
-        var starts = SegmentStarts();
-        if (starts.Length == 0 || starts[^1] != through)
+        var segmentStarts = ReadSegmentStarts();
+        if (segmentStarts.Length == 0 || segmentStarts[^1] != snapshotOperationId)
         {
             throw new InvalidDataException("Missing active Router log at checkpoint.");
         }
 
-        var copy = new RouterOwnershipTable();
-        Replay(starts, copy.Replay, recovering: false);
-        var expired = copy.ExcludeExpiredOwners(processes);
-        WriteSnapshot(through, copy.Count, copy.Snapshot(through));
+        var snapshotTable = new RouterOwnershipTable();
+        ReplaySnapshotAndLogs(segmentStarts, snapshotTable, includeActiveLog: false);
+        var expiredRegistrations = snapshotTable.ExcludeExpiredOwners(processes);
+        WriteSnapshot(snapshotOperationId, snapshotTable.Count, snapshotTable.CreateSnapshotEntries(snapshotOperationId));
 
         // 先发布完整的新快照。若在删除旧段期间退出，下次恢复按快照位置跳过已合并的段。
-        foreach (var start in starts)
+        foreach (var start in segmentStarts)
         {
-            if (start < through)
+            if (start < snapshotOperationId)
             {
                 File.Delete(SegmentPath(start));
             }
         }
 
-        return expired;
+        return expiredRegistrations;
     }
 
-    private long Replay(long[] starts, Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply, bool recovering)
+    private long ReplaySnapshotAndLogs(long[] segmentStarts, RouterOwnershipTable targetTable, bool includeActiveLog)
     {
         // 旧版文件可能在快照末尾追加了提交。首次切段前允许修复其中未写完的尾帧。
-        var legacy = starts.Length == 0;
-        var position = ReadSnapshot(apply, legacy);
-        if (recovering)
+        var allowSnapshotTailRepair = segmentStarts.Length == 0;
+        var lastOperationId = ReadSnapshot(targetTable, allowSnapshotTailRepair);
+        if (includeActiveLog)
         {
-            LastCut = position;
+            LastSegmentBoundary = lastOperationId;
         }
 
-        if (!legacy && starts[^1] < position)
+        if (segmentStarts.Length > 0 && segmentStarts[^1] < lastOperationId)
         {
             throw new InvalidDataException("Router snapshot is ahead of all log segments.");
         }
 
-        for (int i = 0; i < starts.Length; i++)
+        for (int i = 0; i < segmentStarts.Length; i++)
         {
-            var start = starts[i];
-            if (start < position)
+            var start = segmentStarts[i];
+            if (start < lastOperationId)
             {
                 // 只有快照已覆盖的段可以忽略。已读段的末尾会在下方严格核对。
                 continue;
             }
 
-            if (start != position)
+            if (start != lastOperationId)
             {
                 throw new InvalidDataException("Missing Router log segment.");
             }
 
-            var active = i == starts.Length - 1;
-            if (active && !recovering)
+            var isActiveSegment = i == segmentStarts.Length - 1;
+            if (isActiveSegment && !includeActiveLog)
             {
                 break;
             }
 
-            using var input = OpenInput(SegmentPath(start), active);
-            position = ReadRecords(input, position, 0, active, apply);
-            if (!active && position != starts[i + 1])
+            using var input = OpenInput(SegmentPath(start), isActiveSegment);
+            lastOperationId = ReadRecords(input, lastOperationId, 0, isActiveSegment, targetTable);
+            if (!isActiveSegment && lastOperationId != segmentStarts[i + 1])
             {
                 throw new InvalidDataException("Router log does not reach the next segment boundary.");
             }
         }
 
-        return position;
+        return lastOperationId;
     }
 
-    private long ReadSnapshot(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply, bool legacy)
+    private long ReadSnapshot(RouterOwnershipTable targetTable, bool allowSnapshotTailRepair)
     {
-        using var input = OpenInput(path, legacy);
+        using var input = OpenInput(snapshotPath, allowSnapshotTailRepair);
         var header = ReadFrame(input);
-        if (header is not { Length: HeaderBytes } || !header.AsSpan(0, 4).SequenceEqual("TGR1"u8))
+        if (header is null || header.Length != HeaderBytes)
+        {
+            throw new InvalidDataException("Incomplete Router snapshot header.");
+        }
+
+        if (!header.AsSpan(0, 4).SequenceEqual("TGR1"u8))
         {
             throw new InvalidDataException("Invalid Router snapshot header.");
         }
 
         var count = BinaryPrimitives.ReadInt32LittleEndian(header.AsSpan(4));
-        var position = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
-        if (count < 0 || position < 0 || (count > 0 && position == 0))
+        var lastOperationId = BinaryPrimitives.ReadInt64LittleEndian(header.AsSpan(8));
+        if (count < 0 || lastOperationId < 0)
+        {
+            throw new InvalidDataException("Negative Router snapshot count or position.");
+        }
+
+        if (count > 0 && lastOperationId == 0)
         {
             throw new InvalidDataException("Invalid Router snapshot position.");
         }
 
-        return ReadRecords(input, position, count, legacy, apply);
+        return ReadRecords(input, lastOperationId, count, allowSnapshotTailRepair, targetTable);
     }
 
-    private static long ReadRecords(FileStream file, long operationId, int remaining, bool repairTail,
-        Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> apply)
+    private static long ReadRecords(FileStream input, long operationId, int remainingSnapshotEntities,
+        bool repairTail, RouterOwnershipTable targetTable)
     {
-        while (file.Position < file.Length)
+        while (input.Position < input.Length)
         {
-            var position = file.Position;
-            var data = ReadFrame(file);
+            var frameStart = input.Position;
+            var data = ReadFrame(input);
             if (data is null)
             {
-                if (remaining > 0 || !repairTail)
+                if (remainingSnapshotEntities > 0 || !repairTail)
                 {
                     throw new InvalidDataException("Incomplete Router snapshot or sealed log.");
                 }
 
                 // 最后一次追加未写完，丢弃残帧后才能继续追加。完整帧校验失败不在此处理。
-                file.SetLength(position);
-                file.Position = position;
-                file.Flush(flushToDisk: true);
+                input.SetLength(frameStart);
+                input.Position = frameStart;
+                input.Flush(flushToDisk: true);
                 break;
             }
 
-            var commit = RouterJournalEntry.Parser.ParseFrom(data);
-            var snapshot = remaining > 0;
-            if (!snapshot)
+            var entry = RouterJournalEntry.Parser.ParseFrom(data);
+            var isSnapshotEntry = remainingSnapshotEntities > 0;
+            if (!isSnapshotEntry)
             {
                 operationId = checked(operationId + 1);
             }
 
-            if (commit.OperationId != operationId ||
-                commit.ZkNodeCreationId <= 0 ||
-                commit.Batch is null ||
-                !ServerProcess.TryParse(commit.Process, out var owner))
+            if (entry.OperationId != operationId ||
+                entry.ZkNodeCreationId <= 0 ||
+                entry.Batch is null ||
+                !ServerProcess.TryParse(entry.Process, out var owner))
             {
                 throw new InvalidDataException("Invalid or discontinuous Router log.");
             }
 
-            if (snapshot)
+            if (isSnapshotEntry)
             {
-                remaining -= commit.Batch.Changes.Count;
-                if (remaining < 0)
+                remainingSnapshotEntities -= entry.Batch.Changes.Count;
+                if (remainingSnapshotEntities < 0)
                 {
                     throw new InvalidDataException("Router snapshot count mismatch.");
                 }
             }
 
-            apply(new PeerIdentity(owner, commit.ZkNodeCreationId), commit.Batch, snapshot);
+            var host = new PeerIdentity(owner, entry.ZkNodeCreationId);
+            targetTable.ReplayEntry(host, entry.Batch, isSnapshotEntry);
         }
 
-        if (remaining != 0)
+        if (remainingSnapshotEntities != 0)
         {
             throw new InvalidDataException("Incomplete Router snapshot.");
         }
@@ -211,7 +229,7 @@ internal sealed class RouterJournal : IDisposable
 
     private void WriteSnapshot(long operationId, int count, IEnumerable<RouterJournalEntry> records)
     {
-        var temp = path + ".tmp";
+        var temp = snapshotPath + ".tmp";
         using (var output = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             Span<byte> header = stackalloc byte[HeaderBytes];
@@ -233,14 +251,18 @@ internal sealed class RouterJournal : IDisposable
             output.Flush(flushToDisk: true);
         }
 
-        File.Move(temp, path, overwrite: true);
+        File.Move(temp, snapshotPath, overwrite: true);
     }
 
-    private string SegmentPath(long start) => Path.Combine(directory, $"ownership.{start.ToString(CultureInfo.InvariantCulture)}.wal");
-
-    private long[] SegmentStarts()
+    private string SegmentPath(long start)
     {
-        var starts = new List<long>();
+        var operationId = start.ToString(CultureInfo.InvariantCulture);
+        return Path.Combine(directory, $"ownership.{operationId}.wal");
+    }
+
+    private long[] ReadSegmentStarts()
+    {
+        var segmentStarts = new List<long>();
         foreach (var segment in Directory.EnumerateFiles(directory, "ownership.*.wal"))
         {
             var text = Path.GetExtension(Path.GetFileNameWithoutExtension(segment));
@@ -251,11 +273,11 @@ internal sealed class RouterJournal : IDisposable
                 throw new InvalidDataException($"Invalid Router log name: {segment}.");
             }
 
-            starts.Add(start);
+            segmentStarts.Add(start);
         }
 
-        starts.Sort();
-        return starts.ToArray();
+        segmentStarts.Sort();
+        return segmentStarts.ToArray();
     }
 
     private FileStream OpenSegment(long start, FileMode mode) =>
@@ -289,7 +311,8 @@ internal sealed class RouterJournal : IDisposable
         Span<byte> prefix = stackalloc byte[LengthBytes];
         stream.ReadExactly(prefix);
         var length = BinaryPrimitives.ReadInt32LittleEndian(prefix);
-        if (length is <= 0 or > MaximumFrameBytes || ~length != BinaryPrimitives.ReadInt32LittleEndian(prefix[4..]))
+        var invertedLength = BinaryPrimitives.ReadInt32LittleEndian(prefix[4..]);
+        if (length is <= 0 or > MaximumFrameBytes || ~length != invertedLength)
         {
             throw new InvalidDataException("Invalid Router frame size.");
         }
@@ -315,11 +338,11 @@ internal sealed class RouterJournal : IDisposable
     {
         try
         {
-            file?.Dispose();
+            activeLog?.Dispose();
         }
         finally
         {
-            lease.Dispose();
+            directoryLock.Dispose();
         }
     }
 }
