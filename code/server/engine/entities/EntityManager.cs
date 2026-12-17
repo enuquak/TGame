@@ -1,14 +1,18 @@
+using TGame.Transport;
+
 namespace TGame.Server.Engine;
 
-public sealed partial class EntityManager(LogicThread logicThread, IdGenerator idGenerator)
+public sealed partial class EntityManager(LogicThread logicThread, IdGenerator idGenerator, ServerNode node, RouterOptions options)
 {
+    private sealed record ActiveEntity(EntityBase Entity, EntityChange Registration);
+
     private readonly Dictionary<string, EntityBase> pendingEntities = new(StringComparer.Ordinal);
-    private readonly Dictionary<string, EntityBase> activeEntities = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, ActiveEntity> activeEntities = new(StringComparer.Ordinal);
 
     public EntityBase? Find(string id)
     {
         logicThread.VerifyAccess();
-        return activeEntities.GetValueOrDefault(id);
+        return activeEntities.GetValueOrDefault(id)?.Entity;
     }
 
     internal T BeginCreation<T>(Func<string, T> factory) where T : EntityBase
@@ -27,15 +31,15 @@ public sealed partial class EntityManager(LogicThread logicThread, IdGenerator i
     }
 
     // 完成初始化及登记后，才允许业务按 ID 查到该实例。
-    internal void Activate(EntityBase entity)
+    internal void Activate(EntityBase entity, EntityChange registration)
     {
         logicThread.VerifyAccess();
-        if (!ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))
+        if (registration.EntityId != entity.Id || !ReferenceEquals(pendingEntities.GetValueOrDefault(entity.Id), entity))
         {
             throw new InvalidOperationException("The entity has no matching creation request.");
         }
 
-        activeEntities.Add(entity.Id, entity);
+        activeEntities.Add(entity.Id, new ActiveEntity(entity, registration));
         pendingEntities.Remove(entity.Id);
     }
 

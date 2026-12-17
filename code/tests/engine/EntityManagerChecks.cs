@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using TGame;
 using TGame.Server.Engine;
+using TGame.Transport;
 
 internal static class EntityManagerChecks
 {
@@ -47,7 +48,7 @@ internal static class EntityManagerChecks
                 throw new Exception("An active entity was visible in another root.");
             }
 
-            firstManager.Activate(pending);
+            firstManager.Activate(pending, Registration(pending));
             if (!ReferenceEquals(firstManager.Find(pending.Id), pending))
             {
                 throw new Exception("The owning root lost its original creation request.");
@@ -84,7 +85,7 @@ internal static class EntityManagerChecks
         }
 
         CheckActivationRejected(manager, aborted);
-        manager.Activate(pending);
+        manager.Activate(pending, Registration(pending));
         if (!ReferenceEquals(manager.Find(pending.Id), pending) || manager.Find(aborted.Id) is not null)
         {
             throw new Exception("Only the activated instance should be visible after rollback.");
@@ -93,11 +94,13 @@ internal static class EntityManagerChecks
         return pending.Id;
     }
 
+    private static EntityChange Registration(EntityBase entity) => new() { EntityId = entity.Id, RegistrationId = "1" };
+
     private static void CheckActivationRejected(EntityManager manager, EntityBase entity)
     {
         try
         {
-            manager.Activate(entity);
+            manager.Activate(entity, Registration(entity));
         }
         catch (InvalidOperationException)
         {

@@ -103,6 +103,12 @@ async Task RunServerAsync(ServerProcess process, GameLog log)
         {
             workers.Add(SuperviseAsync(registry.StorageFailure.WaitAsync(stop), lifetime));
         }
+        else if (configuration.Dials(process.Type, ProcessType.RouterSvr))
+        {
+            var entities = app.Services.GetRequiredService<EntityManager>();
+            var registrations = logicThread.InvokeAsync(() => entities.MaintainRegistrationsAsync(stop), stop);
+            workers.Add(SuperviseAsync(registrations, lifetime));
+        }
 
         workers.Add(SuperviseAsync(node.MaintainConnectionsAsync(stop), lifetime));
         log.Info(ServerLogEvents.InitStepCompleted, process.Role, detail: "动态发现与连接维护已启动");

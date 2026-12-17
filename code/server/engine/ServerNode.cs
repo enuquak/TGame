@@ -45,6 +45,9 @@ public partial class ServerNode
     public string Role => process.Role;
     public bool Ready => firstLinks.Task.IsCompletedSuccessfully;
 
+    internal PeerLink? RouterLink => links.GetValueOrDefault(RouterOptions.Instance);
+    internal event Action? RouterConnected;
+
     public Task<TReply> CallPeerAsync<TReply>(string peer, IMessage request, CancellationToken stop)
         where TReply : IMessage<TReply>, new()
     {
@@ -107,6 +110,12 @@ public partial class ServerNode
         while (true)
         {
             stop.ThrowIfCancellationRequested();
+            if (peer.Process == RouterOptions.Instance)
+            {
+                // 在拨号前错开重连，连没有差量的宿主也不会集中握手。
+                await Task.Delay(Random.Shared.Next(configuration.Router.RecoveryJitterMilliseconds), stop);
+            }
+
             try
             {
                 await ConnectAsync(peer, stop);
@@ -134,7 +143,7 @@ public partial class ServerNode
         using var call = new ServerLink.ServerLinkClient(channel).Connect(headers, cancellationToken: stop);
         await call.RequestStream.WriteAsync(CreateHello(), stop);
         await RunLinkAsync(peer.Process, id, call.ResponseStream, call.RequestStream, stop,
-            zkNodeCreationId: peer.ZkNodeCreationId);
+            zkNodeCreationId: peer.ZkNodeCreationId, recoveredOperationId: peer.RecoveredOperationId);
     }
 
     public async Task AcceptConnectAsync(string peer, string id, IAsyncStreamReader<Frame> input,
@@ -178,7 +187,8 @@ public partial class ServerNode
     }
 
     internal async Task RunLinkAsync(ServerProcess peer, string id, IAsyncStreamReader<Frame> input,
-        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long zkNodeCreationId = 0)
+        IAsyncStreamWriter<Frame> output, CancellationToken stop, bool replyToHello = false, long zkNodeCreationId = 0,
+        long recoveredOperationId = 0)
     {
         var peerName = peer.Name;
         if (!await input.MoveNext(stop) || input.Current.Hello != peerName)
@@ -186,7 +196,11 @@ public partial class ServerNode
             throw new IOException($"Link to {peerName} closed before handshake.");
         }
 
-        var link = new PeerLink(process, peer, id, output, log);
+        var link = new PeerLink(process, peer, id, output, log)
+        {
+            ZkNodeCreationId = zkNodeCreationId,
+            RecoveredOperationId = recoveredOperationId
+        };
         lock (linkChanges)
         {
             if (!sessions.Add(peer))
@@ -207,6 +221,11 @@ public partial class ServerNode
                 links[peer] = link;
                 log.Info(ServerLogEvents.LinkUp, Role, peerName, link: id);
                 TryCompleteFirstLinks();
+            }
+
+            if (peer == RouterOptions.Instance)
+            {
+                RouterConnected?.Invoke();
             }
 
             await RunTransportAsync(new PeerIdentity(peer, zkNodeCreationId), link, input, stop);

@@ -15,6 +15,8 @@ public sealed class PeerLink(ServerProcess local, ServerProcess peer, string id,
     private readonly ConcurrentDictionary<string, TaskCompletionSource<RpcReply>> waiting = new();
 
     public ServerProcess Peer => peer;
+    internal long ZkNodeCreationId { get; init; }
+    internal long RecoveredOperationId { get; init; }
 
     public async Task WriteAsync(Frame frame, CancellationToken stop)
     {

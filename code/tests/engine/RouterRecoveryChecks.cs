@@ -1,0 +1,386 @@
+using System.Text;
+using Grpc.Core;
+using TGame;
+using TGame.Server.Engine;
+using TGame.Transport;
+
+internal static class RouterRecoveryChecks
+{
+    private const string Address = "http://127.0.0.1:12345";
+    private static readonly PeerIdentity Host = new(new ServerProcess(ProcessType.BaseSvr, 1), 11);
+    private static readonly PeerIdentity Other = new(new ServerProcess(ProcessType.SceneSvr, 1), 12);
+
+    internal static async Task RunAsync(TestServices services, CancellationToken stop)
+    {
+        var directory = Directory.CreateTempSubdirectory("tgame-router-");
+        try
+        {
+            var options = new RouterOptions
+            {
+                DataDirectory = directory.FullName,
+                SnapshotInterval = 2,
+                HistoryCapacity = 2,
+                BatchSize = 2,
+                RetryMilliseconds = 1,
+                RecoveryJitterMilliseconds = 0
+            };
+            CheckPublication();
+            CheckStorage(options with { DataDirectory = Path.Combine(directory.FullName, "storage") }, stop);
+            await CheckAdmissionAsync(options with { MaxConcurrentRequests = 1 }, stop);
+            await CheckHostAsync(services, options, stop);
+        }
+        finally
+        {
+            directory.Delete(recursive: true);
+        }
+
+        Console.WriteLine("PASS Router publication, snapshot, journal, retries, delta and owner-only rebuild.");
+    }
+
+    private static void CheckPublication()
+    {
+        var router = RouterOptions.Instance;
+        foreach (long position in new[] { 0L, 42L, long.MaxValue })
+        {
+            var data = ZooKeeperProxy.EncodePublication(router, Address, position);
+            var peer = ZooKeeperProxy.DecodePublication(router, data, 9);
+            Check(peer == new DiscoveredProcess(router, Address, 9, position), "Router publication changed.");
+        }
+
+        var host = ZooKeeperProxy.EncodePublication(Host.Process, Address, 0);
+        Check(Encoding.UTF8.GetString(host) == Address, "Non-Router publication changed.");
+        foreach (var bad in new[] { Address, Address + "\n-1", Address + "\n12\n34", Address + "\nbad" })
+        {
+            Expect<InvalidDataException>(() => ZooKeeperProxy.DecodePublication(router, Encoding.UTF8.GetBytes(bad), 9));
+        }
+    }
+
+    private static Dictionary<ServerProcess, DiscoveredProcess> Snapshot() => new()
+    {
+        [Host.Process] = new(Host.Process, Address, Host.ZkNodeCreationId),
+        [Other.Process] = new(Other.Process, Address, Other.ZkNodeCreationId)
+    };
+
+    private static void CheckStorage(RouterOptions options, CancellationToken stop)
+    {
+        var peers = Snapshot();
+        var a = new EntityRegistration { EntityId = "101", RegistrationId = "301" };
+        var b = new EntityRegistration { EntityId = "102", RegistrationId = "302" };
+        var remove = new EntityWithdrawal { EntityId = a.EntityId, RegistrationId = a.RegistrationId };
+        EntityRouterRegistryManager Open() => new(() => peers, options);
+        using (var registry = Open())
+        {
+            Check(registry.Restore() == 0, "A fresh Router needs a zero recovery point.");
+            using var duplicate = Open();
+            Expect<IOException>(() => duplicate.Restore());
+            Check(registry.Register(Host, a, stop).OperationId == 1, "Register did not commit.");
+            Check(registry.Register(Host, a, stop).OperationId == 1, "Retry appended another registration.");
+            Check(registry.Withdraw(Other, remove, stop).OperationId == 1, "A foreign withdrawal committed.");
+            Check(registry.Register(Other, b, stop).OperationId == 2, "Snapshot boundary changed.");
+            var conflict = new EntityBatch
+            {
+                Changes =
+                {
+                    new EntityChange { EntityId = "103", RegistrationId = "303" },
+                    new EntityChange { EntityId = b.EntityId, RegistrationId = "304" }
+                }
+            };
+            var error = Expect<RpcException>(() => registry.Commit(Host, conflict, stop));
+            Check(error.StatusCode == StatusCode.AlreadyExists &&
+                registry.FindEntityRegistration("103", stop) is null, "A rejected batch committed a prefix.");
+            Check(registry.Withdraw(Host, remove, stop).OperationId == 3, "Withdrawal did not commit.");
+        }
+
+        var path = Directory.GetFiles(options.DataDirectory, "*.bin").Single();
+        var intact = File.ReadAllBytes(path);
+        // 剪掉最后一帧的部分校验值，只能恢复到快照。再次追加必须覆盖残帧。
+        File.WriteAllBytes(path, intact[..^3]);
+        using (var registry = Open())
+        {
+            Check(registry.Restore() == 2, "Torn WAL suffix advanced the recovery point.");
+            Check(registry.FindEntityRegistration(a.EntityId, stop)?.Peer == Host, "Lost snapshot entry.");
+            registry.Withdraw(Host, remove, stop);
+        }
+
+        using (var registry = Open())
+        {
+            Check(registry.Restore() == 3, "Did not recover the continuous log prefix.");
+            Check(registry.FindEntityRegistration(a.EntityId, stop) is null, "Withdrawn owner returned.");
+            Check(registry.FindEntityRegistration(b.EntityId, stop)?.Peer == Other, "Unrelated owner lost.");
+            peers[Other.Process] = peers[Other.Process] with { ZkNodeCreationId = 99 };
+            Check(registry.FindEntityRegistration(b.EntityId, stop) is null, "Old process lifetime was accepted.");
+        }
+
+        using (var registry = Open())
+        {
+            Check(registry.Restore() == 4, "Host expiry was not durable.");
+            Check(registry.FindEntityRegistration(b.EntityId, stop) is null, "Expired owner survived restart.");
+        }
+
+        using (var journal = new RouterJournal(options.DataDirectory))
+        {
+            var last = journal.Restore((_, _, _) => { });
+            journal.Append(new RouterCommit
+            {
+                OperationId = last + 2,
+                Process = Host.Name,
+                ZkNodeCreationId = Host.ZkNodeCreationId,
+                Batch = new EntityBatch { ResetOwner = true }
+            });
+        }
+
+        using (var gap = Open())
+        {
+            Expect<InvalidDataException>(() => gap.Restore());
+        }
+
+        intact[^1] ^= 1;
+        File.WriteAllBytes(path, intact);
+        using var corrupt = Open();
+        Expect<InvalidDataException>(() => corrupt.Restore());
+    }
+
+    private static async Task CheckAdmissionAsync(RouterOptions options, CancellationToken stop)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var release = new ManualResetEventSlim();
+        using var registry = new EntityRouterRegistryManager(() =>
+        {
+            entered.TrySetResult();
+            release.Wait(stop);
+            return Snapshot();
+        }, options);
+        var methods = new PeerRpcMethods();
+        registry.Bind(methods);
+        var request = RpcFrames.Request(new EntityRegistration { EntityId = "111", RegistrationId = "222" }, "1");
+        var first = Task.Run(() => methods.DispatchAsync(Host, request.Request, stop), stop);
+        try
+        {
+            await entered.Task.WaitAsync(stop);
+            var rejected = await methods.DispatchAsync(Other, request.Request, stop);
+            Check(rejected.Error?.StatusCode == (int)StatusCode.ResourceExhausted, "Router admission was not bounded.");
+        }
+        finally
+        {
+            release.Set();
+            PeerLink.ReadReply<EntityReceipt>(await first);
+        }
+    }
+
+    private static async Task CheckHostAsync(TestServices services, RouterOptions options, CancellationToken stop)
+    {
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        var peers = Snapshot();
+        var configuration = TestNodes.LoadConfiguration();
+        var node = services.CreateNode(Host.Process, configuration);
+        using var ids = new IdGenerator(Host.Process);
+        await using var logic = new LogicThread(configuration);
+        logic.Start();
+        var entities = new EntityManager(logic, ids, node, options);
+        var worker = logic.InvokeAsync(() => entities.MaintainRegistrationsAsync(lifetime.Token));
+        var registry = new EntityRouterRegistryManager(() => peers, options);
+        var methods = new PeerRpcMethods();
+        var stream = new FrameStream();
+        var link = Task.CompletedTask;
+        var incarnation = 0L;
+        var path = "";
+        try
+        {
+            var recovered = registry.RestoreAndBind(methods);
+            Connect(++incarnation, recovered);
+            var a = await CreateOneAsync();
+            registry.Register(Other, new EntityRegistration { EntityId = "101", RegistrationId = "201" }, stop);
+            path = Directory.GetFiles(options.DataDirectory, "*.bin").Single();
+            byte[] backup;
+            using (var reader = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                backup = new byte[reader.Length];
+                reader.ReadExactly(backup);
+            }
+
+            await DisconnectAsync();
+            Connect(incarnation, recovered);
+            // 同一代的恢复点仍为 0，下一批只能有新创建，不能重放 a。
+            var b = await CreateOneAsync();
+            await DisconnectAsync();
+
+            var destroy = logic.InvokeAsync(() => entities.DestroyAsync(a, stop));
+            await logic.InvokeAsync(() =>
+            {
+                Check(entities.Find(a.Id) is null && !destroy.IsCompleted, "Offline withdrawal was lost or still visible.");
+                return Task.CompletedTask;
+            });
+
+            Restart();
+            var sent = await DispatchAsync(dropReply: true);
+            Check(sent.Changes.Single().Withdraw && sent.Changes[0].EntityId == a.Id,
+                "A covered host must only send its pending withdrawal.");
+            await DisconnectAsync();
+            Restart();
+            var retry = await DispatchAsync();
+            Check(sent.Equals(retry), "The unconfirmed withdrawal changed across restarts.");
+            await destroy.WaitAsync(stop);
+
+            // 恢复到操作 2，宿主只重发第 3、4 次变更，另一个进程夹在中间的操作不形成缺口。
+            await DisconnectAsync();
+            Restart(backup);
+            var delta = await DispatchAsync();
+            Check(!delta.ResetOwner && delta.Changes.Count == 2 && delta.Changes[0].EntityId == b.Id &&
+                delta.Changes[1].Equals(sent.Changes[0]), "Incorrect recovery delta.");
+            Check(registry.FindEntityRegistration(a.Id, stop) is null, "An offline destroy was reversed.");
+
+            var c = await CreateOneAsync();
+            var d = await CreateOneAsync();
+            var e = await CreateOneAsync();
+            await DisconnectAsync();
+            Restart(backup);
+            Check((await DispatchAsync()).ResetOwner, "Insufficient history did not rebuild the affected host.");
+            Check(registry.FindEntityRegistration("101", stop)?.Peer == Other, "Rebuild erased a different host.");
+            for (int i = 0; i < 2; i++)
+            {
+                var batch = await DispatchAsync();
+                Check(batch.Changes.Count == options.BatchSize, "Rebuild exceeded the configured batch size.");
+            }
+
+            foreach (var entity in new[] { b, c, d, e })
+            {
+                Check(registry.FindEntityRegistration(entity.Id, stop)?.Peer == Host, "A live entity was not recovered.");
+            }
+
+            // 先等本宿主消费完最后一批回执，再让其他宿主推进全局操作号。
+            await CreateOneAsync();
+            registry.Register(Other, new EntityRegistration { EntityId = "102", RegistrationId = "202" }, stop);
+            await DisconnectAsync();
+            Restart();
+            // 恢复点更大也覆盖本宿主。以下一次正常注册作为屏障，不依赖 sleep 判定静默。
+            var removable = await CreateOneAsync();
+            await DisconnectAsync();
+
+            using var offline = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var cancelled = logic.InvokeAsync(() => entities.DestroyAsync(removable, offline.Token));
+            var unsent = logic.InvokeAsync(() => entities.CreateAsync(id => new Probe(id), offline.Token));
+            await logic.InvokeAsync(() => Task.CompletedTask);
+            offline.Cancel();
+            await ExpectCancellationAsync(cancelled);
+            await ExpectCancellationAsync(unsent);
+            Restart();
+            var withdrawal = (await DispatchAsync()).Changes.Single();
+            Check(withdrawal.Withdraw && withdrawal.EntityId == removable.Id, "Cancelled wait dropped a destroy.");
+
+            // 注册已落盘但回包未到。取消后只补同一生命周期的撤销，不能重新创建。
+            using var cancel = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var registration = logic.InvokeAsync(() => entities.CreateAsync(id => new Probe(id), cancel.Token));
+            var attempted = (await DispatchAsync(dropReply: true)).Changes.Single();
+            cancel.Cancel();
+            await ExpectCancellationAsync(registration);
+            await DisconnectAsync();
+            Restart();
+            var undo = (await DispatchAsync()).Changes.Single();
+            Check(undo.Withdraw && undo.EntityId == attempted.EntityId && undo.RegistrationId == attempted.RegistrationId,
+                "Uncertain registration was not compensated.");
+            Check(registry.FindEntityRegistration(undo.EntityId, stop) is null, "Cancelled creation retained an owner.");
+        }
+        finally
+        {
+            lifetime.Cancel();
+            await DisconnectAsync();
+            registry.Dispose();
+            try
+            {
+                await worker;
+            }
+            catch (OperationCanceledException) when (lifetime.IsCancellationRequested)
+            {
+            }
+        }
+
+        void Connect(long creation, long operation)
+        {
+            stream = new FrameStream();
+            stream.Input.Writer.TryWrite(TestNodes.Hello(RouterOptions.Instance));
+            link = node.RunLinkAsync(RouterOptions.Instance, ids.GenId(), stream, stream, stop,
+                zkNodeCreationId: creation, recoveredOperationId: operation);
+        }
+
+        async Task DisconnectAsync()
+        {
+            stream.Input.Writer.TryComplete();
+            await link.WaitAsync(stop);
+        }
+
+        void Restart(byte[]? previous = null)
+        {
+            registry.Dispose();
+            if (previous is not null)
+            {
+                File.WriteAllBytes(path, previous);
+            }
+
+            registry = new EntityRouterRegistryManager(() => peers, options);
+            methods = new PeerRpcMethods();
+            var position = registry.RestoreAndBind(methods);
+            Connect(++incarnation, position);
+        }
+
+        async Task<Probe> CreateOneAsync()
+        {
+            var creation = logic.InvokeAsync(() => entities.CreateAsync(id => new Probe(id), stop));
+            var batch = await DispatchAsync();
+            var entity = await creation.WaitAsync(stop);
+            Check(!batch.ResetOwner && batch.Changes.Single().EntityId == entity.Id, "Unexpected replay on a covered link.");
+            return entity;
+        }
+
+        async Task<EntityBatch> DispatchAsync(bool dropReply = false)
+        {
+            var request = (await stream.Output.Reader.ReadAsync(stop)).Request;
+            var batch = request.Payload.Unpack<EntityBatch>();
+            var reply = await methods.DispatchAsync(Host, request, stop);
+            PeerLink.ReadReply<EntityReceipt>(reply);
+            if (!dropReply)
+            {
+                stream.Input.Writer.TryWrite(new Frame { Reply = reply });
+            }
+
+            return batch;
+        }
+    }
+
+    private static async Task ExpectCancellationAsync(Task work)
+    {
+        try
+        {
+            await work;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        throw new Exception("Cancellation was ignored.");
+    }
+
+    private static T Expect<T>(Action operation) where T : Exception
+    {
+        try
+        {
+            operation();
+        }
+        catch (T error)
+        {
+            return error;
+        }
+
+        throw new Exception($"Expected {typeof(T).Name}.");
+    }
+
+    private static void Check(bool success, string detail)
+    {
+        if (!success)
+        {
+            throw new Exception(detail);
+        }
+    }
+
+    private sealed class Probe(string id) : EntityBase(id);
+}
