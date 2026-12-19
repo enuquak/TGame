@@ -16,6 +16,8 @@ internal sealed class RouterJournal : IDisposable
     private FileStream? journalFile;
     private long? unconfirmedFrameStart;
 
+    private static ReadOnlySpan<byte> FileSignature => "TGR2"u8;
+
     internal RouterJournal(string directory)
     {
         Directory.CreateDirectory(directory);
@@ -23,8 +25,9 @@ internal sealed class RouterJournal : IDisposable
         directoryLock = new FileStream(journalPath + ".lock", FileMode.OpenOrCreate, FileAccess.Write, FileShare.None);
     }
 
-    internal long Restore(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> replayEntry)
+    internal long Restore(Action<PeerIdentity, ReqBatchChangeRouterEntities, bool> replayEntry, out bool needsUpgrade)
     {
+        needsUpgrade = false;
         if (!File.Exists(journalPath))
         {
             WriteSnapshot(0, 0, []);
@@ -38,7 +41,9 @@ internal sealed class RouterJournal : IDisposable
             throw new InvalidDataException("Incomplete Router snapshot header.");
         }
 
-        if (!header.AsSpan(0, 4).SequenceEqual("TGR1"u8))
+        var signature = header.AsSpan(0, FileSignature.Length);
+        needsUpgrade = signature.SequenceEqual("TGR1"u8);
+        if (!needsUpgrade && !signature.SequenceEqual(FileSignature))
         {
             throw new InvalidDataException("Invalid Router snapshot header.");
         }
@@ -97,6 +102,11 @@ internal sealed class RouterJournal : IDisposable
                 }
             }
 
+            if (needsUpgrade)
+            {
+                DecodeLegacyChanges(entry.Batch);
+            }
+
             var processIdentity = new PeerIdentity(process, entry.ZkNodeCreationId);
             replayEntry(processIdentity, entry.Batch, isSnapshotEntry);
         }
@@ -107,6 +117,22 @@ internal sealed class RouterJournal : IDisposable
         }
 
         return operationId;
+    }
+
+    // 只有 TGR1 文件中省略的操作类型表示登记。旧版撤销仍为 1。
+    private static void DecodeLegacyChanges(ReqBatchChangeRouterEntities batch)
+    {
+        foreach (var change in batch.Changes)
+        {
+            if (change.ChangeType == RouterEntityChangeType.Unspecified)
+            {
+                change.ChangeType = RouterEntityChangeType.Register;
+            }
+            else if (change.ChangeType != RouterEntityChangeType.CancelRegister)
+            {
+                throw new InvalidDataException("Invalid TGR1 Router change type.");
+            }
+        }
     }
 
     // 上次刷盘失败时，尾帧可能只写了一部分。再次确认请求前必须回到上次成功的位置。
@@ -144,7 +170,7 @@ internal sealed class RouterJournal : IDisposable
         using (var output = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             Span<byte> header = stackalloc byte[HeaderBytes];
-            "TGR1"u8.CopyTo(header);
+            FileSignature.CopyTo(header);
             BinaryPrimitives.WriteInt32LittleEndian(header[4..], count);
             BinaryPrimitives.WriteInt64LittleEndian(header[8..], operationId);
             WriteFrame(output, header);

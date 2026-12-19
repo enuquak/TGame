@@ -65,7 +65,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 Check(await connection.ResponseStream.MoveNext(stop) && connection.ResponseStream.Current.Hello == process.Name,
                     "A ready process rejected a caller after the snapshot refresh.");
 
-                var registration = new ReqRegisterRouterEntity { EntityId = "101", RegistrationId = "201" };
+                var registration = new ReqRegisterRouterEntity { EntityId = "101" };
                 var request = RpcFrames.Request(registration, services.IdGenerator.GenId());
                 await connection.RequestStream.WriteAsync(request, stop);
                 Check(await connection.ResponseStream.MoveNext(stop), "Missing registration reply.");
@@ -75,7 +75,7 @@ internal sealed class StartupPublicationChecks(TestServices services)
                 await owner.deleteAsync(PathFor(late)).WaitAsync(stop);
                 var peer = new PeerIdentity(late, discovery.Current[late].ZkNodeCreationId);
                 var registered = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);
-                Check(registered?.Peer == peer, "The registration did not use the same snapshot as the handshake.");
+                Check(registered == peer, "The registration did not use the same snapshot as the handshake.");
                 Check(await discovery.MoveNextAsync() && !discovery.Current.ContainsKey(late),
                     "Discovery did not remove the caller.");
                 var expired = await registry.FindEntityRegistrationAsync(registration.EntityId, stop);

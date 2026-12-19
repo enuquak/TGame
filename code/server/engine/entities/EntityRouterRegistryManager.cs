@@ -4,8 +4,6 @@ using TGame.Transport;
 
 namespace TGame.Server.Engine;
 
-internal sealed record EntityRegistrationInfo(PeerIdentity Peer, string RegistrationId);
-
 public sealed class EntityRouterRegistryManager : IDisposable
 {
     private const string WalWriteFailed = "ROUTER_WAL_WRITE_FAILED";
@@ -14,7 +12,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
     private readonly GameLog log;
     private readonly RouterOptions options;
     private readonly Func<IReadOnlyDictionary<ServerProcess, DiscoveredProcess>> getProcessSnapshot;
-    private readonly Dictionary<string, EntityRegistrationInfo> registrationsByEntityId = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, PeerIdentity> processByEntityId = new(StringComparer.Ordinal);
     // 进程身份包含本次占号的 czxid，清理范围限定在本次占号。
     private readonly Dictionary<PeerIdentity, HashSet<string>> entityIdsByProcess = [];
 
@@ -51,7 +49,13 @@ public sealed class EntityRouterRegistryManager : IDisposable
         }
 
         journal = new RouterJournal(options.DataDirectory);
-        lastAppliedOperationId = journal.Restore(ReplayJournalEntry);
+        lastAppliedOperationId = journal.Restore(ReplayJournalEntry, out var needsUpgrade);
+        if (needsUpgrade)
+        {
+            // 旧文件完整回放后再替换，避免在同一文件中混写两种操作类型编码。
+            journal.WriteSnapshot(lastAppliedOperationId, processByEntityId.Count, CreateSnapshotEntries());
+        }
+
         Bind(methods);
         return lastAppliedOperationId;
     }
@@ -81,7 +85,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 throw new InvalidDataException("Router snapshot cannot cancel a registration.");
             }
 
-            if (registrationsByEntityId.ContainsKey(change.EntityId))
+            if (processByEntityId.ContainsKey(change.EntityId))
             {
                 throw new InvalidDataException($"Duplicate Router snapshot entity {change.EntityId}.");
             }
@@ -103,7 +107,6 @@ public sealed class EntityRouterRegistryManager : IDisposable
         var registration = new RouterEntityChange
         {
             EntityId = request.EntityId,
-            RegistrationId = request.RegistrationId,
             ChangeType = RouterEntityChangeType.Register
         };
 
@@ -120,7 +123,6 @@ public sealed class EntityRouterRegistryManager : IDisposable
         var cancellation = new RouterEntityChange
         {
             EntityId = request.EntityId,
-            RegistrationId = request.RegistrationId,
             ChangeType = RouterEntityChangeType.CancelRegister
         };
 
@@ -187,7 +189,6 @@ public sealed class EntityRouterRegistryManager : IDisposable
             effectiveBatch.Changes.Add(new RouterEntityChange
             {
                 EntityId = change.EntityId,
-                RegistrationId = change.RegistrationId,
                 ChangeType = change.ChangeType
             });
         }
@@ -200,23 +201,22 @@ public sealed class EntityRouterRegistryManager : IDisposable
         RouterEntityChange change,
         IReadOnlyDictionary<ServerProcess, DiscoveredProcess> processes)
     {
-        if (!registrationsByEntityId.TryGetValue(change.EntityId, out var current))
+        if (!processByEntityId.TryGetValue(change.EntityId, out var currentProcess))
         {
             return change.ChangeType == RouterEntityChangeType.Register;
         }
 
-        var sameRegistration = current.Peer == process && current.RegistrationId == change.RegistrationId;
         if (change.ChangeType == RouterEntityChangeType.CancelRegister)
         {
-            return sameRegistration;
+            return currentProcess == process;
         }
 
-        if (sameRegistration)
+        if (currentProcess == process)
         {
             return false;
         }
 
-        if (HasCurrentClaim(current.Peer, processes))
+        if (HasCurrentClaim(currentProcess, processes))
         {
             throw new RpcException(new Status(StatusCode.AlreadyExists,
                 $"Entity {change.EntityId} already has a live registration."));
@@ -225,35 +225,34 @@ public sealed class EntityRouterRegistryManager : IDisposable
         return true;
     }
 
-    internal Task<EntityRegistrationInfo?> FindEntityRegistrationAsync(string entityId, CancellationToken stop)
+    internal Task<PeerIdentity?> FindEntityRegistrationAsync(string entityId, CancellationToken stop)
     {
         // 查询发现进程失效时也会写入撤销日志。
         return EnqueueRequestAsync(() => FindCurrentRegistration(entityId, stop), stop);
     }
 
-    private EntityRegistrationInfo? FindCurrentRegistration(string entityId, CancellationToken stop)
+    private PeerIdentity? FindCurrentRegistration(string entityId, CancellationToken stop)
     {
-        ValidateId(entityId, nameof(entityId));
-        if (!registrationsByEntityId.TryGetValue(entityId, out var registration))
+        ValidateEntityId(entityId);
+        if (!processByEntityId.TryGetValue(entityId, out var process))
         {
             return null;
         }
 
         var processes = ReadProcessSnapshot(stop);
-        if (HasCurrentClaim(registration.Peer, processes))
+        if (HasCurrentClaim(process, processes))
         {
-            return registration;
+            return process;
         }
 
         var cancellation = new RouterEntityChange
         {
             EntityId = entityId,
-            RegistrationId = registration.RegistrationId,
             ChangeType = RouterEntityChangeType.CancelRegister
         };
 
         var batch = new ReqBatchChangeRouterEntities { Changes = { cancellation } };
-        PersistRegistrationChanges(registration.Peer, batch, processes);
+        PersistRegistrationChanges(process, batch, processes);
         return null;
     }
 
@@ -313,7 +312,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
         try
         {
-            journal.WriteSnapshot(lastAppliedOperationId, registrationsByEntityId.Count, CreateSnapshotEntries());
+            journal.WriteSnapshot(lastAppliedOperationId, processByEntityId.Count, CreateSnapshotEntries());
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
@@ -337,7 +336,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
         foreach (var entityId in entityIds)
         {
-            registrationsByEntityId.Remove(entityId);
+            processByEntityId.Remove(entityId);
         }
     }
 
@@ -357,8 +356,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 continue;
             }
 
-            var registration = new EntityRegistrationInfo(process, change.RegistrationId);
-            registrationsByEntityId.Add(change.EntityId, registration);
+            processByEntityId.Add(change.EntityId, process);
             if (!entityIdsByProcess.TryGetValue(process, out var entityIds))
             {
                 entityIds = new HashSet<string>(StringComparer.Ordinal);
@@ -371,16 +369,16 @@ public sealed class EntityRouterRegistryManager : IDisposable
 
     private void RemoveRegistration(string entityId)
     {
-        if (!registrationsByEntityId.Remove(entityId, out var previous))
+        if (!processByEntityId.Remove(entityId, out var previousProcess))
         {
             return;
         }
 
-        var entityIds = entityIdsByProcess[previous.Peer];
+        var entityIds = entityIdsByProcess[previousProcess];
         entityIds.Remove(entityId);
         if (entityIds.Count == 0)
         {
-            entityIdsByProcess.Remove(previous.Peer);
+            entityIdsByProcess.Remove(previousProcess);
         }
     }
 
@@ -394,7 +392,6 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 batch.Changes.Add(new RouterEntityChange
                 {
                     EntityId = entityId,
-                    RegistrationId = registrationsByEntityId[entityId].RegistrationId,
                     ChangeType = RouterEntityChangeType.Register
                 });
 
@@ -448,8 +445,7 @@ public sealed class EntityRouterRegistryManager : IDisposable
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Unknown Router entity change type."));
             }
 
-            ValidateId(change.EntityId, nameof(change.EntityId));
-            ValidateId(change.RegistrationId, nameof(change.RegistrationId));
+            ValidateEntityId(change.EntityId);
             if (!entityIdsInBatch.Add(change.EntityId))
             {
                 throw new RpcException(new Status(StatusCode.InvalidArgument, "Duplicate entity in Router batch."));
@@ -477,11 +473,11 @@ public sealed class EntityRouterRegistryManager : IDisposable
         return current?.ZkNodeCreationId == identity.ZkNodeCreationId;
     }
 
-    private static void ValidateId(string value, string field)
+    private static void ValidateEntityId(string entityId)
     {
-        if (!IdText.IsValid(value))
+        if (!IdText.IsValid(entityId))
         {
-            throw new RpcException(new Status(StatusCode.InvalidArgument, $"Invalid {field}."));
+            throw new RpcException(new Status(StatusCode.InvalidArgument, "Invalid entity ID."));
         }
     }
 

@@ -3,10 +3,10 @@ package tgame.entity;
 option csharp_namespace = "TGame.Transport";
 
 // 进程向 Router 登记实体归属。进程身份来自已握手的连接。
-// registration_id 标识本次登记，重试和撤销时沿用。
+// 宿主按实体串行登记和撤销，确认撤销后才能重新登记同一实体。
 message ReqRegisterRouterEntity {
   string entity_id = 1;
-  string registration_id = 2;
+  reserved 2;
 }
 
 message RspRegisterRouterEntity {
@@ -15,22 +15,23 @@ message RspRegisterRouterEntity {
 
 message ReqCancelRegisterRouterEntity {
   string entity_id = 1;
-  string registration_id = 2;
+  reserved 2;
 }
 
 message RspCancelRegisterRouterEntity {
   int64 operation_id = 1;
 }
 
-// 与已有 WAL 中字段 3 的编码一致，省略字段时表示登记。
+// 批量变更必须指定操作。保留撤销的原有值，避免将旧撤销请求解释为登记。
 enum RouterEntityChangeType {
-  ROUTER_ENTITY_CHANGE_TYPE_REGISTER = 0;
+  ROUTER_ENTITY_CHANGE_TYPE_UNSPECIFIED = 0;
   ROUTER_ENTITY_CHANGE_TYPE_CANCEL_REGISTER = 1;
+  ROUTER_ENTITY_CHANGE_TYPE_REGISTER = 2;
 }
 
 message RouterEntityChange {
   string entity_id = 1;
-  string registration_id = 2;
+  reserved 2;
   RouterEntityChangeType change_type = 3;
 }
 
